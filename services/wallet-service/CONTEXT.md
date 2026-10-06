@@ -1,0 +1,99 @@
+# Wallet
+
+Holds Verified Customers' money and records every movement of it in a double-entry ledger.
+
+## Language
+
+### Wallets and Pots
+
+**Wallet**:
+A Verified Customer's single store of money in FlowPay. It is provisioned automatically when their KYC is verified.
+_Avoid_: Account (overloaded with Ledger Accounts and login accounts)
+
+**Handle**:
+A Wallet's unique, human-readable payment address (e.g. `anish.m@flowpay`). It is auto-generated at provisioning and the Customer can change it once. A Handle that has been used is retired and never reassigned.
+_Avoid_: VPA (a UPI term for addresses on UPI rails), UPI ID, username
+
+**Main Balance**:
+The money in a Wallet that is not set aside in any Pot. It is the only money that can be sent.
+_Avoid_: Available balance (reserved for when holds exist)
+
+**Pot**:
+A named portion of a Wallet's money set aside by the Customer. Money cannot be sent directly from a Pot.
+_Avoid_: Sub-wallet, jar, vault
+
+**Goal**:
+An optional target amount and date on a Pot. It is shown as progress and never enforced.
+
+**Pot Deposit**:
+Moving money from the Main Balance into a Pot.
+_Avoid_: Transfer, allocate
+
+**Pot Withdrawal**:
+Moving money from a Pot back to the Main Balance.
+_Avoid_: Transfer, release
+
+**Closing a Pot**:
+Removing a Pot. Any money in it returns to the Main Balance.
+
+### Money movement
+
+**Transfer**:
+A movement of money from one Customer's Main Balance to another Customer's Main Balance.
+_Avoid_: Transaction, P2P transaction, payment
+
+**Completed Transfer**:
+A Transfer whose money moved. It always has exactly one Journal Entry.
+
+**Declined Transfer**:
+A Transfer refused for a business reason (insufficient Main Balance, a limit, or the recipient's state). It is recorded with its reason and has no Journal Entry.
+_Avoid_: Failed transfer (reserved for technical failure)
+
+**Funding**:
+Money entering a Wallet from outside FlowPay.
+_Avoid_: Top-up (reserved for the future bank-backed Funding source), deposit, injection
+
+**Activity**:
+A Customer's chronological history of money movements in their Wallet (Transfers sent and received, Pot Deposits and Withdrawals, Funding), including their own Declined Transfers.
+_Avoid_: Statement (reserved for a periodic document), transaction history, passbook
+
+### Limits
+
+**Limit Window**:
+A rolling period looking back from the current instant (e.g. the last 24 hours) over which Transfer totals are measured. It never resets at a calendar boundary.
+_Avoid_: Daily limit (implies midnight reset)
+
+**Outflow Limit**:
+The maximum total a Wallet may send in Transfers within a Limit Window.
+_Avoid_: Debit limit, spend limit
+
+**Inflow Limit**:
+The maximum total a Wallet may receive in Transfers within a Limit Window. It is higher than the Outflow Limit because the Customer cannot control incoming money.
+_Avoid_: Credit limit (means borrowing capacity), receive limit
+
+**Transfer Maximum**:
+The largest amount a single Transfer may carry.
+_Avoid_: Per-transaction limit
+
+**Balance Cap**:
+The maximum total money a Wallet may hold across its Main Balance and all Pots. Funding and incoming Transfers that would exceed it are refused.
+_Avoid_: Wallet limit, max balance
+
+### Ledger
+
+**Ledger Account**:
+A single balance in the ledger. Every Main Balance and every Pot is backed by exactly one.
+
+**Customer Ledger Account**:
+A Ledger Account that holds a Customer's money. Its balance can never be negative.
+
+**System Ledger Account**:
+A Ledger Account owned by FlowPay itself (for example, Funding Clearing). It may hold a negative balance by design.
+
+**Journal Entry**:
+One atomic, immutable movement of money, made up of Postings whose amounts sum to zero.
+_Avoid_: Transaction (collides with database transactions)
+
+**Posting**:
+A signed amount applied to one Ledger Account within a Journal Entry. Negative is a debit and positive is a credit.
+_Avoid_: Ledger line, entry (alone)

@@ -17,6 +17,7 @@ docker compose -f infra/compose.yaml up -d --wait
 ## Keycloak
 
 Realm `flowpay`, imported from `keycloak/flowpay-realm.json`. Self-registered users get the `customer` role; `ops` is assigned manually.
+Access tokens are signed with ES256 only (ADR-0009); services reject any other algorithm.
 
 Seeded users:
 

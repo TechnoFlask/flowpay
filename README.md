@@ -4,7 +4,7 @@
 
 ## Build
 
-Requires JDK 25 (Temurin).
+Requires JDK 25 (Temurin) and a running Docker: jOOQ classes are generated from each service's Flyway migrations applied to a throwaway Postgres container (ADR-0008).
 
 ```sh
 ./gradlew build

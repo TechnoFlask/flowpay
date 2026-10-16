@@ -1,0 +1,90 @@
+package io.github.technoflask.flowpay.platform;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.net.URI;
+import java.util.Locale;
+import java.util.regex.Pattern;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+
+/**
+ * Builds RFC 9457 problem responses in FlowPay's shape: a stable {@code code}, a {@code type} URI
+ * derived from it, and (added on the way out) the request's {@code traceId}. Service exception
+ * handlers build their responses here, so clients branch on {@code code} and never parse {@code
+ * detail}.
+ */
+public final class Problems {
+
+    /** Problem types are identifiers, not documentation links. */
+    public static final String TYPE_PREFIX = "urn:flowpay:problem:";
+
+    public static final String CODE = "code";
+    public static final String TRACE_ID = "traceId";
+    public static final String ERRORS = "errors";
+
+    private static final Pattern CODE_FORMAT = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+
+    private Problems() {}
+
+    /**
+     * @param code kebab-case, stable once published (clients branch on it)
+     * @param detail safe to show a client: no stack traces, SQL, constraint names or row values
+     */
+    public static ProblemDetail of(HttpStatusCode status, String code, String detail) {
+        if (!CODE_FORMAT.matcher(code).matches()) {
+            throw new IllegalArgumentException("Problem code must be kebab-case: " + code);
+        }
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create(TYPE_PREFIX + code));
+        problem.setProperty(CODE, code);
+        return problem;
+    }
+
+    /**
+     * Gives problems built elsewhere (Spring's own, or a handler that skipped {@link #of}) a code
+     * and type derived from the status: 404 becomes {@code not-found}.
+     */
+    static void fillDefaults(ProblemDetail problem) {
+        if (problem.getProperties() == null
+                || !(problem.getProperties().get(CODE) instanceof String)) {
+            HttpStatus status = HttpStatus.resolve(problem.getStatus());
+            problem.setProperty(
+                    CODE,
+                    status == null
+                            ? "http-" + problem.getStatus()
+                            : status.name().toLowerCase(Locale.ROOT).replace('_', '-'));
+        }
+        if (problem.getType() == null || "about:blank".equals(problem.getType().toString())) {
+            problem.setType(URI.create(TYPE_PREFIX + problem.getProperties().get(CODE)));
+        }
+    }
+
+    /**
+     * One entry of a validation problem's {@code errors[]}. {@code pointer} is a JSON Pointer into
+     * the request body, as a URI fragment (RFC 9457 §3); {@code parameter} names a query or path
+     * parameter. Exactly one of the two is set.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Violation(String detail, String pointer, String parameter) {
+
+        public static Violation atPointer(String pointer, String detail) {
+            return new Violation(detail, pointer, null);
+        }
+
+        public static Violation atParameter(String parameter, String detail) {
+            return new Violation(detail, null, parameter);
+        }
+
+        /** {@code items[0].amount} becomes {@code #/items/0/amount}. */
+        public static String pointerFor(String fieldPath) {
+            StringBuilder pointer = new StringBuilder("#");
+            for (String segment : fieldPath.replaceAll("\\[([^]]*)]", ".$1").split("\\.")) {
+                if (!segment.isEmpty()) {
+                    pointer.append('/').append(segment.replace("~", "~0").replace("/", "~1"));
+                }
+            }
+            return pointer.toString();
+        }
+    }
+}

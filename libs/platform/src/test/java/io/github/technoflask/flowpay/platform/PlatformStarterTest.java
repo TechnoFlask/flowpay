@@ -1,0 +1,214 @@
+package io.github.technoflask.flowpay.platform;
+
+import static io.github.technoflask.flowpay.platform.testapp.TestTokens.roles;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.LoggerContext;
+import io.github.technoflask.flowpay.platform.testapp.TestApplication;
+import io.github.technoflask.flowpay.platform.testapp.TestTokens;
+import java.time.Instant;
+import java.util.Date;
+import java.util.UUID;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+@SpringBootTest(classes = TestApplication.class)
+@AutoConfigureMockMvc
+@AutoConfigureTracing
+class PlatformStarterTest {
+
+    private static final TestTokens tokens = new TestTokens();
+
+    @DynamicPropertySource
+    static void jwt(DynamicPropertyRegistry registry) {
+        registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", tokens::issuer);
+    }
+
+    @Autowired private MockMvcTester mvc;
+
+    private MvcTestResult get(String path, String token) {
+        return mvc.get().uri(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token).exchange();
+    }
+
+    @Nested
+    class Authentication {
+
+        @Test
+        void requestWithoutTokenGets401AsProblemDetail() {
+            MvcTestResult result = mvc.get().uri("/test/me").exchange();
+
+            assertThat(result)
+                    .hasStatus(HttpStatus.UNAUTHORIZED)
+                    .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(result.getResponse().getHeader(HttpHeaders.WWW_AUTHENTICATE))
+                    .startsWith("Bearer");
+            assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(401);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("unauthenticated");
+            assertThat(result)
+                    .bodyJson()
+                    .extractingPath("$.type")
+                    .isEqualTo("urn:flowpay:problem:unauthenticated");
+            assertThat(result).bodyJson().extractingPath("$.traceId").asString().hasSize(32);
+        }
+
+        @Test
+        void validTokenReachesControllerWithCustomerId() {
+            UUID customerId = UUID.randomUUID();
+
+            assertThat(get("/test/me", tokens.token(customerId)))
+                    .hasStatusOk()
+                    .hasBodyTextEqualTo(customerId.toString());
+        }
+
+        @Test
+        void tokenSignedByAnotherKeyIsRejected() {
+            assertUnauthenticated(
+                    get("/test/me", tokens.tokenSignedByAnotherKey(UUID.randomUUID())));
+        }
+
+        @Test
+        void tokenFromAnotherIssuerIsRejected() {
+            String token =
+                    tokens.token(
+                            UUID.randomUUID(),
+                            claims -> claims.issuer("http://elsewhere/realms/flowpay"));
+
+            assertUnauthenticated(get("/test/me", token));
+        }
+
+        @Test
+        void expiredTokenIsRejected() {
+            Instant past = Instant.now().minusSeconds(3600);
+            String token =
+                    tokens.token(
+                            UUID.randomUUID(),
+                            claims ->
+                                    claims.issueTime(Date.from(past))
+                                            .expirationTime(Date.from(past.plusSeconds(300))));
+
+            assertUnauthenticated(get("/test/me", token));
+        }
+
+        @Test
+        void tokenWhoseSubjectIsNotAUuidIsRejected() {
+            assertUnauthenticated(get("/test/me", tokens.tokenWithSubject("service-account-x")));
+        }
+
+        @Test
+        void tokenWhoseSubjectIsANonCanonicalUuidIsRejected() {
+            assertUnauthenticated(get("/test/me", tokens.tokenWithSubject("1-1-1-1-1")));
+        }
+
+        @Test
+        void healthIsPublic() {
+            assertThat(mvc.get().uri("/actuator/health").exchange()).hasStatusOk();
+        }
+
+        private void assertUnauthenticated(MvcTestResult result) {
+            assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("unauthenticated");
+        }
+    }
+
+    @Nested
+    class Authorization {
+
+        @Test
+        void realmRolesBecomeSpringRoles() {
+            String token = tokens.token(UUID.randomUUID(), roles("ops"));
+
+            assertThat(get("/test/ops", token)).hasStatusOk();
+        }
+
+        @Test
+        void missingRoleGets403AsProblemDetail() {
+            MvcTestResult result = get("/test/ops", tokens.token(UUID.randomUUID()));
+
+            assertThat(result)
+                    .hasStatus(HttpStatus.FORBIDDEN)
+                    .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("access-denied");
+            assertThat(result).bodyJson().extractingPath("$.traceId").asString().hasSize(32);
+        }
+    }
+
+    @Nested
+    class Errors {
+
+        @Test
+        void invalidBodyGets422WithAPointerPerViolation() {
+            MvcTestResult result =
+                    mvc.post()
+                            .uri("/test/orders")
+                            .header(
+                                    HttpHeaders.AUTHORIZATION,
+                                    "Bearer " + tokens.token(UUID.randomUUID()))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(
+                                    """
+                                    {"reference": " ", "lines": [{"quantity": 1}, {"quantity": 0}]}
+                                    """)
+                            .exchange();
+
+            assertThat(result)
+                    .hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+                    .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("validation-failed");
+            assertThat(result)
+                    .bodyJson()
+                    .extractingPath("$.errors[*].pointer")
+                    .asArray()
+                    .containsExactlyInAnyOrder("#/reference", "#/lines/1/quantity");
+            assertThat(result).bodyJson().extractingPath("$.errors[*].detail").asArray().hasSize(2);
+        }
+
+        @Test
+        void unexpectedExceptionGets500WithoutItsMessage() {
+            MvcTestResult result = get("/test/boom", tokens.token(UUID.randomUUID()));
+
+            assertThat(result)
+                    .hasStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("internal-error");
+            assertThat(result).bodyJson().extractingPath("$.traceId").asString().hasSize(32);
+            assertThat(result)
+                    .bodyText()
+                    .doesNotContain("SELECT", "IllegalStateException", "at io.github");
+        }
+
+        @Test
+        void springMvcErrorsGetACodeDerivedFromTheirStatus() {
+            MvcTestResult result = get("/test/missing", tokens.token(UUID.randomUUID()));
+
+            assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("not-found");
+            assertThat(result)
+                    .bodyJson()
+                    .extractingPath("$.type")
+                    .isEqualTo("urn:flowpay:problem:not-found");
+        }
+    }
+
+    @Test
+    void logsAreBridgedToOpenTelemetry() {
+        LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+
+        assertThat(
+                        context.getLogger(Logger.ROOT_LOGGER_NAME)
+                                .getAppender(PlatformAutoConfiguration.OPEN_TELEMETRY_APPENDER))
+                .isNotNull();
+    }
+}

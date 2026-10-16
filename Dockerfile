@@ -19,6 +19,8 @@ COPY --from=builder /builder/extracted/snapshot-dependencies/ ./
 COPY --from=builder /builder/extracted/application/ ./
 
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
+# Compose hostnames and JSON logs (flowpay-platform.yml)
+ENV SPRING_PROFILES_ACTIVE=docker
 
 USER flowpay
 

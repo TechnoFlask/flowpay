@@ -1,6 +1,8 @@
 spring:
   application:
     name: kyc-service
+  config:
+    import: classpath:flowpay-platform.yml
 
 server:
   port: 8081

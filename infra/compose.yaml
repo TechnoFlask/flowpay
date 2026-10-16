@@ -1,0 +1,156 @@
+name: flowpay
+
+x-healthcheck-timing: &healthcheck-timing
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_interval: 2s
+
+services:
+  postgres:
+    image: postgres:18.6-alpine
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_slot_wal_keep_size=4GB
+    environment:
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      KYC_MIGRATOR_PASSWORD: ${KYC_MIGRATOR_PASSWORD:?}
+      KYC_APP_PASSWORD: ${KYC_APP_PASSWORD:?}
+      KYC_DEBEZIUM_PASSWORD: ${KYC_DEBEZIUM_PASSWORD:?}
+      WALLET_MIGRATOR_PASSWORD: ${WALLET_MIGRATOR_PASSWORD:?}
+      WALLET_APP_PASSWORD: ${WALLET_APP_PASSWORD:?}
+      WALLET_DEBEZIUM_PASSWORD: ${WALLET_DEBEZIUM_PASSWORD:?}
+      NOTIFICATION_MIGRATOR_PASSWORD: ${NOTIFICATION_MIGRATOR_PASSWORD:?}
+      NOTIFICATION_APP_PASSWORD: ${NOTIFICATION_APP_PASSWORD:?}
+      NOTIFICATION_DEBEZIUM_PASSWORD: ${NOTIFICATION_DEBEZIUM_PASSWORD:?}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql
+    shm_size: 128m
+    mem_limit: 512m
+    healthcheck:
+      <<: *healthcheck-timing
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      start_period: 30s
+
+  kafka:
+    # For local development and testing only, never production.
+    image: apache/kafka-native:4.3.1
+    environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:${KAFKA_PORT:-9094}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LOG_DIRS: /home/appuser/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports:
+      - "${KAFKA_PORT:-9094}:9094"
+    volumes:
+      # The broker runs as appuser and the image has no data directory. A new named volume takes
+      # the ownership of its mount point, and appuser's home is the only suitable one it owns.
+      - kafka-data:/home/appuser
+    mem_limit: 512m
+    healthcheck:
+      <<: *healthcheck-timing
+      # The native image ships no Kafka CLI; check the broker listener is accepting connections.
+      # /dev/tcp is a bash feature; the image's /bin/sh is busybox.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/9092"]
+      start_period: 20s
+
+  topic-init:
+    image: quay.io/debezium/connect:3.7.0.Final
+    entrypoint: ["/bin/bash", "/init/create-topics.sh"]
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      # Local: one broker, so RF 1.
+      # Production intent: RF=3 with min.insync.replicas=2, so acks=all survives losing one broker.
+      TOPIC_PARTITIONS: 3
+      TOPIC_REPLICATION_FACTOR: 1
+    volumes:
+      - ./kafka:/init:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
+  kafka-connect:
+    image: quay.io/debezium/connect:3.7.0.Final
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: flowpay-connect
+      CONFIG_STORAGE_TOPIC: _connect-configs
+      OFFSET_STORAGE_TOPIC: _connect-offsets
+      STATUS_STORAGE_TOPIC: _connect-status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_PLUGIN_DISCOVERY: service_load
+      HEAP_OPTS: -Xms128m -Xmx384m
+    ports:
+      - "${KAFKA_CONNECT_PORT:-9083}:8083"
+    depends_on:
+      topic-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    mem_limit: 768m
+    healthcheck:
+      <<: *healthcheck-timing
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/connectors > /dev/null"]
+      start_period: 60s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-9080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports:
+      - "${KEYCLOAK_PORT:-9080}:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    mem_limit: 1g
+    healthcheck:
+      <<: *healthcheck-timing
+      # The image has no curl; query the management port with bash's /dev/tcp.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      start_period: 90s
+
+  lgtm:
+    image: grafana/otel-lgtm:0.36.0
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+      - "${OTLP_GRPC_PORT:-4317}:4317"
+      - "${OTLP_HTTP_PORT:-4318}:4318"
+    volumes:
+      - lgtm-data:/data
+    mem_limit: 1536m
+    healthcheck:
+      <<: *healthcheck-timing
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/health > /dev/null"]
+      start_period: 60s
+
+volumes:
+  postgres-data:
+  kafka-data:
+  lgtm-data:

@@ -1,0 +1,71 @@
+{
+  "realm": "flowpay",
+  "enabled": true,
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "accessTokenLifespan": 300,
+  "roles": {
+    "realm": [
+      {
+        "name": "customer",
+        "description": "A FlowPay customer. Granted to every self-registered user."
+      },
+      {
+        "name": "ops",
+        "description": "FlowPay operations staff. Assigned manually, never by self-registration."
+      },
+      {
+        "name": "default-roles-flowpay",
+        "description": "Roles granted to every new user.",
+        "composite": true,
+        "composites": {
+          "realm": ["customer"]
+        }
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-flowpay"
+  },
+  "clients": [
+    {
+      "clientId": "flowpay-bruno",
+      "name": "Bruno (local API testing)",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["https://oauth.usebruno.com/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "customer@flowpay.local",
+      "email": "customer@flowpay.local",
+      "emailVerified": true,
+      "firstName": "Casey",
+      "lastName": "Customer",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "customer", "temporary": false }],
+      "realmRoles": ["default-roles-flowpay"]
+    },
+    {
+      "username": "ops@flowpay.local",
+      "email": "ops@flowpay.local",
+      "emailVerified": true,
+      "firstName": "Olive",
+      "lastName": "Ops",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "ops", "temporary": false }],
+      "realmRoles": ["ops"]
+    }
+  ]
+}

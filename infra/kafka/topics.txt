@@ -1,0 +1,3 @@
+# One topic per aggregate type, named flowpay.<context>.<aggregate>.
+# The broker does not auto-create topics; add a line here before anything produces to a new topic.
+flowpay.kyc.application

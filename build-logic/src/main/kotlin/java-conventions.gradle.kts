@@ -1,0 +1,45 @@
+plugins {
+    java
+    id("com.diffplug.spotless")
+}
+
+val libs = versionCatalogs.named("libs")
+
+group = "io.github.technoflask.flowpay"
+version = "0.0.1-SNAPSHOT"
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+        vendor = JvmVendorSpec.ADOPTIUM
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+    // -processing: annotation processors without a matching annotation are not a bug
+    // -serial: we never use Java serialization, so missing serialVersionUID is noise
+    options.compilerArgs.addAll(listOf("-Xlint:all,-processing,-serial", "-Werror"))
+}
+
+dependencies {
+    // Boot's BOM is the single source of truth for third-party versions, Spring or not.
+    // A platform only pins versions; it adds no dependencies by itself.
+    val bom = platform(libs.findLibrary("spring-boot-bom").get())
+    implementation(bom)
+    testImplementation(bom)
+
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation("org.assertj:assertj-core")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+}
+
+spotless {
+    java {
+        googleJavaFormat(libs.findVersion("google-java-format").get().requiredVersion).aosp()
+    }
+}

@@ -1,0 +1,84 @@
+# Shared configuration for every FlowPay service. Each service imports it from application.yml:
+#   spring.config.import: classpath:flowpay-platform.yml
+# An imported file takes precedence over the file that imports it, so services can't override these
+# settings in application.yml. Environment variables and command-line arguments still can.
+
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # ADR-0009. Keycloak's frontend URL is fixed to localhost:9080 (KC_HOSTNAME), so this is
+          # the issuer in every token, inside Docker too.
+          issuer-uri: http://localhost:9080/realms/flowpay
+          jws-algorithms: ES256
+
+management:
+  tracing:
+    # Local stack only, so every request is traced. Production would sample.
+    sampling:
+      probability: 1.0
+  # Nothing is exported without the local or docker profile, so tests and plain runs need no
+  # collector. Traces and logs have no endpoint here, which leaves their exporters off.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+---
+# Service running on the host against infra/compose.yaml.
+spring:
+  config:
+    activate:
+      on-profile: local
+
+management:
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+    logging:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/logs
+  # Micrometer's default URL is already http://localhost:4318/v1/metrics.
+  otlp:
+    metrics:
+      export:
+        enabled: true
+
+---
+# Service running as a container on the compose network.
+spring:
+  config:
+    activate:
+      on-profile: docker
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keys come over the internal network; the issuer stays the localhost URL above.
+          jwk-set-uri: http://keycloak:8080/realms/flowpay/protocol/openid-connect/certs
+
+management:
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://lgtm:4318/v1/traces
+    logging:
+      export:
+        otlp:
+          endpoint: http://lgtm:4318/v1/logs
+  otlp:
+    metrics:
+      export:
+        enabled: true
+        url: http://lgtm:4318/v1/metrics
+
+logging:
+  structured:
+    format:
+      # JSON on stdout for container log collection.
+      console: ecs

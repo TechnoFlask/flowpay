@@ -40,6 +40,8 @@ tasks.withType<Test>().configureEach {
 
 spotless {
     java {
+        // Hand-written code only; the default target also covers generated sources such as jOOQ's.
+        target("src/**/*.java")
         googleJavaFormat(libs.findVersion("google-java-format").get().requiredVersion).aosp()
     }
 }

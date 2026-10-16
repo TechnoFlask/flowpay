@@ -16,6 +16,7 @@ dependencyResolutionManagement {
 rootProject.name = "flowpay"
 
 include(
+    "libs:architecture",
     "libs:contracts",
     "libs:platform",
     "services:kyc-service",

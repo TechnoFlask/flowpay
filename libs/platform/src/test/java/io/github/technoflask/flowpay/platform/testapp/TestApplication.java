@@ -1,6 +1,8 @@
 package io.github.technoflask.flowpay.platform.testapp;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
+import io.github.technoflask.flowpay.platform.authz.Decision;
+import io.github.technoflask.flowpay.platform.authz.PolicyDeniedException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -8,7 +10,6 @@ import jakarta.validation.constraints.Positive;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,10 +27,16 @@ public class TestApplication {
             return customerId.toString();
         }
 
-        @GetMapping("/test/ops")
-        @PreAuthorize("hasRole('ops')")
-        String opsOnly() {
-            return "ok";
+        /** What the Authorizer throws for another Customer's resource. */
+        @GetMapping("/test/concealed")
+        String concealed() {
+            throw new PolicyDeniedException(Decision.conceal("not-owner"));
+        }
+
+        /** What the Authorizer throws for a status gate on the caller's own resource. */
+        @GetMapping("/test/forbidden")
+        String forbidden() {
+            throw new PolicyDeniedException(Decision.forbid("wallet-frozen"));
         }
 
         @PostMapping("/test/orders")

@@ -1,0 +1,20 @@
+package io.github.technoflask.flowpay.platform.authz;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
+
+/**
+ * Every action FlowPay authorizes, each on one type of resource and with its policy: the one place
+ * to audit who may do what (ADR-0010). An action without a policy does not compile, so deny by
+ * default is enforced by the compiler. Features add their actions here as they are built.
+ */
+@Getter
+@Accessors(fluent = true)
+@RequiredArgsConstructor
+public enum Action {
+    ;
+
+    private final Class<? extends Resource> resourceType;
+    private final Policy policy;
+}

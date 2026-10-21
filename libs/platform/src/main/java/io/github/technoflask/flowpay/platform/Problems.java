@@ -42,6 +42,14 @@ public final class Problems {
     }
 
     /**
+     * The 404 for a missing resource. Services answer their own not-found with it too, so a
+     * concealed Deny (ADR-0010) cannot be told apart from a resource that does not exist.
+     */
+    public static ProblemDetail notFound() {
+        return of(HttpStatus.NOT_FOUND, "not-found", "The resource was not found.");
+    }
+
+    /**
      * Gives problems built elsewhere (Spring's own, or a handler that skipped {@link #of}) a code
      * and type derived from the status: 404 becomes {@code not-found}.
      */

@@ -1,6 +1,8 @@
 package io.github.technoflask.flowpay.platform;
 
 import io.github.technoflask.flowpay.platform.Problems.Violation;
+import io.github.technoflask.flowpay.platform.authz.Decision.Deny;
+import io.github.technoflask.flowpay.platform.authz.PolicyDeniedException;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import java.util.ArrayList;
@@ -80,6 +82,24 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
                         "access-denied",
                         "You are not allowed to perform this action."),
                 request);
+    }
+
+    /**
+     * ADR-0010: a concealed Deny looks exactly like a missing resource; a forbidden one says why.
+     */
+    @ExceptionHandler(PolicyDeniedException.class)
+    ResponseEntity<Object> handlePolicyDenied(PolicyDeniedException ex, WebRequest request) {
+        Deny deny = ex.deny();
+        ProblemDetail problem =
+                switch (deny.exposure()) {
+                    case CONCEAL -> Problems.notFound();
+                    case FORBID ->
+                            Problems.of(
+                                    HttpStatus.FORBIDDEN,
+                                    deny.reason(),
+                                    "You are not allowed to perform this action.");
+                };
+        return respond(ex, problem, request);
     }
 
     @ExceptionHandler(Exception.class)

@@ -5,6 +5,7 @@ import ch.qos.logback.classic.LoggerContext;
 import io.micrometer.tracing.Tracer;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender;
+import java.time.Clock;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +23,6 @@ import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OA
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.web.OAuth2ResourceServerWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -42,9 +42,9 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * The cross-cutting baseline every service gets: JWT security (ADR-0009), ProblemDetail errors and
- * logs sent over OTLP. Configuration lives in {@code flowpay-platform.yml}, which each service
- * imports.
+ * The cross-cutting baseline every service gets: JWT security (ADR-0009), the authorization
+ * enforcement point (ADR-0010), ProblemDetail errors and logs sent over OTLP. Configuration lives
+ * in {@code flowpay-platform.yml}, which each service imports.
  *
  * <p>Runs before Boot's resource-server and MVC auto-configuration so their default filter chain,
  * JWT converter and ProblemDetail handler back off. Boot still builds the {@code JwtDecoder} from
@@ -59,7 +59,6 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
         },
         after = OpenTelemetrySdkAutoConfiguration.class)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-@EnableMethodSecurity
 public class PlatformAutoConfiguration {
 
     static final String OPEN_TELEMETRY_APPENDER = "OpenTelemetry";
@@ -130,6 +129,12 @@ public class PlatformAutoConfiguration {
                         : OAuth2TokenValidatorResult.failure(invalidSubject);
     }
 
+    /** ADR-0010's enforcement point. Uses the service's {@link Clock} if it declares one. */
+    @Bean
+    Authorizer authorizer(ObjectProvider<Clock> clock) {
+        return new Authorizer(clock.getIfAvailable(Clock::systemUTC));
+    }
+
     @Bean
     PlatformExceptionHandler platformExceptionHandler(ObjectProvider<Tracer> tracer) {
         return new PlatformExceptionHandler(tracer);
@@ -154,6 +159,8 @@ public class PlatformAutoConfiguration {
                 OpenTelemetryAppender appender = new OpenTelemetryAppender();
                 appender.setName(OPEN_TELEMETRY_APPENDER);
                 appender.setContext(context);
+                // Key-value pairs, such as the authorization audit's, become log attributes.
+                appender.setCaptureKeyValuePairAttributes(true);
                 appender.start();
                 root.addAppender(appender);
             }

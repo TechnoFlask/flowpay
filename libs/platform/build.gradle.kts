@@ -14,4 +14,6 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-micrometer-tracing-test")
+    // Keeps the authz policies pure (ADR-0010).
+    testImplementation(libs.archunit.junit5)
 }

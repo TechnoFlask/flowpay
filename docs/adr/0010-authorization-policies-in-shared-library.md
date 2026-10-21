@@ -15,7 +15,7 @@ The boundary is what is being authorized. A policy authorizes the **principal**:
 
 - Policies are pure: no Spring, jOOQ, I/O or clock beyond what is passed in. ArchUnit enforces this as it does for `domain`. Policies are tested as decision tables.
 - A Customer denied access to a resource owned by another Customer gets 404, the same response as for a resource that does not exist, so resource IDs cannot be probed. 403 is used only for gates that do not reveal existence: role gates (`ops`-only actions) and status gates on the caller's own resources (frozen Wallet, KYC not verified).
-- Deny by default. Every action is listed in the library and must have a policy; a service with an action that has no policy refuses to start.
+- Deny by default. Every action is a constant of the library's `Action` enum, constructed with its policy, so an action without a policy does not compile.
 - A policy decides on the same data the operation acts on: resource attributes are loaded in the same transaction as the operation, never by an earlier separate read. Queries for Customer-owned resources are also scoped to the caller's Customer ID, so a missed policy check still cannot reach another Customer's data.
 - Decisions are audited. Every Deny is logged with action, resource type, reason code and Customer ID, never request values. Every Permit for an `ops` principal is logged too.
 - A policy change ships by redeploying every service built from that commit. During a rolling deploy, old and new rules coexist for minutes; a rule change that cannot tolerate that needs its own rollout plan.

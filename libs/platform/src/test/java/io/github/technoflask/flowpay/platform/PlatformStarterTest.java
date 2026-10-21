@@ -1,6 +1,5 @@
 package io.github.technoflask.flowpay.platform;
 
-import static io.github.technoflask.flowpay.platform.testapp.TestTokens.roles;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.qos.logback.classic.Logger;
@@ -127,20 +126,31 @@ class PlatformStarterTest {
     class Authorization {
 
         @Test
-        void realmRolesBecomeSpringRoles() {
-            String token = tokens.token(UUID.randomUUID(), roles("ops"));
+        void concealedDenyIsIndistinguishableFromNotFound() {
+            MvcTestResult result = get("/test/concealed", tokens.token(UUID.randomUUID()));
 
-            assertThat(get("/test/ops", token)).hasStatusOk();
+            assertThat(result)
+                    .hasStatus(HttpStatus.NOT_FOUND)
+                    .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("not-found");
+            assertThat(result)
+                    .bodyJson()
+                    .extractingPath("$.detail")
+                    .isEqualTo(Problems.notFound().getDetail());
         }
 
         @Test
-        void missingRoleGets403AsProblemDetail() {
-            MvcTestResult result = get("/test/ops", tokens.token(UUID.randomUUID()));
+        void forbiddenDenyGets403WithItsReasonAsCode() {
+            MvcTestResult result = get("/test/forbidden", tokens.token(UUID.randomUUID()));
 
             assertThat(result)
                     .hasStatus(HttpStatus.FORBIDDEN)
                     .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("access-denied");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("wallet-frozen");
+            assertThat(result)
+                    .bodyJson()
+                    .extractingPath("$.type")
+                    .isEqualTo("urn:flowpay:problem:wallet-frozen");
             assertThat(result).bodyJson().extractingPath("$.traceId").asString().hasSize(32);
         }
     }

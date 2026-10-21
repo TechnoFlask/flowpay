@@ -19,7 +19,8 @@ tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     // -processing: annotation processors without a matching annotation are not a bug
     // -serial: we never use Java serialization, so missing serialVersionUID is noise
-    options.compilerArgs.addAll(listOf("-Xlint:all,-processing,-serial", "-Werror"))
+    // -parameters: Spring binds by parameter name; the Boot plugin adds it to services, not libs
+    options.compilerArgs.addAll(listOf("-Xlint:all,-processing,-serial", "-Werror", "-parameters"))
 }
 
 dependencies {
@@ -28,6 +29,13 @@ dependencies {
     val bom = platform(libs.findLibrary("spring-boot-bom").get())
     implementation(bom)
     testImplementation(bom)
+
+    // Lombok writes constructors (e.g. for injection); settings in lombok.config at the root.
+    for (configuration in
+        listOf("compileOnly", "annotationProcessor", "testCompileOnly", "testAnnotationProcessor")) {
+        add(configuration, bom)
+        add(configuration, "org.projectlombok:lombok")
+    }
 
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.assertj:assertj-core")

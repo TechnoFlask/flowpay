@@ -4,7 +4,7 @@ The KYC feature set agreed for M1 (from the features design session for issue #6
 
 ## Customer-triggered
 
-- **Submit a KYC Application** with legal name, date of birth, PAN and phone (a JSON POST, no documents).
+- **Submit a KYC Application** with legal name, date of birth and PAN (a JSON POST, no documents). No phone: the Identity Registry doesn't verify it and nothing in M1 reads it (cut in the #6 schema session; refines #9).
   - Every application that passes the refusal checks below is accepted identically as `Submitted`. No PAN check happens at submission, so the response never reveals whether a PAN exists elsewhere.
   - Refusals (clients branch on the problem code, not the status):
 
@@ -35,7 +35,7 @@ There is no edit and no withdrawal: every field is a verification input, so an a
 - Rejection Reasons are a fixed set of codes, each with a Customer-visible flag and message (for example `PAN_INOPERATIVE` is visible: "link your PAN to Aadhaar"; `IDENTITY_MISMATCH` is not). No free text.
 - The rejection cap counts per **Customer**, not per PAN, so switching PANs doesn't reset it.
 - Review Required is **derived** (rejections since the latest review ≥ 5). M1 has no per-Customer table. The count-then-insert race is closed by the database-enforced "at most one open application per Customer" rule, so that rule must be a constraint, not only a Java check.
-- Data splits into a **decision record** (status, Rejection Reason, timestamps, PAN HMAC, `key_id`) and **evidence** (PAN ciphertext, legal name, date of birth, phone). Nothing is purged in M1, but the schema must allow evidence to be purged without touching the decision record. Intended later policy: Verified evidence kept for the relationship plus 5 years (PMLA/RBI); Rejected evidence purged after a review window (for example 180 days); crypto-shredding by `key_id` is an option.
+- Data splits into a **decision record** (status, Rejection Reason, timestamps, PAN HMAC and the id of its HMAC key) and **evidence** (PAN, legal name and date of birth, encrypted together, with the id of the encryption key). Nothing is purged in M1, but the schema must allow evidence to be purged without touching the decision record. Intended later policy: Verified evidence kept for the relationship plus 5 years (PMLA/RBI); Rejected evidence purged after a review window (for example 180 days); crypto-shredding by `key_id` is an option.
 - **Trust assumption**: the Identity Registry is trusted. In reality a stolen PAN, name and date of birth (often leaked together) could pass; Review Required is the escalation path if that happens.
 
 ## Events
@@ -52,4 +52,6 @@ Visibility follows [ADR-0011](../../../docs/adr/0011-event-visibility-and-skippi
 ## Deferred
 
 - Admin review flow: an admin either allows the Customer to retry (and reaches out) or sets **Blocked**, which only a human can do. It arrives with an admin role, an authorization policy (ADR-0010), and an immutable history of admin decisions (who, when, decision, reason). The "since the latest review" count then starts from the latest allow-retry decision.
+- Encryption key granularity. M1 uses one key; every row records its key id, so a per-retention-class or per-application key can come later. Shredding one shared key would also destroy Verified evidence that must be kept.
+- The purge marker (`evidence_purged_at` on the decision record) and its protection (a deferred constraint trigger, or a purge-only function with `DELETE` revoked from the app). Both arrive with the purge job.
 - Withdrawal (no use case), erasure (DPDP Act; limited by retention law), the purge job, document upload (S3/LocalStack), per-PAN cross-Customer fraud signals using the HMAC, and suspension or revocation of KYC.

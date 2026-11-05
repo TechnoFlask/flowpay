@@ -5,7 +5,7 @@ Verifies that a Customer is who they claim to be, and owns the verified identity
 ## Language
 
 **KYC Application**:
-A Customer's submission of identity details (legal name, date of birth, PAN, phone) for verification. A Customer has at most one open KYC Application.
+A Customer's submission of identity details (legal name, date of birth, PAN) for verification. A Customer has at most one open KYC Application.
 _Avoid_: KYC request, KYC form
 
 **Submitted**:

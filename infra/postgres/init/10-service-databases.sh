@@ -34,6 +34,8 @@ CREATE ROLE :"debezium" LOGIN REPLICATION PASSWORD :'debezium_password';
 CREATE DATABASE :"svc";
 REVOKE ALL ON DATABASE :"svc" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"svc" TO :"migrator", :"app", :"debezium";
+-- CREATE PUBLICATION needs CREATE on the database; the migration that creates the outbox runs it.
+GRANT CREATE ON DATABASE :"svc" TO :"migrator";
 
 \connect :"svc"
 ALTER SCHEMA public OWNER TO :"migrator";

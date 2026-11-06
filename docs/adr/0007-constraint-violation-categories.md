@@ -8,7 +8,7 @@ Rules are enforced in Java first and in the database as the last line of defence
 | **Validation gap** | Client input that Java validation should have rejected | 422, generic | ERROR: names the missed rule |
 | **Invariant breach** | A money or data invariant that Java failed to protect (e.g. non-negative balance, Journal Entry sums to zero, Posting immutability) | 500, generic, with `traceId` | ERROR and alert |
 
-Unregistered constraints default to **Invariant breach**, so a new, unmapped constraint fails loudly. Constraint names follow a prefix convention (`uq_`, `ck_`, `fk_`, `trg_`) so they can be matched reliably.
+Unregistered constraints default to **Invariant breach**, so a new, unmapped constraint fails loudly. Constraint names follow a prefix convention (`pk_`, `uq_`, `ck_`, `fk_`, `trg_`) so they can be matched reliably. Primary keys are named explicitly too, instead of Postgres's default `<table>_pkey`, because some are Expected (an inbox's primary key is its deduplication).
 
 ## Consequences
 

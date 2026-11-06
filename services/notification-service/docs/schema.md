@@ -1,0 +1,41 @@
+# Notification: M1 schema
+
+Designed in the #6 schema session (2026-11-06) from issue #12. The migration is [V1__notification.sql](../src/main/resources/db/migration/V1__notification.sql).
+
+| Table | Holds |
+|---|---|
+| `notification` | Each Customer's Inbox. One row per event per recipient: `type`, the rendered `body`, `occurred_at` (the event's `ce_time`) and `read_at` (null while unread). |
+| `inbox` | Processed events, keyed by `(consumer_group, event_id)`. Rows are kept at least as long as the topics' retention. |
+
+Notification publishes no events, so there is no `outbox` and no publication.
+
+The `body` is rendered from the event type's text-block template when the event is processed and stored, so a later template change never rewrites what a Customer was told. It never holds PII. `type` is checked against the M1 event types; each milestone that adds an event adds it to `ck_notification_type` in its own migration.
+
+## Reads and writes
+
+- **Consume an event:** in one transaction, `INSERT INTO inbox … ON CONFLICT (consumer_group, event_id) DO NOTHING`. 0 rows means it was processed: commit and stop. Otherwise `INSERT INTO notification … ON CONFLICT (source_event_id, recipient_customer_id) DO NOTHING`.
+- **`GET /v1/notifications`:** `WHERE recipient_customer_id = :sub [AND id < :cursor] ORDER BY id DESC LIMIT :n`, served by `ix_notification_recipient_id`. The id is a UUIDv7, so id order is creation order and the cursor is the last id on the page.
+- **`POST /v1/notifications/{id}/read`:** `UPDATE notification SET read_at = coalesce(read_at, now()) WHERE id = :id AND recipient_customer_id = :sub`. 1 row means done, including already read (idempotent). 0 rows means it doesn't exist or isn't theirs: 404 either way.
+
+## Constraint registry (ADR-0007)
+
+No client input reaches these tables: Notifications come from events, and marking one read sets only `read_at`. So there are no Validation gaps.
+
+| Constraint | Category | Fires when | Handling |
+|---|---|---|---|
+| `pk_inbox` | Expected | An event is redelivered | `ON CONFLICT (consumer_group, event_id) DO NOTHING`; 0 rows means skip |
+| `uq_notification_source_event_recipient` | Expected | An event is handled twice past the inbox (a second consumer group, a replay) | `ON CONFLICT (source_event_id, recipient_customer_id) DO NOTHING`; 0 rows means already notified |
+| `pk_notification` | Invariant breach | The app reused an id | 500, alert |
+| `ck_notification_type` | Invariant breach | A type with no template, or the migration was not updated | 500, alert |
+
+## Grants
+
+| Table | `notification_app` | `notification_debezium` |
+|---|---|---|
+| `notification` | SELECT, INSERT, UPDATE (`read_at`) | — |
+| `inbox` | SELECT, INSERT, DELETE | — |
+
+## Deferred
+
+- **Unread count**, if the client needs a badge: a partial index `(recipient_customer_id) WHERE read_at IS NULL`.
+- **Retention** of old Notifications.

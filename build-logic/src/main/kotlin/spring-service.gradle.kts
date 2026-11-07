@@ -7,12 +7,31 @@ plugins {
 }
 
 dependencies {
-    // Web, security, validation, actuator and observability all come through the platform starter.
+    // Web, security, validation, actuator, observability and the outbox all come through the
+    // platform starter.
     implementation(project(":libs:platform"))
+    // Public event payloads (ADR-0011).
+    implementation(project(":libs:contracts"))
+
+    // ADR-0008: Flyway owns the schema (run as <svc>_migrator), jOOQ reads and writes it (as
+    // <svc>_app).
+    implementation("org.springframework.boot:spring-boot-starter-jooq")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    implementation("org.flywaydb:flyway-database-postgresql")
+    runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     // Shared ArchUnit rules (ADR-0005); each service runs them from its own ArchitectureTest.
     testImplementation(project(":libs:architecture"))
+    // ServicePostgres: the compose database layout, in Testcontainers.
+    testImplementation(testFixtures(project(":libs:platform")))
+}
+
+// ServicePostgres and the Debezium tests read the init scripts and connector configs from infra/.
+val infraDir = isolated.rootProject.projectDirectory.dir("infra").asFile.absolutePath
+
+tasks.withType<Test>().configureEach {
+    systemProperty("flowpay.infra-dir", infraDir)
 }
 
 // Only the executable boot jar is built, so the Dockerfile has exactly one jar to pick up.

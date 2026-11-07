@@ -8,8 +8,9 @@ M1 only provisions Wallets. Money, Pots, Limits and the ledger arrive in later m
 |---|---|
 | `wallet` | One row per Verified Customer: `customer_id` (the token's `sub`) and `provisioned_at`. No PII. |
 | `handle` | Every Handle ever assigned. The current one has `retired_at` null. Retired Handles stay, so the primary key alone stops reassignment. |
-| `outbox` | Events, inserted and deleted in the same transaction (ADR-0002). Payloads never carry PII. |
+| `outbox` | Events (ADR-0002), kept 7 days so a connector that lost its slot or offsets can republish them from its snapshot, then purged by the service. Payloads never carry PII. |
 | `inbox` | Processed events, keyed by `(consumer_group, event_id)`. Rows are kept at least as long as the topics' retention. |
+| `debezium_heartbeat` | Debezium's heartbeat: one row, replaced every 10s by the connector so a quiet outbox still lets its replication slot advance. Never reaches Kafka. |
 
 Provisioning always generates a random Handle; Wallet receives and keeps no name. The Customer picks a readable Handle with their one change, which is not in M1.
 
@@ -30,6 +31,7 @@ A raised violation aborts the Postgres transaction, so the two provisioning conf
 | `pk_outbox` | Invariant breach | The app reused an event id | 500, alert |
 | `ck_handle_format` | Invariant breach | The generator produced a malformed Handle | 500, alert. Becomes a Validation gap once Customers type their own Handle |
 | `ck_outbox_event_version` | Invariant breach | An event version below 1 | 500, alert |
+| `ck_outbox_spec_version` | Invariant breach | A CloudEvents spec version other than 1.0 | 500, alert |
 | `fk_handle_wallet` | Invariant breach | A Handle for a missing Wallet | 500, alert |
 | `uq_handle_current_wallet` | Invariant breach | A second current Handle for one Wallet | 500, alert |
 
@@ -41,8 +43,9 @@ A raised violation aborts the Postgres transaction, so the two provisioning conf
 | `handle` | SELECT, INSERT | — |
 | `outbox` | SELECT, INSERT, DELETE | SELECT |
 | `inbox` | SELECT, INSERT, DELETE | — |
+| `debezium_heartbeat` | — | SELECT, INSERT, DELETE |
 
-Nothing updates or deletes a Wallet or a Handle in M1, so the grants make both insert-only. The migration creates the publication `wallet_outbox` (inserts only); Debezium creates its replication slot itself.
+Nothing updates or deletes a Wallet or a Handle in M1, so the grants make both insert-only. The migrations create the publication `wallet_outbox` (inserts only) over `outbox` and `debezium_heartbeat`; Debezium creates its replication slot itself.
 
 ## Deferred
 

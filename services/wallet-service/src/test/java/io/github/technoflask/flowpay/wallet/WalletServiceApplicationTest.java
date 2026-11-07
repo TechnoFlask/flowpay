@@ -2,15 +2,23 @@ package io.github.technoflask.flowpay.wallet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class WalletServiceApplicationTest {
 
     @LocalServerPort private int port;
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        ServicePostgres.register(registry, "wallet");
+    }
 
     @Test
     void healthEndpointReportsUp() {

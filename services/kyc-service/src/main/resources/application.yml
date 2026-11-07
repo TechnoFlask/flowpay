@@ -6,3 +6,39 @@ spring:
 
 server:
   port: 8081
+
+flowpay:
+  outbox:
+    # slot.name in infra/debezium/kyc.json; its lag is published as a metric.
+    replication-slot: kyc_outbox_slot
+    # Rows older than this are purged. Longer than any connector outage we would repair by hand:
+    # a connector that lost its slot or offsets republishes what is still here.
+    retention: 7d
+
+---
+# Service running on the host against infra/compose.yaml. Passwords default to .env.example's.
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/kyc
+    username: kyc_app
+    password: ${KYC_APP_PASSWORD:kyc_app}
+  flyway:
+    user: kyc_migrator
+    password: ${KYC_MIGRATOR_PASSWORD:kyc_migrator}
+
+---
+# Service running as a container on the compose network.
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://postgres:5432/kyc
+    username: kyc_app
+    password: ${KYC_APP_PASSWORD}
+  flyway:
+    user: kyc_migrator
+    password: ${KYC_MIGRATOR_PASSWORD}

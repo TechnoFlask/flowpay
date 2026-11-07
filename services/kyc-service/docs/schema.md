@@ -7,7 +7,7 @@ Designed in the #6 schema session (2026-11-05) from [m1-features.md](m1-features
 | `kyc_application` | The decision record: status, Rejection Reason, timestamps, PAN HMAC and its key id. Kept for good. |
 | `kyc_evidence` | The identity details (PAN, legal name, date of birth) as one encrypted blob with its key id. One row per application; purging evidence deletes the row. |
 | `outbox` | Events (ADR-0002), kept 7 days so a connector that lost its slot or offsets can republish them from its snapshot, then purged by the service. Payloads never carry PII. |
-| `inbox` | Processed events, keyed by `(consumer_group, event_id)`. Rows are kept at least as long as the topics' retention. |
+| `inbox` | Processed events, keyed by `(consumer_group, event_id)` and written by the platform's `EventDispatcher`. Kept 14 days, past the topics' and DLTs' 7 days each, then purged by the service. |
 | `debezium_heartbeat` | Debezium's heartbeat: one row, replaced every 10s by the connector so a quiet outbox still lets its replication slot advance. Never reaches Kafka. |
 
 ## Constraint registry (ADR-0007)

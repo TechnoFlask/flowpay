@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.platform.outbox;
 
+import io.github.technoflask.flowpay.platform.retention.RetentionPurge;
+import io.github.technoflask.flowpay.platform.retention.RetentionPurgeSchedule;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
@@ -10,6 +12,7 @@ import java.util.Map;
 import org.jooq.DSLContext;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -27,7 +30,8 @@ import tools.jackson.databind.json.JsonMapper;
  * names the service's Debezium slot (the {@code slot.name} in {@code infra/debezium/}).
  *
  * <p>The purge runs when {@code flowpay.outbox.retention} is set, every {@code
- * flowpay.outbox.purge-interval} (default 1h). Services without an outbox table set neither.
+ * flowpay.outbox.purge-interval} (default 5h), first a minute after start. Services without an
+ * outbox table set neither.
  */
 @AutoConfiguration(after = JooqAutoConfiguration.class)
 @ConditionalOnClass(DSLContext.class)
@@ -60,18 +64,20 @@ public class OutboxAutoConfiguration {
 
     @Bean
     @ConditionalOnProperty("flowpay.outbox.retention")
-    OutboxPurge outboxPurge(
+    RetentionPurge outboxPurge(
             DSLContext dsl,
             ObjectProvider<Clock> clock,
             @Value("${flowpay.outbox.retention}") Duration retention) {
-        return new OutboxPurge(dsl, clock.getIfAvailable(Clock::systemUTC), retention);
+        return new RetentionPurge(
+                dsl, clock.getIfAvailable(Clock::systemUTC), "outbox", "occurred_at", retention);
     }
 
     @Bean
     @ConditionalOnProperty("flowpay.outbox.retention")
-    OutboxPurgeSchedule outboxPurgeSchedule(
-            OutboxPurge purge, @Value("${flowpay.outbox.purge-interval:1h}") Duration interval) {
-        return new OutboxPurgeSchedule(purge, interval);
+    RetentionPurgeSchedule outboxPurgeSchedule(
+            @Qualifier("outboxPurge") RetentionPurge purge,
+            @Value("${flowpay.outbox.purge-interval:5h}") Duration interval) {
+        return new RetentionPurgeSchedule(purge, interval);
     }
 
     /** Writes the current span's W3C trace context into the carrier, if there is a span. */

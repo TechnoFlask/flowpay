@@ -14,6 +14,11 @@ flowpay:
     # Rows older than this are purged. Longer than any connector outage we would repair by hand:
     # a connector that lost its slot or offsets republishes what is still here.
     retention: 7d
+  inbox:
+    # Rows older than this are purged. Topics and DLTs keep records 7d (the broker default), so an
+    # event can come back up to 14d after it was processed: an offset reset or a connector re-emit,
+    # then a re-drive from the DLT. The inbox must still remember it then.
+    retention: 14d
 
 ---
 # Service running on the host against infra/compose.yaml. Passwords default to .env.example's.

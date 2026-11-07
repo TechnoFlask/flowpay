@@ -40,7 +40,31 @@ WAL is per server, so a quiet outbox would otherwise pin every other database's 
 
 Each publishing service reports its slot's lag as `flowpay.outbox.replication.slot.lag` (bytes) while it runs. A lag that keeps growing means a connector has stopped; at `max_slot_wal_keep_size` Postgres invalidates the slot and the connector must resnapshot.
 
-Outbox rows are kept for `flowpay.outbox.retention` (7 days), then deleted hourly by the service itself; one instance purges at a time (an advisory lock). Within that window, nothing is lost if a slot is invalidated or Kafka Connect's offsets are wiped: the connector's snapshot republishes the retained rows, and consumers' inboxes drop the ones they already processed. Older events are gone from the database and survive only on their topics.
+Outbox rows are kept for `flowpay.outbox.retention` (7 days), then deleted by the service itself every 5 hours (`flowpay.outbox.purge-interval`), starting a minute after it starts so frequent restarts don't postpone it; one instance purges at a time (an advisory lock). Within that window, nothing is lost if a slot is invalidated or Kafka Connect's offsets are wiped: the connector's snapshot republishes the retained rows, and consumers' inboxes drop the ones they already processed. Older events are gone from the database and survive only on their topics.
+
+## Event consumers (ADR-0002, ADR-0011)
+
+A service consumes with a `@KafkaListener` that hands each record to an `EventDispatcher` from the platform. Per record:
+
+- A `ce_type` the dispatcher has no handler for is skipped: a topic carries every event of its aggregate.
+- Otherwise the event is recorded in the service's `inbox` under the listener's consumer group, and the handler runs, in one transaction. A duplicate (redelivery, re-emit, re-drive) finds its inbox row and is skipped.
+- Bad CloudEvents headers, an unknown `ce_eventversion` of a handled type, and a payload that does not deserialize or validate go to `<topic>.DLT` at once.
+- Any other failure is retried in place, 5 attempts in all with backoff from 1s to 10s, then goes to the DLT. Retries block the partition, so one aggregate's events stay in order; the partition moves on once the record is dead-lettered.
+
+Each consumed record gets a consumer span that continues the producer's trace from `traceparent`.
+
+Inbox rows are kept for `flowpay.inbox.retention` (14 days), then purged like the outbox, every 5 hours (`flowpay.inbox.purge-interval`). That outlasts the topics' 7 days plus the DLTs' 7 days, so an event that comes back late is still recognised.
+
+### Re-driving a DLT
+
+Fix the cause first: a record that fails again goes back to the DLT. Then:
+
+```sh
+infra/kafka/redrive-dlt.sh flowpay.kyc.application.DLT --dry-run
+infra/kafka/redrive-dlt.sh flowpay.kyc.application.DLT
+```
+
+The DLT's records go back to their original topic with their key, value and CloudEvents headers. Spring Kafka's `kafka_dlt-*` headers, which say which consumer group failed and why, are listed by the dry run and then dropped. Each run continues where the last stopped (consumer group `flowpay-dlt-redrive`). A DLT is shared by the topic's consumer groups and the re-driven record reaches all of them; those that already processed it skip it by their inbox.
 
 ## Keycloak
 

@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
+import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.Span;
@@ -25,15 +26,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
 import java.util.function.Predicate;
-import org.apache.kafka.clients.admin.Admin;
-import org.apache.kafka.clients.admin.AdminClientConfig;
-import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.jooq.DSLContext;
@@ -48,7 +44,6 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.kafka.KafkaContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -64,19 +59,14 @@ class OutboxRelayTest {
     private static final String CONNECTOR = "kyc-outbox";
     private static final double MEGABYTE = 1024 * 1024;
 
-    private static final KafkaContainer KAFKA =
-            new KafkaContainer("apache/kafka-native:4.3.1")
-                    .withNetwork(ServicePostgres.NETWORK)
-                    .withListener("kafka:19092")
-                    // As in compose: every topic must be listed in infra/kafka/topics.txt.
-                    .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false");
-
     private static final GenericContainer<?> CONNECT =
             new GenericContainer<>("quay.io/debezium/connect:3.7.0.Final")
                     .withNetwork(ServicePostgres.NETWORK)
                     .withEnv(
                             Map.ofEntries(
-                                    Map.entry("BOOTSTRAP_SERVERS", "kafka:19092"),
+                                    Map.entry(
+                                            "BOOTSTRAP_SERVERS",
+                                            ServiceKafka.INTERNAL_BOOTSTRAP_SERVERS),
                                     Map.entry("GROUP_ID", "flowpay-connect"),
                                     Map.entry("CONFIG_STORAGE_TOPIC", "_connect-configs"),
                                     Map.entry("OFFSET_STORAGE_TOPIC", "_connect-offsets"),
@@ -95,8 +85,7 @@ class OutboxRelayTest {
                                     Map.entry("KYC_DEBEZIUM_PASSWORD", "kyc_debezium")))
                     .withExposedPorts(8083)
                     .waitingFor(Wait.forHttp("/connectors").forStatusCode(200))
-                    .withStartupTimeout(Duration.ofMinutes(3))
-                    .dependsOn(KAFKA);
+                    .withStartupTimeout(Duration.ofMinutes(3));
 
     private static boolean relayRunning;
     private static UUID snapshotAggregateId;
@@ -114,6 +103,7 @@ class OutboxRelayTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         ServicePostgres.register(registry, "kyc");
+        ServiceKafka.register(registry);
     }
 
     /**
@@ -126,7 +116,6 @@ class OutboxRelayTest {
             return;
         }
         CONNECT.start();
-        createTopics();
         snapshotAggregateId = UUID.randomUUID();
         snapshotEventId =
                 transaction.execute(
@@ -263,7 +252,7 @@ class OutboxRelayTest {
     private static List<ConsumerRecord<String, String>> consumeUntil(
             Predicate<ConsumerRecord<String, String>> last) {
         Properties config = new Properties();
-        config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
+        config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, ServiceKafka.bootstrapServers());
         config.put(ConsumerConfig.GROUP_ID_CONFIG, "outbox-relay-test-" + UUID.randomUUID());
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         List<ConsumerRecord<String, String>> records = new ArrayList<>();
@@ -300,27 +289,6 @@ class OutboxRelayTest {
     }
 
     /** Creates the topics in {@code infra/kafka/topics.txt}, as compose's topic-init does. */
-    private static void createTopics() throws IOException, InterruptedException {
-        List<NewTopic> topics =
-                Files.readAllLines(ServicePostgres.infraDir().resolve("kafka/topics.txt"), UTF_8)
-                        .stream()
-                        .map(String::strip)
-                        .filter(line -> !line.isEmpty() && !line.startsWith("#"))
-                        .map(topic -> new NewTopic(topic, 3, (short) 1))
-                        .toList();
-        try (Admin admin =
-                Admin.create(
-                        Map.of(
-                                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG,
-                                KAFKA.getBootstrapServers()))) {
-            admin.createTopics(topics).all().get();
-        } catch (ExecutionException e) {
-            if (!(e.getCause() instanceof TopicExistsException)) {
-                throw new IllegalStateException(e.getCause());
-            }
-        }
-    }
-
     private static void registerConnector() throws IOException, InterruptedException {
         String config =
                 Files.readString(ServicePostgres.infraDir().resolve("debezium/kyc.json"), UTF_8);

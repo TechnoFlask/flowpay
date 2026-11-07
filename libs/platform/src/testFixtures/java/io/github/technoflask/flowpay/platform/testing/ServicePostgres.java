@@ -1,0 +1,98 @@
+package io.github.technoflask.flowpay.platform.testing;
+
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.testcontainers.containers.Network;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
+
+/**
+ * One Postgres per test JVM, set up like {@code infra/compose.yaml}'s: logical WAL, and every
+ * service's database and roles created by {@code infra/postgres/init}. A role's password is its
+ * name.
+ *
+ * <p>It sits on {@link #NETWORK} as {@code postgres}, so other containers (Debezium) reach it as in
+ * compose.
+ */
+public final class ServicePostgres {
+
+    /** Shared by the containers of a test JVM. */
+    public static final Network NETWORK = Network.newNetwork();
+
+    private static final String[] SERVICES = {"kyc", "wallet", "notification"};
+    private static final String[] ROLES = {"migrator", "app", "debezium"};
+
+    private static final PostgreSQLContainer POSTGRES = start();
+
+    private ServicePostgres() {}
+
+    /**
+     * Points the service's datasource at its database as {@code <svc>_app}, and Flyway at it as
+     * {@code <svc>_migrator}, as in the service's {@code local} profile.
+     */
+    public static void register(DynamicPropertyRegistry registry, String service) {
+        registry.add("spring.datasource.url", () -> jdbcUrl(service));
+        registry.add("spring.datasource.username", () -> service + "_app");
+        registry.add("spring.datasource.password", () -> service + "_app");
+        registry.add("spring.flyway.user", () -> service + "_migrator");
+        registry.add("spring.flyway.password", () -> service + "_migrator");
+    }
+
+    /**
+     * Runs SQL as the superuser in the container's own database, outside every service's. For tests
+     * that need the server to do work no service role may, such as writing unrelated WAL.
+     */
+    public static void executeAsSuperuser(String sql) {
+        try (Connection connection = POSTGRES.createConnection("");
+                Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The service database's JDBC URL, from the host. */
+    public static String jdbcUrl(String service) {
+        return "jdbc:postgresql://%s:%d/%s"
+                .formatted(
+                        POSTGRES.getHost(),
+                        POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT),
+                        service);
+    }
+
+    private static PostgreSQLContainer start() {
+        // Keep in step with infra/compose.yaml.
+        PostgreSQLContainer postgres =
+                new PostgreSQLContainer("postgres:18.6-alpine")
+                        .withCommand("postgres", "-c", "wal_level=logical")
+                        .withNetwork(NETWORK)
+                        .withNetworkAliases("postgres")
+                        .withCopyFileToContainer(
+                                MountableFile.forHostPath(
+                                        infraDir().resolve("postgres/init/10-service-databases.sh"),
+                                        0755),
+                                "/docker-entrypoint-initdb.d/10-service-databases.sh");
+        for (String service : SERVICES) {
+            for (String role : ROLES) {
+                String name = service + "_" + role;
+                postgres.withEnv(name.toUpperCase() + "_PASSWORD", name);
+            }
+        }
+        postgres.start();
+        return postgres;
+    }
+
+    /** The repository's {@code infra/} directory; the build passes it as a system property. */
+    public static Path infraDir() {
+        String dir = System.getProperty("flowpay.infra-dir");
+        if (dir == null) {
+            throw new IllegalStateException(
+                    "System property flowpay.infra-dir is not set; the spring-service convention"
+                            + " sets it for test tasks");
+        }
+        return Path.of(dir);
+    }
+}

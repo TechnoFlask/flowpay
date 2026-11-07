@@ -6,3 +6,33 @@ spring:
 
 server:
   port: 8083
+
+# No outbox: notification-service publishes no events, so it has no Debezium connector.
+
+---
+# Service running on the host against infra/compose.yaml. Passwords default to .env.example's.
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/notification
+    username: notification_app
+    password: ${NOTIFICATION_APP_PASSWORD:notification_app}
+  flyway:
+    user: notification_migrator
+    password: ${NOTIFICATION_MIGRATOR_PASSWORD:notification_migrator}
+
+---
+# Service running as a container on the compose network.
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://postgres:5432/notification
+    username: notification_app
+    password: ${NOTIFICATION_APP_PASSWORD}
+  flyway:
+    user: notification_migrator
+    password: ${NOTIFICATION_MIGRATOR_PASSWORD}

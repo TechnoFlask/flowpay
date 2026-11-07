@@ -1,0 +1,9 @@
+apiVersion: 1
+
+providers:
+  - name: "FlowPay"
+    type: file
+    folder: "FlowPay"
+    options:
+      path: /otel-lgtm/flowpay-dashboards
+      foldersFromFilesStructure: false

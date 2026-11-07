@@ -6,3 +6,39 @@ spring:
 
 server:
   port: 8082
+
+flowpay:
+  outbox:
+    # slot.name in infra/debezium/wallet.json; its lag is published as a metric.
+    replication-slot: wallet_outbox_slot
+    # Rows older than this are purged. Longer than any connector outage we would repair by hand:
+    # a connector that lost its slot or offsets republishes what is still here.
+    retention: 7d
+
+---
+# Service running on the host against infra/compose.yaml. Passwords default to .env.example's.
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/wallet
+    username: wallet_app
+    password: ${WALLET_APP_PASSWORD:wallet_app}
+  flyway:
+    user: wallet_migrator
+    password: ${WALLET_MIGRATOR_PASSWORD:wallet_migrator}
+
+---
+# Service running as a container on the compose network.
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://postgres:5432/wallet
+    username: wallet_app
+    password: ${WALLET_APP_PASSWORD}
+  flyway:
+    user: wallet_migrator
+    password: ${WALLET_MIGRATOR_PASSWORD}

@@ -6,8 +6,9 @@ Designed in the #6 schema session (2026-11-05) from [m1-features.md](m1-features
 |---|---|
 | `kyc_application` | The decision record: status, Rejection Reason, timestamps, PAN HMAC and its key id. Kept for good. |
 | `kyc_evidence` | The identity details (PAN, legal name, date of birth) as one encrypted blob with its key id. One row per application; purging evidence deletes the row. |
-| `outbox` | Events, inserted and deleted in the same transaction (ADR-0002). Payloads never carry PII. |
+| `outbox` | Events (ADR-0002), kept 7 days so a connector that lost its slot or offsets can republish them from its snapshot, then purged by the service. Payloads never carry PII. |
 | `inbox` | Processed events, keyed by `(consumer_group, event_id)`. Rows are kept at least as long as the topics' retention. |
+| `debezium_heartbeat` | Debezium's heartbeat: one row, replaced every 10s by the connector so a quiet outbox still lets its replication slot advance. Never reaches Kafka. |
 
 ## Constraint registry (ADR-0007)
 
@@ -26,6 +27,7 @@ Only client input that reaches the database can be a Validation gap. In KYC none
 | `ck_kyc_application_rejection_reason` | Invariant breach | Rejection Reason set without Rejected, or missing on Rejected | 500, alert |
 | `ck_kyc_application_decided_at` | Invariant breach | `decided_at` out of step with the status | 500, alert |
 | `ck_outbox_event_version` | Invariant breach | An event version below 1 | 500, alert |
+| `ck_outbox_spec_version` | Invariant breach | A CloudEvents spec version other than 1.0 | 500, alert |
 | `fk_kyc_evidence_application` | Invariant breach | Evidence for a missing application | 500, alert |
 | `trg_kyc_application_terminal` | Invariant breach | An update to a Verified or Rejected application (the app's `WHERE status = 'SUBMITTED'` guard is missing) | 500, alert |
 
@@ -37,8 +39,9 @@ Only client input that reaches the database can be a Validation gap. In KYC none
 | `kyc_evidence` | SELECT, INSERT | — |
 | `outbox` | SELECT, INSERT, DELETE | SELECT |
 | `inbox` | SELECT, INSERT, DELETE | — |
+| `debezium_heartbeat` | — | SELECT, INSERT, DELETE |
 
-The migration creates the publication `kyc_outbox` (inserts only). Debezium creates its replication slot itself; a slot created by a migration would retain WAL before any connector drains it.
+The migrations create the publication `kyc_outbox` (inserts only) over `outbox` and `debezium_heartbeat`. Debezium creates its replication slot itself; a slot created by a migration would retain WAL before any connector drains it.
 
 ## Deferred
 

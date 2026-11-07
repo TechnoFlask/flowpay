@@ -12,6 +12,15 @@ spring:
           # the issuer in every token, inside Docker too.
           issuer-uri: http://localhost:9080/realms/flowpay
           jws-algorithms: ES256
+  kafka:
+    consumer:
+      # A new consumer group starts from the oldest retained event, never skipping ahead.
+      auto-offset-reset: earliest
+    listener:
+      # A consumer span per record, continuing the producer's trace from the traceparent header.
+      observation-enabled: true
+    template:
+      observation-enabled: true
 
 management:
   tracing:
@@ -31,6 +40,8 @@ spring:
   config:
     activate:
       on-profile: local
+  kafka:
+    bootstrap-servers: localhost:${KAFKA_PORT:9094}
 
 management:
   opentelemetry:
@@ -54,6 +65,8 @@ spring:
   config:
     activate:
       on-profile: docker
+  kafka:
+    bootstrap-servers: kafka:9092
   security:
     oauth2:
       resourceserver:

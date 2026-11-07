@@ -10,6 +10,8 @@ dependencies {
     api("org.springframework.boot:spring-boot-starter-actuator")
     api("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
     api("org.springframework.boot:spring-boot-starter-opentelemetry")
+    // Event consumers: blocking retries, the DLT, and the inbox (ADR-0002, ADR-0011).
+    api("org.springframework.boot:spring-boot-starter-kafka")
     implementation(libs.opentelemetry.logback.appender)
 
     // The outbox (ADR-0002) runs on the service's jOOQ DSLContext and transaction. Services bring
@@ -20,6 +22,8 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-micrometer-tracing-test")
+    // RetentionPurgeScheduleTest stubs a RetentionPurge, whose constructor takes a DSLContext.
+    testImplementation("org.jooq:jooq")
     // Keeps the authz policies pure (ADR-0010).
     testImplementation(libs.archunit.junit5)
 
@@ -29,4 +33,7 @@ dependencies {
     testFixturesApi("org.springframework.boot:spring-boot-test")
     testFixturesApi("org.springframework:spring-test")
     testFixturesApi("org.testcontainers:testcontainers-postgresql")
+    // And a Kafka like compose's, with the topics of infra/kafka/topics.txt.
+    testFixturesApi("org.testcontainers:testcontainers-kafka")
+    testFixturesImplementation("org.apache.kafka:kafka-clients")
 }

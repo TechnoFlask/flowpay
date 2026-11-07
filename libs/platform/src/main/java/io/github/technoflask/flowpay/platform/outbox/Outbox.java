@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Appends events to the service's {@code outbox} table (ADR-0002), in the caller's transaction.
  * Debezium's Outbox Event Router relays each row to Kafka.
  *
- * <p>Rows are kept for the retention window and then removed by {@link OutboxPurge}. While they
+ * <p>Rows are kept for the retention window and then removed by the {@code outboxPurge}. While they
  * last, a connector that lost its replication slot or its offsets republishes them from its
  * snapshot; consumers' inboxes drop the duplicates. A rolled-back transaction leaves nothing to
  * relay.

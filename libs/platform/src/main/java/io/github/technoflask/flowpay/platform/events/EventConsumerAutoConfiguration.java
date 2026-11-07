@@ -1,0 +1,120 @@
+package io.github.technoflask.flowpay.platform.events;
+
+import io.github.technoflask.flowpay.platform.retention.RetentionPurge;
+import io.github.technoflask.flowpay.platform.retention.RetentionPurgeSchedule;
+import jakarta.validation.Validator;
+import java.time.Clock;
+import java.time.Duration;
+import org.apache.kafka.common.TopicPartition;
+import org.jooq.DSLContext;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.jooq.autoconfigure.JooqAutoConfiguration;
+import org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration;
+import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.core.KafkaOperations;
+import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Event consumers (ADR-0002, ADR-0011): error handling for every {@code @KafkaListener}, and, for
+ * services with a database, the inbox and {@link EventDispatchers}.
+ *
+ * <p>A failing record is retried in place, blocking its partition so the events of one aggregate
+ * stay in order: {@code flowpay.kafka.retry.attempts} attempts in all (default 5), backing off
+ * exponentially from {@code initial-interval} (1s) by {@code multiplier} (2) up to {@code
+ * max-interval} (10s). It then goes to {@code <topic>.DLT}, with Spring Kafka's {@code kafka_dlt-*}
+ * headers saying why, and the partition moves on. {@link NonRetryableEventException} and Spring
+ * Kafka's own fatal exceptions skip the retries.
+ *
+ * <p>The inbox purge runs when {@code flowpay.inbox.retention} is set, every {@code
+ * flowpay.inbox.purge-interval} (default 5h), first a minute after start.
+ */
+@AutoConfiguration(
+        after = {
+            KafkaAutoConfiguration.class,
+            JooqAutoConfiguration.class,
+            TransactionAutoConfiguration.class
+        })
+public class EventConsumerAutoConfiguration {
+
+    /** The suffix of a topic's dead-letter topic. */
+    public static final String DLT_SUFFIX = ".DLT";
+
+    @Bean
+    @ConditionalOnBean(KafkaOperations.class)
+    CommonErrorHandler kafkaErrorHandler(
+            KafkaOperations<?, ?> kafka,
+            @Value("${flowpay.kafka.retry.attempts:5}") int attempts,
+            @Value("${flowpay.kafka.retry.initial-interval:1s}") Duration initialInterval,
+            @Value("${flowpay.kafka.retry.multiplier:2}") double multiplier,
+            @Value("${flowpay.kafka.retry.max-interval:10s}") Duration maxInterval) {
+        // No partition: the producer picks it from the key, so one aggregate's dead letters stay in
+        // order whatever the DLT's partition count.
+        DeadLetterPublishingRecoverer recoverer =
+                new DeadLetterPublishingRecoverer(
+                        kafka,
+                        (record, exception) -> new TopicPartition(record.topic() + DLT_SUFFIX, -1));
+        ExponentialBackOffWithMaxRetries backOff =
+                new ExponentialBackOffWithMaxRetries(attempts - 1);
+        backOff.setInitialInterval(initialInterval.toMillis());
+        backOff.setMultiplier(multiplier);
+        backOff.setMaxInterval(maxInterval.toMillis());
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, backOff);
+        errorHandler.addNotRetryableExceptions(NonRetryableEventException.class);
+        return errorHandler;
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(DSLContext.class)
+    @ConditionalOnBean({DSLContext.class, TransactionTemplate.class})
+    static class InboxConfiguration {
+
+        @Bean
+        Inbox inbox(DSLContext dsl, ObjectProvider<Clock> clock) {
+            return new Inbox(dsl, clock.getIfAvailable(Clock::systemUTC));
+        }
+
+        @Bean
+        EventDispatchers eventDispatchers(
+                Inbox inbox,
+                JsonMapper jsonMapper,
+                Validator validator,
+                TransactionTemplate transaction) {
+            return new EventDispatchers(inbox, jsonMapper, validator, transaction);
+        }
+
+        @Bean
+        @ConditionalOnProperty("flowpay.inbox.retention")
+        RetentionPurge inboxPurge(
+                DSLContext dsl,
+                ObjectProvider<Clock> clock,
+                @Value("${flowpay.inbox.retention}") Duration retention) {
+            return new RetentionPurge(
+                    dsl,
+                    clock.getIfAvailable(Clock::systemUTC),
+                    "inbox",
+                    "processed_at",
+                    retention);
+        }
+
+        @Bean
+        @ConditionalOnProperty("flowpay.inbox.retention")
+        RetentionPurgeSchedule inboxPurgeSchedule(
+                @Qualifier("inboxPurge") RetentionPurge purge,
+                @Value("${flowpay.inbox.purge-interval:5h}") Duration interval) {
+            return new RetentionPurgeSchedule(purge, interval);
+        }
+    }
+}

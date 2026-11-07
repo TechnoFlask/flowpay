@@ -8,6 +8,12 @@ server:
   port: 8083
 
 # No outbox: notification-service publishes no events, so it has no Debezium connector.
+flowpay:
+  inbox:
+    # Rows older than this are purged. Topics and DLTs keep records 7d (the broker default), so an
+    # event can come back up to 14d after it was processed: an offset reset or a connector re-emit,
+    # then a re-drive from the DLT. The inbox must still remember it then.
+    retention: 14d
 
 ---
 # Service running on the host against infra/compose.yaml. Passwords default to .env.example's.

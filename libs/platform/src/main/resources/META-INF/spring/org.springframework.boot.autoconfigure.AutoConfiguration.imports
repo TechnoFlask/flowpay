@@ -1,2 +1,3 @@
 io.github.technoflask.flowpay.platform.PlatformAutoConfiguration
 io.github.technoflask.flowpay.platform.outbox.OutboxAutoConfiguration
+io.github.technoflask.flowpay.platform.events.EventConsumerAutoConfiguration

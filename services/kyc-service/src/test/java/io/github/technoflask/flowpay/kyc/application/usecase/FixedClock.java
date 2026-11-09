@@ -8,20 +8,20 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
 /**
- * Pins the service's clock for the use-case tests. 20:00 UTC is already the next day in India, so
- * an age counted on the UTC date would be off by one day. The nanoseconds are finer than a
- * timestamp column keeps.
+ * Pins the service's clock for the use-case and API tests. 20:00 UTC is already the next day in
+ * India, so an age counted on the UTC date would be off by one day. The nanoseconds are finer than
+ * a timestamp column keeps.
  */
 @TestConfiguration
-class FixedClock {
+public class FixedClock {
 
-    static final Instant NOW = Instant.parse("2026-11-09T20:00:00.123456789Z");
+    public static final Instant NOW = Instant.parse("2026-11-09T20:00:00.123456789Z");
 
     /**
      * NOW as Postgres stores it. Rows written by the tests use it, so the times read back match
      * exactly instead of being rounded.
      */
-    static final Instant NOW_MICROS = Instant.parse("2026-11-09T20:00:00.123456Z");
+    public static final Instant NOW_MICROS = Instant.parse("2026-11-09T20:00:00.123456Z");
 
     @Bean
     @Primary

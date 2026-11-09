@@ -15,21 +15,22 @@ import org.jooq.DSLContext;
  * Writes decided applications straight to the table. #9 has no code path that decides one; #10 adds
  * it.
  */
-final class KycRows {
+public final class KycRows {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final DSLContext dsl;
 
-    KycRows(DSLContext dsl) {
+    public KycRows(DSLContext dsl) {
         this.dsl = dsl;
     }
 
-    UUID rejected(UUID customerId, Instant submittedAt, Instant decidedAt, RejectionReason reason) {
+    public UUID rejected(
+            UUID customerId, Instant submittedAt, Instant decidedAt, RejectionReason reason) {
         return insert(customerId, KycStatus.REJECTED, reason, submittedAt, decidedAt);
     }
 
-    UUID verified(UUID customerId, Instant submittedAt, Instant decidedAt) {
+    public UUID verified(UUID customerId, Instant submittedAt, Instant decidedAt) {
         return insert(customerId, KycStatus.VERIFIED, null, submittedAt, decidedAt);
     }
 

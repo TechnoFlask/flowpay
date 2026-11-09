@@ -33,3 +33,14 @@ jobs:
           cache-provider: basic
 
       - run: ./gradlew build
+
+      # The log shows only the top of each stack trace. The reports keep the whole of it, plus each
+      # test's output, including Testcontainers' container logs.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
+          retention-days: 14

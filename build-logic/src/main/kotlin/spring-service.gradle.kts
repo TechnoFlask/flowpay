@@ -30,8 +30,15 @@ dependencies {
 // ServicePostgres and the Debezium tests read the init scripts and connector configs from infra/.
 val infraDir = isolated.rootProject.projectDirectory.dir("infra").asFile.absolutePath
 
+// Every service's tests start containers; one service's tests run at a time (TestcontainersSlot).
+val testcontainersSlot =
+    gradle.sharedServices.registerIfAbsent("testcontainersSlot", TestcontainersSlot::class) {
+        maxParallelUsages = 1
+    }
+
 tasks.withType<Test>().configureEach {
     systemProperty("flowpay.infra-dir", infraDir)
+    usesService(testcontainersSlot)
 }
 
 // Only the executable boot jar is built, so the Dockerfile has exactly one jar to pick up.

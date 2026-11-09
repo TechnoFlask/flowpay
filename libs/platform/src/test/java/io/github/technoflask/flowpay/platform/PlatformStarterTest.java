@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import io.github.technoflask.flowpay.platform.testapp.TestApplication;
-import io.github.technoflask.flowpay.platform.testapp.TestTokens;
+import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;

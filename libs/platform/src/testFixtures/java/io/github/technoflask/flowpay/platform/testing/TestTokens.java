@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.platform.testapp;
+package io.github.technoflask.flowpay.platform.testing;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;

@@ -7,11 +7,15 @@ google-java-format = "1.36.1"
 opentelemetry-logback-appender = "2.28.1-alpha"
 # Not managed by Boot.
 archunit = "1.5.1"
+# Not managed by Boot. Core modules only, configured in code: no Spring Boot starter.
+resilience4j = "2.4.0"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 opentelemetry-logback-appender = { module = "io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0", version.ref = "opentelemetry-logback-appender" }
 archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+resilience4j-retry = { module = "io.github.resilience4j:resilience4j-retry", version.ref = "resilience4j" }
+resilience4j-timelimiter = { module = "io.github.resilience4j:resilience4j-timelimiter", version.ref = "resilience4j" }
 
 # Plugin artifacts, consumed by build-logic as regular dependencies
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }

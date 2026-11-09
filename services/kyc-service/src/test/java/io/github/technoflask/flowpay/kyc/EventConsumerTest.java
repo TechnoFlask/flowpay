@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
+import io.github.technoflask.flowpay.platform.events.DatabaseEventException;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
 import io.github.technoflask.flowpay.platform.events.NonRetryableEventException;
+import io.github.technoflask.flowpay.platform.events.PreparedEventHandler;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
@@ -46,6 +48,7 @@ import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.function.SingletonSupplier;
 
 /**
@@ -68,6 +71,8 @@ class EventConsumerTest {
     private static final String DLT = TOPIC + ".DLT";
     private static final String GROUP = "kyc-service.event-consumer-test";
     private static final String NOTED = "flowpay.test.Noted";
+    private static final String PREPARED = "flowpay.test.Prepared";
+    private static final String LEAKED_PAN = "ABCDE1234F";
 
     private static final Supplier<KafkaProducer<String, String>> PRODUCER =
             SingletonSupplier.of(
@@ -81,6 +86,7 @@ class EventConsumerTest {
 
     @Autowired private DSLContext dsl;
     @Autowired private Handler handler;
+    @Autowired private PreparedHandler preparedHandler;
 
     record Noted(@NotBlank String note) {}
 
@@ -100,8 +106,18 @@ class EventConsumerTest {
         }
 
         @Bean
-        EventDispatcher testDispatcher(EventDispatchers dispatchers, Handler handler) {
-            return dispatchers.builder().on(NOTED, 1, Noted.class, handler::handle).build();
+        PreparedHandler preparedHandler(Outbox outbox) {
+            return new PreparedHandler(outbox);
+        }
+
+        @Bean
+        EventDispatcher testDispatcher(
+                EventDispatchers dispatchers, Handler handler, PreparedHandler preparedHandler) {
+            return dispatchers
+                    .builder()
+                    .on(NOTED, 1, Noted.class, handler::handle)
+                    .onPrepared(PREPARED, 1, Noted.class, preparedHandler)
+                    .build();
         }
 
         @Bean
@@ -152,7 +168,9 @@ class EventConsumerTest {
             }
             String note = event.payload().note();
             if (note.equals("fail-always") || (note.equals("fail-twice") && attempt <= 2)) {
-                throw new TransientDataAccessResourceException("Database unavailable");
+                // Database messages can carry row values (ADR-0007), so this one carries a PAN.
+                throw new TransientDataAccessResourceException(
+                        "Database unavailable; Key (pan)=(" + LEAKED_PAN + ")");
             }
             outbox.append(
                     new OutboxEvent(
@@ -162,6 +180,91 @@ class EventConsumerTest {
                             1,
                             Map.of("eventId", event.id().toString())));
         }
+    }
+
+    /**
+     * Prepares outside any transaction (where a slow external call belongs), then handles inside
+     * the inbox transaction with what it prepared. A note of {@code prepare-fails} throws a
+     * transient failure while preparing.
+     */
+    static class PreparedHandler implements PreparedEventHandler<Noted, String> {
+
+        final Map<UUID, AtomicInteger> prepares = new ConcurrentHashMap<>();
+        final Map<UUID, AtomicInteger> handles = new ConcurrentHashMap<>();
+        final Map<UUID, Boolean> preparedInTransaction = new ConcurrentHashMap<>();
+        final Map<UUID, Boolean> handledInTransaction = new ConcurrentHashMap<>();
+        private final Outbox outbox;
+
+        PreparedHandler(Outbox outbox) {
+            this.outbox = outbox;
+        }
+
+        @Override
+        public String prepare(ConsumedEvent<Noted> event) {
+            prepares.computeIfAbsent(event.id(), id -> new AtomicInteger()).incrementAndGet();
+            preparedInTransaction.put(
+                    event.id(), TransactionSynchronizationManager.isActualTransactionActive());
+            if (event.payload().note().equals("prepare-fails")) {
+                throw new IllegalStateException("External system unavailable");
+            }
+            return "prepared:" + event.payload().note();
+        }
+
+        @Override
+        public void handle(ConsumedEvent<Noted> event, String prepared) {
+            handles.computeIfAbsent(event.id(), id -> new AtomicInteger()).incrementAndGet();
+            handledInTransaction.put(
+                    event.id(), TransactionSynchronizationManager.isActualTransactionActive());
+            outbox.append(
+                    new OutboxEvent(
+                            "application",
+                            UUID.fromString(event.subject()),
+                            "flowpay.test.Handled",
+                            1,
+                            Map.of("eventId", event.id().toString(), "prepared", prepared)));
+        }
+    }
+
+    @Test
+    void aPreparedHandlerPreparesOutsideTheTransactionAndHandlesInsideIt() {
+        UUID key = UUID.randomUUID();
+        UUID event = send(key, UUID.randomUUID(), PREPARED, "1", "{\"note\":\"hello\"}");
+        sendAndAwaitHandled(key);
+
+        assertThat(preparedHandler.preparedInTransaction.get(event)).isFalse();
+        assertThat(preparedHandler.handledInTransaction.get(event)).isTrue();
+        assertThat(
+                        dsl.fetchValue(
+                                "SELECT payload ->> 'prepared' FROM outbox"
+                                        + " WHERE payload ->> 'eventId' = ?",
+                                event.toString()))
+                .isEqualTo("prepared:hello");
+    }
+
+    /** Preparing may repeat on a redelivery (it must be safe to); handling still happens once. */
+    @Test
+    void aPreparedEventDeliveredTwiceIsHandledOnce() {
+        UUID key = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        send(key, event, PREPARED, "1", "{\"note\":\"twice\"}");
+        send(key, event, PREPARED, "1", "{\"note\":\"twice\"}");
+        sendAndAwaitHandled(key);
+
+        assertThat(sideEffects(key, event)).isEqualTo(1);
+        assertThat(preparedHandler.handles.get(event)).hasValue(1);
+        assertThat(preparedHandler.prepares.get(event)).hasValue(2);
+    }
+
+    @Test
+    void aFailureWhilePreparingIsRetriedThenSentToTheDlt() {
+        UUID key = UUID.randomUUID();
+        UUID failing = send(key, UUID.randomUUID(), PREPARED, "1", "{\"note\":\"prepare-fails\"}");
+        sendAndAwaitHandled(key);
+
+        assertThat(preparedHandler.prepares.get(failing)).hasValue(5);
+        assertThat(preparedHandler.handles).doesNotContainKey(failing);
+        assertThat(header(deadLetter(failing).orElseThrow(), "kafka_dlt-exception-cause-fqcn"))
+                .contains(IllegalStateException.class.getName());
     }
 
     @Test
@@ -214,8 +317,14 @@ class EventConsumerTest {
 
         assertThat(handler.attempts.get(failing)).hasValue(5);
         assertThat(sideEffects(key, failing)).isZero();
-        assertThat(header(deadLetter(failing).orElseThrow(), "kafka_dlt-exception-cause-fqcn"))
-                .contains(TransientDataAccessResourceException.class.getName());
+        ConsumerRecord<String, String> deadLetter = deadLetter(failing).orElseThrow();
+        assertThat(header(deadLetter, "kafka_dlt-exception-cause-fqcn"))
+                .contains(DatabaseEventException.class.getName());
+        assertThat(header(deadLetter, "kafka_dlt-exception-message").orElseThrow())
+                .contains(TransientDataAccessResourceException.class.getName())
+                .doesNotContain(LEAKED_PAN);
+        assertThat(header(deadLetter, "kafka_dlt-exception-stacktrace").orElseThrow())
+                .doesNotContain(LEAKED_PAN);
     }
 
     @Test

@@ -59,6 +59,44 @@ public final class KycApplication {
         return new KycApplication(id, customerId, status, rejectionReason, submittedAt, decidedAt);
     }
 
+    /**
+     * The Identity Registry confirmed the identity details. Returns the decided application; this
+     * one is unchanged.
+     *
+     * @param at when the registry answered
+     * @throws IllegalStateException unless the application is Submitted
+     */
+    public KycApplication verify(Instant at) {
+        requireOpen();
+        return new KycApplication(
+                id, customerId, KycStatus.VERIFIED, null, submittedAt, requireTime(at));
+    }
+
+    /**
+     * The application is Rejected with a reason. Returns the decided application; this one is
+     * unchanged.
+     *
+     * @param at when the registry answered (or the duplicate PAN was found)
+     * @throws IllegalStateException unless the application is Submitted
+     */
+    public KycApplication reject(RejectionReason reason, Instant at) {
+        Objects.requireNonNull(reason, "reason");
+        requireOpen();
+        return new KycApplication(
+                id, customerId, KycStatus.REJECTED, reason, submittedAt, requireTime(at));
+    }
+
+    /** Verified and Rejected are terminal; trg_kyc_application_terminal is the backstop. */
+    private void requireOpen() {
+        if (!isOpen()) {
+            throw new IllegalStateException("KYC application " + id + " is already " + status);
+        }
+    }
+
+    private static Instant requireTime(Instant at) {
+        return Objects.requireNonNull(at, "at");
+    }
+
     public UUID id() {
         return id;
     }

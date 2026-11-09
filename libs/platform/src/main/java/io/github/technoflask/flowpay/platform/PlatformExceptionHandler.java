@@ -1,5 +1,8 @@
 package io.github.technoflask.flowpay.platform;
 
+import static io.github.technoflask.flowpay.platform.constraints.DatabaseErrors.isDatabaseError;
+import static io.github.technoflask.flowpay.platform.constraints.DatabaseErrors.summary;
+
 import io.github.technoflask.flowpay.platform.Problems.Violation;
 import io.github.technoflask.flowpay.platform.authz.Decision.Deny;
 import io.github.technoflask.flowpay.platform.authz.PolicyDeniedException;
@@ -8,13 +11,9 @@ import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
 import io.github.technoflask.flowpay.platform.constraints.ConstraintViolation;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
-import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -176,49 +175,6 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
                         "INTERNAL_ERROR",
                         "An unexpected error occurred. Quote the traceId when reporting it."),
                 request);
-    }
-
-    private static boolean isDatabaseError(Throwable ex) {
-        for (Throwable t : causeChain(ex)) {
-            String name = t.getClass().getName();
-            if (t instanceof SQLException
-                    || name.startsWith("org.springframework.dao.")
-                    || name.startsWith("org.jooq.exception.")) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * The exception types, the first SQLSTATE and where it was thrown: enough to find the code,
-     * with no message from any layer.
-     */
-    private static String summary(Throwable ex) {
-        List<String> types = new ArrayList<>();
-        String sqlState = null;
-        for (Throwable t : causeChain(ex)) {
-            types.add(t.getClass().getName());
-            if (sqlState == null && t instanceof SQLException sql) {
-                sqlState = sql.getSQLState();
-            }
-        }
-        StackTraceElement[] trace = ex.getStackTrace();
-        return "types="
-                + String.join(" <- ", types)
-                + ", sqlState="
-                + sqlState
-                + ", at="
-                + (trace.length == 0 ? null : trace[0]);
-    }
-
-    private static List<Throwable> causeChain(Throwable ex) {
-        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<Throwable> chain = new ArrayList<>();
-        for (Throwable t = ex; t != null && seen.add(t); t = t.getCause()) {
-            chain.add(t);
-        }
-        return chain;
     }
 
     /** {@code @Valid} on a request body or a model attribute. */

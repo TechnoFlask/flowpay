@@ -7,7 +7,7 @@ Designed in the #6 schema session (2026-11-05) from [m1-features.md](m1-features
 | `kyc_application` | The decision record: status, Rejection Reason, timestamps, PAN HMAC and its key id. Kept for good. |
 | `kyc_evidence` | The identity details (PAN, legal name, date of birth) as one encrypted blob with its key id. One row per application; purging evidence deletes the row. |
 | `outbox` | Events (ADR-0002), kept 7 days so a connector that lost its slot or offsets can republish them from its snapshot, then purged by the service. Payloads never carry PII. |
-| `inbox` | Processed events, keyed by `(consumer_group, event_id)` and written by the platform's `EventDispatcher`. Kept 14 days, past the topics' and DLTs' 7 days each, then purged by the service. |
+| `inbox` | Processed events, keyed by `(consumer_group, event_id)` and written by the platform's `EventDispatcher`. Kept 14 days, past the topics' and DLTs' 7 days each, then purged by the service every 5 hours. (V1's comment says "a nightly job"; it predates #8 and is left as is, because Flyway checksums applied migrations, comments included.) |
 | `debezium_heartbeat` | Debezium's heartbeat: one row, replaced every 10s by the connector so a quiet outbox still lets its replication slot advance. Never reaches Kafka. |
 
 ## Constraint registry (ADR-0007)
@@ -17,7 +17,7 @@ Only client input that reaches the database can be a Validation gap. In KYC none
 | Constraint | Category | Fires when | Handling |
 |---|---|---|---|
 | `uq_kyc_application_open_customer` | Expected | Two submissions by one Customer race | 409 `KYC_APPLICATION_OPEN` |
-| `uq_kyc_application_verified_pan` | Expected | The PAN is already Verified on another application | Application ends Rejected, `DUPLICATE_PAN` |
+| `uq_kyc_application_verified_pan` | Expected | Two verifications of one PAN race past the use case's check | The transaction rolls back and Kafka retries; the retry's check finds the Verified one, so the application ends Rejected `DUPLICATE_PAN` (#10) |
 | `pk_inbox` | Expected | An event is redelivered | Skip it |
 | `pk_kyc_application` | Invariant breach | The app reused an id | 500, alert |
 | `pk_kyc_evidence` | Invariant breach | A second evidence row for one application | 500, alert |

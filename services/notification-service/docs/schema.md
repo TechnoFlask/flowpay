@@ -5,7 +5,7 @@ Designed in the #6 schema session (2026-11-06) from issue #12. The migration is 
 | Table | Holds |
 |---|---|
 | `notification` | Each Customer's Inbox. One row per event per recipient: `type`, the rendered `body`, `occurred_at` (the event's `ce_time`) and `read_at` (null while unread). |
-| `inbox` | Processed events, keyed by `(consumer_group, event_id)` and written by the platform's `EventDispatcher`. Kept 14 days, past the topics' and DLTs' 7 days each, then purged by the service. |
+| `inbox` | Processed events, keyed by `(consumer_group, event_id)` and written by the platform's `EventDispatcher`. Kept 14 days, past the topics' and DLTs' 7 days each, then purged by the service every 5 hours. (V1's comment says "a nightly job"; it predates #8 and is left as is, because Flyway checksums applied migrations, comments included.) |
 
 Notification publishes no events, so there is no `outbox` and no publication.
 

@@ -26,7 +26,13 @@ docs {
   | last letter `Z` | `REJECTED`, `IDENTITY_MISMATCH` |
   | anything else | `VERIFIED` |
 
-  **Submit KYC** generates a fresh ordinary PAN each run, because a Verified PAN can't be verified
-  for a second Customer. To try a rejection, set the `pan` variable in the request's Vars tab, e.g.
-  `ABCPK1234Z`. A rejected Customer must wait out the Cooldown before submitting again.
+  A PAN already Verified for another Customer ends `REJECTED`, `DUPLICATE_PAN`, whatever the
+  simulator says. The response shows only a generic message, so the rejection doesn't reveal that
+  the PAN belongs to someone else; the reason is in `kyc_application.rejection_reason`.
+
+  **Submit KYC** generates a fresh ordinary PAN each run, so the happy path never hits
+  `DUPLICATE_PAN`. To choose the PAN, tick the `pan` variable in the request's Vars tab and set its
+  value, e.g. `ABCPK1234Z`; untick it to go back to random PANs. A Customer gets one Submit KYC
+  while an application is open or after Verified (409), and a rejected Customer must wait out the
+  Cooldown (`canResubmitAt`) before submitting again.
 }

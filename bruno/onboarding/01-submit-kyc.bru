@@ -18,18 +18,19 @@ body:json {
   }
 }
 
-script:pre-request {
-  // A fresh ordinary PAN unless one is set: digits never 0000 or 9999, last letter never Z.
-  if (!bru.getVar("pan")) {
-    const letter = () => String.fromCharCode(65 + Math.floor(Math.random() * 25));
-    const digits = 1000 + Math.floor(Math.random() * 8000);
-    bru.setVar("pan", "ABCP" + letter() + digits + letter());
-  }
+vars:pre-request {
+  ~pan: ABCPK1234Z
 }
 
-script:post-response {
-  // Next run gets a new PAN.
-  bru.setVar("pan", "");
+script:pre-request {
+  // Tick `pan` in the Vars tab to send that PAN. Unticked, each run sends a fresh ordinary PAN:
+  // digits never 0000 or 9999, last letter never Z. The random PAN goes straight into the body,
+  // never into a variable: a runtime variable named `pan` would outrank the Vars tab's.
+  if (!bru.getRequestVar("pan")) {
+    const letter = () => String.fromCharCode(65 + Math.floor(Math.random() * 25));
+    const digits = 1000 + Math.floor(Math.random() * 8000);
+    req.setBody({ ...req.getBody(), pan: "ABCP" + letter() + digits + letter() });
+  }
 }
 
 tests {

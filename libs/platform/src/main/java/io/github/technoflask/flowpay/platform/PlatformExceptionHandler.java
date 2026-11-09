@@ -3,10 +3,18 @@ package io.github.technoflask.flowpay.platform;
 import io.github.technoflask.flowpay.platform.Problems.Violation;
 import io.github.technoflask.flowpay.platform.authz.Decision.Deny;
 import io.github.technoflask.flowpay.platform.authz.PolicyDeniedException;
+import io.github.technoflask.flowpay.platform.constraints.ConstraintCategory;
+import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
+import io.github.technoflask.flowpay.platform.constraints.ConstraintViolation;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -43,8 +51,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * traces, exception messages, SQL or constraint details.
  *
  * <p>Ordered last, so a service's own {@code @RestControllerAdvice} wins for any exception it
- * handles. That is where ADR-0007's constraint-violation categories plug in. Until a service
- * registers them, a constraint violation is an unexpected exception here: 500, logged in full.
+ * handles. A database constraint violation is answered by its ADR-0007 category, from the service's
+ * {@link ConstraintRegistry}: a Validation gap is a 422, anything else a 500. Database exceptions
+ * are logged without their messages, which carry SQL and row values.
  *
  * <p>As a {@link ResponseBodyAdvice} it also stamps every ProblemDetail written, whichever handler
  * built it, with the {@code traceId} and a default {@code code} and {@code type}.
@@ -56,10 +65,14 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
 
     private static final Logger log = LoggerFactory.getLogger(PlatformExceptionHandler.class);
 
-    private final ObjectProvider<Tracer> tracer;
+    private static final String VALIDATION_FAILED = "VALIDATION_FAILED";
 
-    PlatformExceptionHandler(ObjectProvider<Tracer> tracer) {
+    private final ObjectProvider<Tracer> tracer;
+    private final ConstraintRegistry constraints;
+
+    PlatformExceptionHandler(ObjectProvider<Tracer> tracer, ConstraintRegistry constraints) {
         this.tracer = tracer;
+        this.constraints = constraints;
     }
 
     @ExceptionHandler(AuthenticationException.class)
@@ -68,7 +81,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
                 ex,
                 Problems.of(
                         HttpStatus.UNAUTHORIZED,
-                        "unauthenticated",
+                        "UNAUTHENTICATED",
                         "A valid bearer token is required."),
                 request);
     }
@@ -79,7 +92,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
                 ex,
                 Problems.of(
                         HttpStatus.FORBIDDEN,
-                        "access-denied",
+                        "ACCESS_DENIED",
                         "You are not allowed to perform this action."),
                 request);
     }
@@ -104,14 +117,108 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> handleUnexpected(Exception ex, WebRequest request) {
-        log.error("Unhandled exception", ex);
+        Optional<ConstraintViolation> violation = ConstraintViolation.of(ex);
+        if (violation.isPresent()) {
+            return handleViolation(ex, violation.get(), request);
+        }
+        if (isDatabaseError(ex)) {
+            // The driver's and jOOQ's messages carry SQL, bind values and row values.
+            log.error("Unhandled database exception: {}", summary(ex));
+        } else {
+            log.error("Unhandled exception", ex);
+        }
+        return internalError(ex, request);
+    }
+
+    /**
+     * ADR-0007. Only SQLSTATE, constraint, table and category are logged, never the server's
+     * message or detail. Expected violations belong to their call site; one that gets here is a
+     * bug.
+     */
+    private ResponseEntity<Object> handleViolation(
+            Exception ex, ConstraintViolation violation, WebRequest request) {
+        ConstraintCategory category = constraints.categoryOf(violation.constraint());
+        String fields = "category={}, sqlState={}, constraint={}, table={}, exception={}";
+        Object[] values = {
+            category, violation.sqlState(), violation.constraint(), violation.table(), summary(ex)
+        };
+        switch (category) {
+            case VALIDATION_GAP -> {
+                log.error(
+                        "Validation gap: Java validation missed a database rule: " + fields,
+                        values);
+                return respond(
+                        ex,
+                        Problems.of(
+                                HttpStatus.UNPROCESSABLE_CONTENT,
+                                VALIDATION_FAILED,
+                                "The request is not valid."),
+                        request);
+            }
+            case INVARIANT_BREACH ->
+                    log.error(
+                            "Invariant breach: a database constraint was violated: " + fields,
+                            values);
+            case EXPECTED ->
+                    log.error(
+                            "Expected constraint violation was not handled at its call site: "
+                                    + fields,
+                            values);
+        }
+        return internalError(ex, request);
+    }
+
+    private ResponseEntity<Object> internalError(Exception ex, WebRequest request) {
         return respond(
                 ex,
                 Problems.of(
                         HttpStatus.INTERNAL_SERVER_ERROR,
-                        "internal-error",
+                        "INTERNAL_ERROR",
                         "An unexpected error occurred. Quote the traceId when reporting it."),
                 request);
+    }
+
+    private static boolean isDatabaseError(Throwable ex) {
+        for (Throwable t : causeChain(ex)) {
+            String name = t.getClass().getName();
+            if (t instanceof SQLException
+                    || name.startsWith("org.springframework.dao.")
+                    || name.startsWith("org.jooq.exception.")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The exception types, the first SQLSTATE and where it was thrown: enough to find the code,
+     * with no message from any layer.
+     */
+    private static String summary(Throwable ex) {
+        List<String> types = new ArrayList<>();
+        String sqlState = null;
+        for (Throwable t : causeChain(ex)) {
+            types.add(t.getClass().getName());
+            if (sqlState == null && t instanceof SQLException sql) {
+                sqlState = sql.getSQLState();
+            }
+        }
+        StackTraceElement[] trace = ex.getStackTrace();
+        return "types="
+                + String.join(" <- ", types)
+                + ", sqlState="
+                + sqlState
+                + ", at="
+                + (trace.length == 0 ? null : trace[0]);
+    }
+
+    private static List<Throwable> causeChain(Throwable ex) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Throwable> chain = new ArrayList<>();
+        for (Throwable t = ex; t != null && seen.add(t); t = t.getCause()) {
+            chain.add(t);
+        }
+        return chain;
     }
 
     /** {@code @Valid} on a request body or a model attribute. */
@@ -193,7 +300,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
         ProblemDetail problem =
                 Problems.of(
                         HttpStatus.UNPROCESSABLE_CONTENT,
-                        "validation-failed",
+                        VALIDATION_FAILED,
                         "The request is not valid.");
         problem.setProperty(Problems.ERRORS, violations);
         return respond(ex, problem, request);

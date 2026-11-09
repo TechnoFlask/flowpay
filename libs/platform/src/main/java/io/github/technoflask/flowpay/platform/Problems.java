@@ -2,7 +2,6 @@ package io.github.technoflask.flowpay.platform;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.net.URI;
-import java.util.Locale;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -23,17 +22,22 @@ public final class Problems {
     public static final String TRACE_ID = "traceId";
     public static final String ERRORS = "errors";
 
-    private static final Pattern CODE_FORMAT = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+    /**
+     * Problem codes are UPPER_SNAKE_CASE ({@code KYC_COOLDOWN}, {@code NOT_FOUND}): they start with
+     * a letter, and words are joined by single underscores.
+     */
+    public static final Pattern CODE_FORMAT = Pattern.compile("[A-Z][A-Z0-9]*(_[A-Z0-9]+)*");
 
     private Problems() {}
 
     /**
-     * @param code kebab-case, stable once published (clients branch on it)
+     * @param code UPPER_SNAKE_CASE ({@link #CODE_FORMAT}), stable once published (clients branch on
+     *     it)
      * @param detail safe to show a client: no stack traces, SQL, constraint names or row values
      */
     public static ProblemDetail of(HttpStatusCode status, String code, String detail) {
         if (!CODE_FORMAT.matcher(code).matches()) {
-            throw new IllegalArgumentException("Problem code must be kebab-case: " + code);
+            throw new IllegalArgumentException("Problem code must be UPPER_SNAKE_CASE: " + code);
         }
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setType(URI.create(TYPE_PREFIX + code));
@@ -46,22 +50,20 @@ public final class Problems {
      * concealed Deny (ADR-0010) cannot be told apart from a resource that does not exist.
      */
     public static ProblemDetail notFound() {
-        return of(HttpStatus.NOT_FOUND, "not-found", "The resource was not found.");
+        return of(HttpStatus.NOT_FOUND, "NOT_FOUND", "The resource was not found.");
     }
 
     /**
      * Gives problems built elsewhere (Spring's own, or a handler that skipped {@link #of}) a code
-     * and type derived from the status: 404 becomes {@code not-found}.
+     * and type derived from the status: 404 becomes {@code NOT_FOUND}, an unknown 599 becomes
+     * {@code HTTP_599}.
      */
     static void fillDefaults(ProblemDetail problem) {
         if (problem.getProperties() == null
                 || !(problem.getProperties().get(CODE) instanceof String)) {
             HttpStatus status = HttpStatus.resolve(problem.getStatus());
             problem.setProperty(
-                    CODE,
-                    status == null
-                            ? "http-" + problem.getStatus()
-                            : status.name().toLowerCase(Locale.ROOT).replace('_', '-'));
+                    CODE, status == null ? "HTTP_" + problem.getStatus() : status.name());
         }
         if (problem.getType() == null || "about:blank".equals(problem.getType().toString())) {
             problem.setType(URI.create(TYPE_PREFIX + problem.getProperties().get(CODE)));

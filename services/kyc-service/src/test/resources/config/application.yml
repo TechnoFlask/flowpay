@@ -1,0 +1,12 @@
+# Loaded on top of src/main/resources/application.yml in every test context (classpath:/config/
+# takes precedence over classpath:/). Test keys only; unit tests generate their own.
+flowpay:
+  kyc:
+    crypto:
+      encryption:
+        active-key-id: test1
+        keys:
+          test1: I1xTai4eMISfx8olHCGZwLa36lx3WSmoxWO0YHYmrfY=
+      hmac:
+        key-id: test1
+        key: qKWHuk8aBzObP+4cfmaPIY25meXxbi5iNge1rWJqqAc=

@@ -19,6 +19,25 @@ flowpay:
     # event can come back up to 14d after it was processed: an offset reset or a connector re-emit,
     # then a re-drive from the DLT. The inbox must still remember it then.
     retention: 14d
+  kyc:
+    # The refusal rules (D1). M1 has no review, so every rejection counts toward the cap.
+    submission:
+      review-cap: 5
+      # The wait after the 1st, 2nd, 3rd and 4th rejection; the 5th means Review Required.
+      cooldowns: 1h, 24h, 72h, 7d
+  # Required, no defaults: the service does not start without valid keys. Outside the local profile
+  # they come from the environment, e.g. FLOWPAY_KYC_CRYPTO_ENCRYPTION_ACTIVE_KEY_ID,
+  # FLOWPAY_KYC_CRYPTO_ENCRYPTION_KEYS_<ID>, FLOWPAY_KYC_CRYPTO_HMAC_KEY_ID and
+  # FLOWPAY_KYC_CRYPTO_HMAC_KEY. Generate a key with: openssl rand -base64 32
+  # kyc:
+  #   crypto:
+  #     encryption:
+  #       active-key-id: <id, [a-z0-9]{1,32}>
+  #       keys:
+  #         <id>: <base64, 32 bytes>
+  #     hmac:
+  #       key-id: <id>
+  #       key: <base64, at least 32 bytes>
 
 ---
 # Service running on the host against infra/compose.yaml. Passwords default to .env.example's.
@@ -33,6 +52,17 @@ spring:
   flyway:
     user: kyc_migrator
     password: ${KYC_MIGRATOR_PASSWORD:kyc_migrator}
+flowpay:
+  kyc:
+    crypto:
+      # Local development keys only. Never use them for real data.
+      encryption:
+        active-key-id: dev1
+        keys:
+          dev1: ptRojDlPAUXTxyZnZqMqx1IQjx/uCHjjMrFcmKC3N9w=
+      hmac:
+        key-id: dev1
+        key: NB8w5/YYFKEklL2tvcd+tCM3mJnU7nPNHjdQsUrSZs0=
 
 ---
 # Service running as a container on the compose network.

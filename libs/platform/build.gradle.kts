@@ -22,8 +22,14 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-micrometer-tracing-test")
+    // ConstraintViolation reads SQLSTATE, constraint and table from the driver's exception. Every
+    // service brings the driver (spring-service convention); without it, nothing is a violation.
+    compileOnly("org.postgresql:postgresql")
+
     // RetentionPurgeScheduleTest stubs a RetentionPurge, whose constructor takes a DSLContext.
     testImplementation("org.jooq:jooq")
+    // PostgresErrors builds driver exceptions without a database.
+    testImplementation("org.postgresql:postgresql")
     // Keeps the authz policies pure (ADR-0010).
     testImplementation(libs.archunit.junit5)
 

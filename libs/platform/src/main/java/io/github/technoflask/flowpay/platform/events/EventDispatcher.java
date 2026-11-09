@@ -3,6 +3,8 @@ package io.github.technoflask.flowpay.platform.events;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -110,6 +112,7 @@ public final class EventDispatcher {
                         type,
                         version,
                         requiredHeader(record, "ce_subject"),
+                        time(record),
                         payload(record, route.payloadType(), type, version));
         transaction.executeWithoutResult(
                 status -> {
@@ -155,6 +158,15 @@ public final class EventDispatcher {
         return payload;
     }
 
+    /** Optional, since a record need not carry it; malformed is never right. */
+    private static OffsetDateTime time(ConsumerRecord<?, ?> record) {
+        Header header = record.headers().lastHeader("ce_time");
+        if (header == null || header.value() == null) {
+            return null;
+        }
+        return parse(record, "ce_time", OffsetDateTime::parse);
+    }
+
     private static String requiredHeader(ConsumerRecord<?, ?> record, String name) {
         Header header = record.headers().lastHeader(name);
         if (header == null || header.value() == null) {
@@ -168,7 +180,7 @@ public final class EventDispatcher {
         String value = requiredHeader(record, name);
         try {
             return parser.apply(value);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | DateTimeParseException e) {
             throw new NonRetryableEventException("Malformed header " + name + ": " + value, e);
         }
     }

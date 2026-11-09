@@ -35,6 +35,16 @@ No client input reaches these tables: Notifications come from events, and markin
 | `notification` | SELECT, INSERT, UPDATE (`read_at`) | — |
 | `inbox` | SELECT, INSERT, DELETE | — |
 
+## Events consumed
+
+One listener, consumer group `notification-service.notify-customer`, on `flowpay.kyc.application` and `flowpay.wallet.wallet`. Other types on those topics are skipped ([ADR-0011](../../../docs/adr/0011-event-visibility-and-skipping-unhandled-types.md)). The recipient is the payload's `customerId`, and `occurred_at` is `ce_time`. An event without a valid `ce_time` goes to the DLT.
+
+| Event | `type` | Body (one text-block template each) |
+|---|---|---|
+| `flowpay.kyc.KycVerified` v1 | `KYC_VERIFIED` | Identity verified, Wallet being set up |
+| `flowpay.kyc.KycRejected` v1 | `KYC_REJECTED` | Could not verify, open KYC for the next step. No Rejection Reason |
+| `flowpay.wallet.WalletProvisioned` v1 | `WALLET_PROVISIONED` | Wallet ready, with the Handle |
+
 ## Deferred
 
 - **Unread count**, if the client needs a badge: a partial index `(recipient_customer_id) WHERE read_at IS NULL`.

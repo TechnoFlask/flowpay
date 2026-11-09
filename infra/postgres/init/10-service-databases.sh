@@ -2,7 +2,7 @@
 # Creates one database per service with three roles each.
 # Runs once, when the postgres container starts with an empty data volume.
 #
-#   <svc>_migrator  owns the schema; used only by Flyway.
+#   <svc>_migrator  owns the schema; used only by the migrate-* jobs, never by a running service.
 #   <svc>_app       DML only; table-level grants come with each migration.
 #   <svc>_debezium  REPLICATION; SELECT on outbox is granted by the migration that creates it.
 #

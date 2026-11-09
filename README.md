@@ -32,6 +32,8 @@ Bruno ──POST /v1/kyc/applications──▶ kyc-service ──KycApplicationS
    ./gradlew :services:notification-service:bootRun
    ```
 
+   The services never migrate their own database: `up` runs the `migrate-*` jobs first, as `<svc>_migrator`. After adding a migration, apply it with `docker compose -f infra/compose.yaml run --rm migrate-kyc` (or `migrate-wallet`, `migrate-notification`) before restarting the service.
+
 2. Open the [`bruno/`](bruno) collection in Bruno and select the `local` environment.
 3. In the collection's Auth tab, click **Get Access Token**. On Keycloak's login page, click **Register** and create a new Customer (any email; no verification email is sent).
 4. Run the **Onboarding** folder in order:

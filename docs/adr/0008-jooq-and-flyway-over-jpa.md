@@ -14,6 +14,7 @@ The database is the last line of defence for money invariants (ADR-0007), so the
 - No unit of work: a use case saves aggregate changes explicitly through its repository. Nothing is persisted implicitly, and nothing is loaded lazily.
 - Mapping between domain objects and rows is hand-written in `persistence`, and it is the main cost of this choice. Integration tests against Testcontainers Postgres cover it.
 - Codegen runs the Flyway migrations against a Testcontainers Postgres during the build, so the build (locally and in CI) needs Docker. Codegen is cached on the migration files.
+- Amended 2026-11-09: a service never runs its own migrations, and Flyway is not on its classpath. Migrations run as `<svc>_migrator` in a deploy step before the new version starts: compose's `migrate-*` jobs locally, and a one-off job in production. A running service holds only `<svc>_app` credentials (decision log S-3.7).
 - A schema change that breaks a query fails at compile time, not in production.
 - Read-only views (e.g. Activity) are jOOQ queries projecting straight into response records.
 - jOOQ's open-source edition supports only recent versions of open-source databases. Postgres 18 is covered. The project stays on a current Postgres.

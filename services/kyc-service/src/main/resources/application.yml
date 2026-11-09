@@ -64,9 +64,6 @@ spring:
     url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/kyc
     username: kyc_app
     password: ${KYC_APP_PASSWORD:kyc_app}
-  flyway:
-    user: kyc_migrator
-    password: ${KYC_MIGRATOR_PASSWORD:kyc_migrator}
 flowpay:
   kyc:
     crypto:
@@ -89,6 +86,3 @@ spring:
     url: jdbc:postgresql://postgres:5432/kyc
     username: kyc_app
     password: ${KYC_APP_PASSWORD}
-  flyway:
-    user: kyc_migrator
-    password: ${KYC_MIGRATOR_PASSWORD}

@@ -4,6 +4,9 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashSet;
+import java.util.Set;
+import org.flywaydb.core.Flyway;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.containers.Network;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -27,18 +30,35 @@ public final class ServicePostgres {
 
     private static final PostgreSQLContainer POSTGRES = start();
 
+    private static final Set<String> MIGRATED = new HashSet<>();
+
     private ServicePostgres() {}
 
     /**
-     * Points the service's datasource at its database as {@code <svc>_app}, and Flyway at it as
-     * {@code <svc>_migrator}, as in the service's {@code local} profile.
+     * Migrates the service's database, then points the service's datasource at it as {@code
+     * <svc>_app}, as in the service's {@code local} profile.
      */
     public static void register(DynamicPropertyRegistry registry, String service) {
+        migrate(service);
         registry.add("spring.datasource.url", () -> jdbcUrl(service));
         registry.add("spring.datasource.username", () -> service + "_app");
         registry.add("spring.datasource.password", () -> service + "_app");
-        registry.add("spring.flyway.user", () -> service + "_migrator");
-        registry.add("spring.flyway.password", () -> service + "_migrator");
+    }
+
+    /**
+     * Applies the service's migrations from {@code classpath:db/migration} as {@code
+     * <svc>_migrator}, once per test JVM. The service never migrates itself (decision 0.7); this
+     * stands in for compose's {@code migrate-*} jobs and the deploy step.
+     */
+    public static synchronized void migrate(String service) {
+        if (!MIGRATED.add(service)) {
+            return;
+        }
+        Flyway.configure(ServicePostgres.class.getClassLoader())
+                .dataSource(jdbcUrl(service), service + "_migrator", service + "_migrator")
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
     }
 
     /**

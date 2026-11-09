@@ -30,9 +30,6 @@ spring:
     url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/wallet
     username: wallet_app
     password: ${WALLET_APP_PASSWORD:wallet_app}
-  flyway:
-    user: wallet_migrator
-    password: ${WALLET_MIGRATOR_PASSWORD:wallet_migrator}
 
 ---
 # Service running as a container on the compose network.
@@ -44,6 +41,3 @@ spring:
     url: jdbc:postgresql://postgres:5432/wallet
     username: wallet_app
     password: ${WALLET_APP_PASSWORD}
-  flyway:
-    user: wallet_migrator
-    password: ${WALLET_MIGRATOR_PASSWORD}

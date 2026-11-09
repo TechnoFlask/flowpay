@@ -1,0 +1,46 @@
+package io.github.technoflask.flowpay.wallet.wallet.api;
+
+import io.github.technoflask.flowpay.platform.CurrentCustomerId;
+import io.github.technoflask.flowpay.platform.Problems;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.GetMyWallet;
+import java.time.Instant;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * The caller's own Wallet (#11). {@code me}, not an id: the Wallet is found by the token's {@code
+ * sub}, so there is no other Customer's Wallet to probe and no authz Action (ADR-0009, ADR-0010).
+ */
+@RestController
+@RequestMapping("/v1/wallets")
+class WalletController {
+
+    private final GetMyWallet myWallet;
+
+    WalletController(GetMyWallet myWallet) {
+        this.myWallet = myWallet;
+    }
+
+    record WalletResponse(UUID id, String handle, Instant provisionedAt) {
+
+        static WalletResponse of(Wallet wallet) {
+            return new WalletResponse(wallet.id(), wallet.handle().value(), wallet.provisionedAt());
+        }
+    }
+
+    /** 404 until KYC is Verified and the Wallet has been provisioned; the client polls. */
+    @GetMapping("/me")
+    WalletResponse me(@CurrentCustomerId UUID customerId) {
+        return myWallet.handle(customerId)
+                .map(WalletResponse::of)
+                .orElseThrow(
+                        () ->
+                                new ErrorResponseException(
+                                        HttpStatus.NOT_FOUND, Problems.notFound(), null));
+    }
+}

@@ -1,0 +1,188 @@
+package io.github.technoflask.flowpay.wallet.wallet.api;
+
+import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
+import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
+import io.github.technoflask.flowpay.contracts.wallet.WalletProvisioned;
+import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
+import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.jooq.DSLContext;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.util.function.SingletonSupplier;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * The acceptance criteria of #11, end to end: a {@code KycVerified} record in (sent by hand, as
+ * Debezium would), the Wallet out through {@code GET /v1/wallets/me} and the outbox. A forced
+ * Handle collision and concurrent provisioning are in {@code ProvisionWalletTest}.
+ */
+@SpringBootTest(
+        properties = {
+            "flowpay.kafka.retry.initial-interval=50ms",
+            "flowpay.kafka.retry.max-interval=100ms"
+        })
+@AutoConfigureMockMvc
+class WalletAcceptanceTest {
+
+    private static final String TOPIC = KycEventListener.TOPIC;
+    private static final Duration WAIT = Duration.ofSeconds(30);
+    private static final TestTokens tokens = new TestTokens();
+
+    private static final Supplier<KafkaProducer<String, String>> PRODUCER =
+            SingletonSupplier.of(
+                    () ->
+                            new KafkaProducer<>(
+                                    Map.of(
+                                            ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                                            ServiceKafka.bootstrapServers()),
+                                    new StringSerializer(),
+                                    new StringSerializer()));
+
+    @DynamicPropertySource
+    static void infrastructure(DynamicPropertyRegistry registry) {
+        ServicePostgres.register(registry, "wallet");
+        ServiceKafka.register(registry);
+        ServiceKafka.createTopics(TOPIC, TOPIC + ".DLT");
+        registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", tokens::issuer);
+    }
+
+    @Autowired private MockMvcTester mvc;
+    @Autowired private DSLContext dsl;
+    @Autowired private ObjectMapper json;
+
+    @Test
+    void aVerifiedCustomerGetsAWalletWithAHandle() {
+        UUID customer = UUID.randomUUID();
+        assertThat(me(customer)).hasStatus(HttpStatus.NOT_FOUND);
+
+        send(UUID.randomUUID(), UUID.randomUUID(), KycVerified.TYPE, customer);
+        await().atMost(WAIT).until(() -> walletCount(customer) == 1);
+
+        MvcTestResult found = me(customer);
+        assertThat(found).hasStatus(HttpStatus.OK);
+        JsonNode body = json.readTree(found.getResponse().getContentAsByteArray());
+        assertThat(body.get("handle").asString()).matches("^[a-z]+\\.[a-z]+\\.\\d{5}@flowpay$");
+        UUID walletId = UUID.fromString(body.get("id").asString());
+
+        assertThat(
+                        dsl.fetchCount(
+                                OUTBOX,
+                                OUTBOX.AGGREGATE_ID
+                                        .eq(walletId)
+                                        .and(OUTBOX.TYPE.eq(WalletProvisioned.TYPE))))
+                .isEqualTo(1);
+    }
+
+    /**
+     * The same event twice, then a KycVerified with a new event id for the same Customer: one
+     * Wallet, one WalletProvisioned. A kyc event the service does not handle is skipped.
+     */
+    @Test
+    void exactlyOneWalletPerCustomerUnderRedelivery() {
+        UUID customer = UUID.randomUUID();
+        UUID application = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+
+        send(application, UUID.randomUUID(), "flowpay.kyc.KycApplicationSubmitted", customer);
+        send(application, event, KycVerified.TYPE, customer);
+        send(application, event, KycVerified.TYPE, customer);
+        UUID later = UUID.randomUUID();
+        send(application, later, KycVerified.TYPE, customer);
+        // Same key, same partition: once the last is in the inbox, every earlier one was handled.
+        await().atMost(WAIT).until(() -> handled(later));
+
+        assertThat(walletCount(customer)).isEqualTo(1);
+        UUID walletId =
+                dsl.select(WALLET.ID)
+                        .from(WALLET)
+                        .where(WALLET.CUSTOMER_ID.eq(customer))
+                        .fetchOne(WALLET.ID);
+        assertThat(dsl.fetchCount(OUTBOX, OUTBOX.AGGREGATE_ID.eq(walletId))).isEqualTo(1);
+    }
+
+    @Test
+    void theWalletIsTheCallersOwn() {
+        UUID verified = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        send(UUID.randomUUID(), event, KycVerified.TYPE, verified);
+        await().atMost(WAIT).until(() -> handled(event));
+
+        assertThat(me(UUID.randomUUID())).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.get().uri("/v1/wallets/me").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    private MvcTestResult me(UUID customer) {
+        return mvc.get()
+                .uri("/v1/wallets/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(customer))
+                .exchange();
+    }
+
+    /** Sends the record Debezium would: keyed by the KYC application, CloudEvents headers. */
+    private static void send(UUID application, UUID eventId, String type, UUID customer) {
+        String payload =
+                type.equals(KycVerified.TYPE)
+                        ? """
+                          {"customerId": "%s", "verifiedAt": "%s"}
+                          """
+                                .formatted(customer, Instant.now())
+                        : """
+                          {"applicationId": "%s", "customerId": "%s"}
+                          """
+                                .formatted(application, customer);
+        ProducerRecord<String, String> record =
+                new ProducerRecord<>(TOPIC, application.toString(), payload);
+        record.headers()
+                .add("ce_id", eventId.toString().getBytes(UTF_8))
+                .add("ce_type", type.getBytes(UTF_8))
+                .add("ce_eventversion", "1".getBytes(UTF_8))
+                .add("ce_subject", application.toString().getBytes(UTF_8));
+        try {
+            PRODUCER.get().send(record).get();
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private int walletCount(UUID customer) {
+        return dsl.fetchCount(WALLET, WALLET.CUSTOMER_ID.eq(customer));
+    }
+
+    private boolean handled(UUID eventId) {
+        return dsl.fetchExists(
+                dsl.selectOne()
+                        .from("inbox")
+                        .where(
+                                "consumer_group = ? AND event_id = ?",
+                                KycEventListener.GROUP,
+                                eventId));
+    }
+}

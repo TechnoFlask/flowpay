@@ -49,6 +49,71 @@ class KycApplicationTest {
         assertThat(application.isOpen()).isFalse();
     }
 
+    @Test
+    void verifyDecidesASubmittedApplication() {
+        KycApplication submitted = KycApplication.submit(CUSTOMER, NOW);
+        Instant answered = NOW.plusSeconds(3);
+
+        KycApplication verified = submitted.verify(answered);
+
+        assertThat(verified.id()).isEqualTo(submitted.id());
+        assertThat(verified.customerId()).isEqualTo(CUSTOMER);
+        assertThat(verified.status()).isEqualTo(VERIFIED);
+        assertThat(verified.submittedAt()).isEqualTo(NOW);
+        assertThat(verified.decidedAt()).contains(answered);
+        assertThat(verified.rejectionReason()).isEmpty();
+        assertThat(verified.isOpen()).isFalse();
+    }
+
+    @Test
+    void rejectRecordsTheReason() {
+        KycApplication submitted = KycApplication.submit(CUSTOMER, NOW);
+        Instant answered = NOW.plusSeconds(3);
+
+        KycApplication rejected = submitted.reject(RejectionReason.DUPLICATE_PAN, answered);
+
+        assertThat(rejected.id()).isEqualTo(submitted.id());
+        assertThat(rejected.status()).isEqualTo(REJECTED);
+        assertThat(rejected.rejectionReason()).contains(RejectionReason.DUPLICATE_PAN);
+        assertThat(rejected.decidedAt()).contains(answered);
+    }
+
+    /** Immutable: deciding returns a new application and leaves the original as it was. */
+    @Test
+    void decidingLeavesTheOriginalSubmitted() {
+        KycApplication submitted = KycApplication.submit(CUSTOMER, NOW);
+
+        submitted.verify(NOW.plusSeconds(3));
+
+        assertThat(submitted.status()).isEqualTo(SUBMITTED);
+        assertThat(submitted.decidedAt()).isEmpty();
+    }
+
+    /** Verified and Rejected are terminal (and trg_kyc_application_terminal backs this up). */
+    @Test
+    void aDecidedApplicationCannotBeDecidedAgain() {
+        KycApplication verified = KycApplication.submit(CUSTOMER, NOW).verify(NOW.plusSeconds(3));
+        KycApplication rejected =
+                KycApplication.submit(CUSTOMER, NOW)
+                        .reject(RejectionReason.IDENTITY_MISMATCH, NOW.plusSeconds(3));
+        Instant later = NOW.plusSeconds(60);
+
+        assertThatThrownBy(() -> verified.verify(later)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> verified.reject(RejectionReason.IDENTITY_MISMATCH, later))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> rejected.verify(later)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> rejected.reject(RejectionReason.IDENTITY_MISMATCH, later))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void rejectNeedsAReason() {
+        KycApplication submitted = KycApplication.submit(CUSTOMER, NOW);
+
+        assertThatThrownBy(() -> submitted.reject(null, NOW.plusSeconds(3)))
+                .isInstanceOf(NullPointerException.class);
+    }
+
     /** The same rules as the table's CHECK constraints, so a bad row fails at load. */
     @Test
     void restoreEnforcesTheStatusRules() {

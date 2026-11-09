@@ -31,6 +31,20 @@ public final class KycHistory {
         }
     }
 
+    /** Rejections since the latest review; M1 has no review, so every rejection counts. */
+    public int rejectionCount() {
+        return (int) applications.stream().filter(a -> a.status() == KycStatus.REJECTED).count();
+    }
+
+    /**
+     * Whether the latest rejection brought the count to the cap, so the Customer just became Review
+     * Required and {@code KycReviewRequired} is published. Exactly equal, so it fires once: Review
+     * Required refuses new submissions, so the count can't pass the cap in M1.
+     */
+    public boolean reachedReviewCap(SubmissionRules rules) {
+        return rejectionCount() == rules.reviewCap();
+    }
+
     /** In D1's order: Already Verified, Review Required, Application Open, Cooldown. */
     public SubmissionCheck checkSubmission(Instant now, SubmissionRules rules) {
         if (applications.stream().anyMatch(a -> a.status() == KycStatus.VERIFIED)) {

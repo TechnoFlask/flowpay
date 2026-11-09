@@ -103,6 +103,34 @@ class KycHistoryTest {
                 .isEqualTo(new ReviewRequired());
     }
 
+    @Test
+    void countsOnlyRejections() {
+        KycHistory history =
+                history(
+                        rejected(days(3)),
+                        rejected(days(2)),
+                        verified(days(1)),
+                        submitted(days(0)));
+
+        assertThat(history.rejectionCount()).isEqualTo(2);
+    }
+
+    /** The rejection that brings the count to the cap publishes KycReviewRequired, once. */
+    @Test
+    void theFifthRejectionReachesTheCap() {
+        assertThat(rejections(4).reachedReviewCap(RULES)).isFalse();
+        assertThat(rejections(5).reachedReviewCap(RULES)).isTrue();
+    }
+
+    /**
+     * Review Required refuses new submissions, so the count can't pass the cap in M1. If it ever
+     * did (say the cap was lowered), the event must not fire a second time.
+     */
+    @Test
+    void passingTheCapDoesNotReachItAgain() {
+        assertThat(rejections(6).reachedReviewCap(RULES)).isFalse();
+    }
+
     /** D1's order: Already verified, Review required, Application open, Cooldown. */
     @Test
     void verifiedComesFirst() {

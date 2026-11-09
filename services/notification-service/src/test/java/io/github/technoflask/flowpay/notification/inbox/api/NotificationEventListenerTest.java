@@ -1,0 +1,207 @@
+package io.github.technoflask.flowpay.notification.inbox.api;
+
+import static io.github.technoflask.flowpay.notification.inbox.Events.KYC_TOPIC;
+import static io.github.technoflask.flowpay.notification.inbox.Events.WALLET_TOPIC;
+import static io.github.technoflask.flowpay.notification.jooq.Tables.NOTIFICATION;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+
+import io.github.technoflask.flowpay.notification.inbox.Events;
+import io.github.technoflask.flowpay.notification.inbox.ServiceTest;
+import io.github.technoflask.flowpay.platform.events.NonRetryableEventException;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.UUID;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.jooq.DSLContext;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+/**
+ * Events from KYC and Wallet become Notifications in the Customer's Inbox (issue #12), from Kafka
+ * through the inbox to {@code GET /v1/notifications}.
+ */
+class NotificationEventListenerTest extends ServiceTest {
+
+    private static final String HANDLE = "lucky.comet.04217@flowpay";
+
+    @Autowired private DSLContext dsl;
+    @Autowired private MockMvcTester mvc;
+
+    @Test
+    void onboardingProducesTheExpectedNotifications() {
+        UUID customer = UUID.randomUUID();
+        OffsetDateTime verifiedAt = Events.now().minusSeconds(5);
+        OffsetDateTime provisionedAt = Events.now();
+        UUID verified =
+                Events.send(
+                        Events.kycVerified(
+                                UUID.randomUUID(), UUID.randomUUID(), verifiedAt, customer));
+        awaitNotifications(customer, 1);
+        UUID provisioned =
+                Events.send(
+                        Events.walletProvisioned(
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                provisionedAt,
+                                customer,
+                                HANDLE));
+        awaitNotifications(customer, 2);
+
+        MvcTestResult inbox = inbox(customer);
+
+        assertThat(inbox).hasStatusOk();
+        assertThat(inbox)
+                .bodyJson()
+                .extractingPath("$.items[*].type")
+                .asArray()
+                .containsExactly("WALLET_PROVISIONED", "KYC_VERIFIED");
+        assertThat(inbox)
+                .bodyJson()
+                .extractingPath("$.items[*].body")
+                .asArray()
+                .containsExactly(
+                        "Your Wallet is ready. Your Handle is "
+                                + HANDLE
+                                + ": share it to get paid.",
+                        "Your identity is verified. We're setting up your FlowPay Wallet now.");
+        assertThat(inbox)
+                .bodyJson()
+                .extractingPath("$.items[*].readAt")
+                .asArray()
+                .containsExactly(null, null);
+        assertThat(occurredAt(customer, provisioned)).isEqualTo(provisionedAt.toInstant());
+        assertThat(occurredAt(customer, verified)).isEqualTo(verifiedAt.toInstant());
+    }
+
+    @Test
+    void aRejectedApplicationProducesAKycRejectedNotification() {
+        UUID customer = UUID.randomUUID();
+        Events.send(
+                Events.kycRejected(UUID.randomUUID(), UUID.randomUUID(), Events.now(), customer));
+        awaitNotifications(customer, 1);
+
+        assertThat(inbox(customer))
+                .bodyJson()
+                .extractingPath("$.items[0].type")
+                .isEqualTo("KYC_REJECTED");
+    }
+
+    @Test
+    void aRedeliveredEventDoesNotCreateADuplicateNotification() {
+        UUID customer = UUID.randomUUID();
+        UUID application = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        OffsetDateTime time = Events.now();
+        Events.send(Events.kycVerified(application, event, time, customer));
+        Events.send(Events.kycVerified(application, event, time, customer));
+        // Same key, so same partition: once this one is in, both deliveries above were handled.
+        Events.send(Events.kycRejected(application, UUID.randomUUID(), Events.now(), customer));
+        awaitNotifications(customer, 2);
+
+        assertThat(dsl.fetchCount(NOTIFICATION, NOTIFICATION.SOURCE_EVENT_ID.eq(event)))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void eventTypesWithoutATemplateAreSkipped() {
+        UUID customer = UUID.randomUUID();
+        UUID application = UUID.randomUUID();
+        UUID submitted =
+                Events.send(
+                        Events.event(
+                                KYC_TOPIC,
+                                application,
+                                UUID.randomUUID(),
+                                "flowpay.kyc.KycApplicationSubmitted",
+                                Events.now(),
+                                "{}"));
+        Events.send(Events.kycRejected(application, UUID.randomUUID(), Events.now(), customer));
+        awaitNotifications(customer, 1);
+
+        assertThat(dsl.fetchCount(NOTIFICATION, NOTIFICATION.SOURCE_EVENT_ID.eq(submitted)))
+                .isZero();
+        assertThat(Events.deadLetter(KYC_TOPIC, submitted)).isEmpty();
+    }
+
+    @Test
+    void anEventWithoutATimeGoesToTheDltAtOnce() {
+        UUID customer = UUID.randomUUID();
+        UUID application = UUID.randomUUID();
+        ProducerRecord<String, String> timeless =
+                Events.kycVerified(application, UUID.randomUUID(), Events.now(), customer);
+        timeless.headers().remove("ce_time");
+        UUID poison = Events.send(timeless);
+        Events.send(Events.kycRejected(application, UUID.randomUUID(), Events.now(), customer));
+        awaitNotifications(customer, 1);
+
+        assertDeadLettered(KYC_TOPIC, poison);
+    }
+
+    @Test
+    void anEventWithAMalformedTimeGoesToTheDltAtOnce() {
+        UUID customer = UUID.randomUUID();
+        UUID application = UUID.randomUUID();
+        ProducerRecord<String, String> malformed =
+                Events.kycVerified(application, UUID.randomUUID(), Events.now(), customer);
+        malformed.headers().remove("ce_time").add("ce_time", "yesterday".getBytes());
+        UUID poison = Events.send(malformed);
+        Events.send(Events.kycRejected(application, UUID.randomUUID(), Events.now(), customer));
+        awaitNotifications(customer, 1);
+
+        assertDeadLettered(KYC_TOPIC, poison);
+    }
+
+    @Test
+    void aWalletProvisionedWithAMalformedHandleGoesToTheDltAtOnce() {
+        UUID customer = UUID.randomUUID();
+        UUID wallet = UUID.randomUUID();
+        UUID poison =
+                Events.send(
+                        Events.walletProvisioned(
+                                wallet, UUID.randomUUID(), Events.now(), customer, "Not A Handle"));
+        Events.send(
+                Events.walletProvisioned(
+                        wallet, UUID.randomUUID(), Events.now(), customer, HANDLE));
+        awaitNotifications(customer, 1);
+
+        assertDeadLettered(WALLET_TOPIC, poison);
+    }
+
+    private void assertDeadLettered(String topic, UUID event) {
+        ConsumerRecord<String, String> deadLetter = Events.deadLetter(topic, event).orElseThrow();
+        assertThat(Events.header(deadLetter, "kafka_dlt-exception-cause-fqcn"))
+                .contains(NonRetryableEventException.class.getName());
+        assertThat(dsl.fetchCount(NOTIFICATION, NOTIFICATION.SOURCE_EVENT_ID.eq(event))).isZero();
+    }
+
+    private void awaitNotifications(UUID customer, int count) {
+        await().atMost(Duration.ofSeconds(30))
+                .until(
+                        () ->
+                                dsl.fetchCount(
+                                                NOTIFICATION,
+                                                NOTIFICATION.RECIPIENT_CUSTOMER_ID.eq(customer))
+                                        >= count);
+    }
+
+    private java.time.Instant occurredAt(UUID customer, UUID event) {
+        return dsl.select(NOTIFICATION.OCCURRED_AT)
+                .from(NOTIFICATION)
+                .where(NOTIFICATION.RECIPIENT_CUSTOMER_ID.eq(customer))
+                .and(NOTIFICATION.SOURCE_EVENT_ID.eq(event))
+                .fetchSingle(NOTIFICATION.OCCURRED_AT)
+                .toInstant();
+    }
+
+    private MvcTestResult inbox(UUID customer) {
+        return mvc.get()
+                .uri("/v1/notifications")
+                .with(jwt().jwt(token -> token.subject(customer.toString())))
+                .exchange();
+    }
+}

@@ -30,13 +30,13 @@ public class TestApplication {
         /** What the Authorizer throws for another Customer's resource. */
         @GetMapping("/test/concealed")
         String concealed() {
-            throw new PolicyDeniedException(Decision.conceal("not-owner"));
+            throw new PolicyDeniedException(Decision.conceal("NOT_OWNER"));
         }
 
         /** What the Authorizer throws for a status gate on the caller's own resource. */
         @GetMapping("/test/forbidden")
         String forbidden() {
-            throw new PolicyDeniedException(Decision.forbid("wallet-frozen"));
+            throw new PolicyDeniedException(Decision.forbid("WALLET_FROZEN"));
         }
 
         @PostMapping("/test/orders")

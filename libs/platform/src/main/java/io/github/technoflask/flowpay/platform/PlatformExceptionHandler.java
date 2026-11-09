@@ -68,7 +68,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
                 ex,
                 Problems.of(
                         HttpStatus.UNAUTHORIZED,
-                        "unauthenticated",
+                        "UNAUTHENTICATED",
                         "A valid bearer token is required."),
                 request);
     }
@@ -79,7 +79,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
                 ex,
                 Problems.of(
                         HttpStatus.FORBIDDEN,
-                        "access-denied",
+                        "ACCESS_DENIED",
                         "You are not allowed to perform this action."),
                 request);
     }
@@ -109,7 +109,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
                 ex,
                 Problems.of(
                         HttpStatus.INTERNAL_SERVER_ERROR,
-                        "internal-error",
+                        "INTERNAL_ERROR",
                         "An unexpected error occurred. Quote the traceId when reporting it."),
                 request);
     }
@@ -193,7 +193,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
         ProblemDetail problem =
                 Problems.of(
                         HttpStatus.UNPROCESSABLE_CONTENT,
-                        "validation-failed",
+                        "VALIDATION_FAILED",
                         "The request is not valid.");
         problem.setProperty(Problems.ERRORS, violations);
         return respond(ex, problem, request);

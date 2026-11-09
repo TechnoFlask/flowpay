@@ -55,11 +55,11 @@ class PlatformStarterTest {
             assertThat(result.getResponse().getHeader(HttpHeaders.WWW_AUTHENTICATE))
                     .startsWith("Bearer");
             assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(401);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("unauthenticated");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("UNAUTHENTICATED");
             assertThat(result)
                     .bodyJson()
                     .extractingPath("$.type")
-                    .isEqualTo("urn:flowpay:problem:unauthenticated");
+                    .isEqualTo("urn:flowpay:problem:UNAUTHENTICATED");
             assertThat(result).bodyJson().extractingPath("$.traceId").asString().hasSize(32);
         }
 
@@ -118,7 +118,7 @@ class PlatformStarterTest {
 
         private void assertUnauthenticated(MvcTestResult result) {
             assertThat(result).hasStatus(HttpStatus.UNAUTHORIZED);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("unauthenticated");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("UNAUTHENTICATED");
         }
     }
 
@@ -132,7 +132,7 @@ class PlatformStarterTest {
             assertThat(result)
                     .hasStatus(HttpStatus.NOT_FOUND)
                     .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("not-found");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("NOT_FOUND");
             assertThat(result)
                     .bodyJson()
                     .extractingPath("$.detail")
@@ -146,11 +146,11 @@ class PlatformStarterTest {
             assertThat(result)
                     .hasStatus(HttpStatus.FORBIDDEN)
                     .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("wallet-frozen");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("WALLET_FROZEN");
             assertThat(result)
                     .bodyJson()
                     .extractingPath("$.type")
-                    .isEqualTo("urn:flowpay:problem:wallet-frozen");
+                    .isEqualTo("urn:flowpay:problem:WALLET_FROZEN");
             assertThat(result).bodyJson().extractingPath("$.traceId").asString().hasSize(32);
         }
     }
@@ -176,7 +176,7 @@ class PlatformStarterTest {
             assertThat(result)
                     .hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
                     .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("validation-failed");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION_FAILED");
             assertThat(result)
                     .bodyJson()
                     .extractingPath("$.errors[*].pointer")
@@ -192,7 +192,7 @@ class PlatformStarterTest {
             assertThat(result)
                     .hasStatus(HttpStatus.INTERNAL_SERVER_ERROR)
                     .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("internal-error");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("INTERNAL_ERROR");
             assertThat(result).bodyJson().extractingPath("$.traceId").asString().hasSize(32);
             assertThat(result)
                     .bodyText()
@@ -204,11 +204,11 @@ class PlatformStarterTest {
             MvcTestResult result = get("/test/missing", tokens.token(UUID.randomUUID()));
 
             assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("not-found");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("NOT_FOUND");
             assertThat(result)
                     .bodyJson()
                     .extractingPath("$.type")
-                    .isEqualTo("urn:flowpay:problem:not-found");
+                    .isEqualTo("urn:flowpay:problem:NOT_FOUND");
         }
     }
 

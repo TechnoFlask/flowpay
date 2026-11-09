@@ -13,14 +13,25 @@ class DecisionTest {
 
     @Test
     void concealAndForbidSetTheExposure() {
-        assertThat(Decision.conceal("not-owner").exposure()).isEqualTo(Exposure.CONCEAL);
-        assertThat(Decision.forbid("wallet-frozen").exposure()).isEqualTo(Exposure.FORBID);
+        assertThat(Decision.conceal("NOT_OWNER").exposure()).isEqualTo(Exposure.CONCEAL);
+        assertThat(Decision.forbid("WALLET_FROZEN").exposure()).isEqualTo(Exposure.FORBID);
     }
 
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"", "Not owner", "not_owner", "-frozen", "frozen-"})
-    void reasonMustBeKebabCase(String reason) {
+    @ValueSource(
+            strings = {
+                "",
+                "Not owner",
+                "not_owner",
+                "not-owner",
+                "NOT-OWNER",
+                "_FROZEN",
+                "FROZEN_",
+                "NOT__OWNER",
+                "1_FROZEN"
+            })
+    void reasonMustBeUpperSnakeCase(String reason) {
         assertThatThrownBy(() -> Decision.forbid(reason))
                 .isInstanceOf(IllegalArgumentException.class);
     }

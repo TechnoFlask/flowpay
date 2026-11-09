@@ -1,0 +1,91 @@
+package io.github.technoflask.flowpay.wallet.wallet.persistence;
+
+import static io.github.technoflask.flowpay.wallet.jooq.tables.Handle.HANDLE;
+import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
+
+import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+import java.util.UUID;
+import org.jooq.DSLContext;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Reads and writes {@code wallet} and {@code handle}. Saves are explicit (ADR-0008).
+ *
+ * <p>Both provisioning conflicts are normal outcomes, not violations: each insert names its {@code
+ * ON CONFLICT} column, so the transaction stays usable and any other violation still throws (a bare
+ * {@code ON CONFLICT DO NOTHING} would swallow {@code uq_handle_current_wallet}, an Invariant
+ * breach).
+ */
+@Repository
+public class WalletRepository {
+
+    private final DSLContext dsl;
+
+    WalletRepository(DSLContext dsl) {
+        this.dsl = dsl;
+    }
+
+    /**
+     * Inserts the Wallet row unless the Customer already has one. A racing insert for the same
+     * Customer waits on {@code uq_wallet_customer} for the first to commit or roll back.
+     *
+     * @return false if the Customer already has a Wallet; nothing was inserted
+     */
+    public boolean insertIfNoneForCustomer(Wallet wallet) {
+        return dsl.insertInto(WALLET)
+                        .set(WALLET.ID, wallet.id())
+                        .set(WALLET.CUSTOMER_ID, wallet.customerId())
+                        .set(WALLET.PROVISIONED_AT, column(wallet.provisionedAt()))
+                        .onConflict(WALLET.CUSTOMER_ID)
+                        .doNothing()
+                        .execute()
+                == 1;
+    }
+
+    /**
+     * Assigns the Wallet's Handle as its current one, unless the Handle was ever assigned before
+     * (current or retired: {@code pk_handle}).
+     *
+     * @return false if the Handle is taken; nothing was inserted
+     */
+    public boolean claimHandle(Wallet wallet) {
+        return dsl.insertInto(HANDLE)
+                        .set(HANDLE.HANDLE_, wallet.handle().value())
+                        .set(HANDLE.WALLET_ID, wallet.id())
+                        .onConflict(HANDLE.HANDLE_)
+                        .doNothing()
+                        .execute()
+                == 1;
+    }
+
+    /** The Customer's Wallet with its current Handle. */
+    public Optional<Wallet> findByCustomer(UUID customerId) {
+        return dsl.select(WALLET.ID, WALLET.CUSTOMER_ID, WALLET.PROVISIONED_AT, HANDLE.HANDLE_)
+                .from(WALLET)
+                .join(HANDLE)
+                .on(HANDLE.WALLET_ID.eq(WALLET.ID))
+                .and(HANDLE.RETIRED_AT.isNull())
+                .where(WALLET.CUSTOMER_ID.eq(customerId))
+                .fetchOptional(
+                        row ->
+                                new Wallet(
+                                        row.get(WALLET.ID),
+                                        row.get(WALLET.CUSTOMER_ID),
+                                        new Handle(row.get(HANDLE.HANDLE_)),
+                                        row.get(WALLET.PROVISIONED_AT).toInstant()));
+    }
+
+    private static OffsetDateTime column(Instant instant) {
+        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
+            throw new IllegalArgumentException(
+                    "Timestamps are stored to the microsecond; truncate before saving");
+        }
+        return instant.atOffset(ZoneOffset.UTC);
+    }
+}

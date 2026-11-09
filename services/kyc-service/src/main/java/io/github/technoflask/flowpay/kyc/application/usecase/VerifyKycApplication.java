@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.kyc.application.usecase;
 
+import io.github.technoflask.flowpay.contracts.kyc.KycRejected;
+import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
 import io.github.technoflask.flowpay.kyc.application.crypto.EvidenceCipher;
 import io.github.technoflask.flowpay.kyc.application.crypto.EvidenceDecryptionException;
 import io.github.technoflask.flowpay.kyc.application.domain.IdentityDetails;
@@ -15,6 +17,7 @@ import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.NonRetryableEventException;
 import io.github.technoflask.flowpay.platform.events.PreparedEventHandler;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
+import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -169,10 +172,18 @@ public class VerifyKycApplication
         switch (decided.status()) {
             case VERIFIED ->
                     outbox.append(
-                            new KycVerified(decided.customerId(), at).toOutboxEvent(decided.id()));
+                            event(
+                                    decided,
+                                    KycVerified.TYPE,
+                                    KycVerified.VERSION,
+                                    new KycVerified(decided.customerId(), at)));
             case REJECTED -> {
                 outbox.append(
-                        new KycRejected(decided.customerId(), at).toOutboxEvent(decided.id()));
+                        event(
+                                decided,
+                                KycRejected.TYPE,
+                                KycRejected.VERSION,
+                                new KycRejected(decided.customerId(), at)));
                 // Reads this transaction's own update, so the new rejection is counted.
                 KycHistory history = applications.history(decided.customerId());
                 if (history.reachedReviewCap(rules)) {
@@ -188,5 +199,12 @@ public class VerifyKycApplication
             }
             case SUBMITTED -> throw new IllegalStateException("Not decided: " + decided);
         }
+    }
+
+    /** A public event (payload in {@code libs/contracts}), keyed by the application id. */
+    private static OutboxEvent event(
+            KycApplication decided, String type, int version, Object payload) {
+        return new OutboxEvent(
+                KycApplicationSubmitted.AGGREGATE_TYPE, decided.id(), type, version, payload);
     }
 }

@@ -9,7 +9,7 @@ M1 only provisions Wallets. Money, Pots, Limits and the ledger arrive in later m
 | `wallet` | One row per Verified Customer: `customer_id` (the token's `sub`) and `provisioned_at`. No PII. |
 | `handle` | Every Handle ever assigned. The current one has `retired_at` null. Retired Handles stay, so the primary key alone stops reassignment. |
 | `outbox` | Events (ADR-0002), kept 7 days so a connector that lost its slot or offsets can republish them from its snapshot, then purged by the service. Payloads never carry PII. |
-| `inbox` | Processed events, keyed by `(consumer_group, event_id)` and written by the platform's `EventDispatcher`. Kept 14 days, past the topics' and DLTs' 7 days each, then purged by the service. |
+| `inbox` | Processed events, keyed by `(consumer_group, event_id)` and written by the platform's `EventDispatcher`. Kept 14 days, past the topics' and DLTs' 7 days each, then purged by the service every 5 hours. (V1's comment says "a nightly job"; it predates #8 and is left as is, because Flyway checksums applied migrations, comments included.) |
 | `debezium_heartbeat` | Debezium's heartbeat: one row, replaced every 10s by the connector so a quiet outbox still lets its replication slot advance. Never reaches Kafka. |
 
 Provisioning always generates a random Handle; Wallet receives and keeps no name. The Customer picks a readable Handle with their one change, which is not in M1.

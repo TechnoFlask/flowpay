@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
+import io.github.technoflask.flowpay.platform.events.DatabaseEventException;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
 import io.github.technoflask.flowpay.platform.events.NonRetryableEventException;
@@ -71,6 +72,7 @@ class EventConsumerTest {
     private static final String GROUP = "kyc-service.event-consumer-test";
     private static final String NOTED = "flowpay.test.Noted";
     private static final String PREPARED = "flowpay.test.Prepared";
+    private static final String LEAKED_PAN = "ABCDE1234F";
 
     private static final Supplier<KafkaProducer<String, String>> PRODUCER =
             SingletonSupplier.of(
@@ -166,7 +168,9 @@ class EventConsumerTest {
             }
             String note = event.payload().note();
             if (note.equals("fail-always") || (note.equals("fail-twice") && attempt <= 2)) {
-                throw new TransientDataAccessResourceException("Database unavailable");
+                // Database messages can carry row values (ADR-0007), so this one carries a PAN.
+                throw new TransientDataAccessResourceException(
+                        "Database unavailable; Key (pan)=(" + LEAKED_PAN + ")");
             }
             outbox.append(
                     new OutboxEvent(
@@ -313,8 +317,14 @@ class EventConsumerTest {
 
         assertThat(handler.attempts.get(failing)).hasValue(5);
         assertThat(sideEffects(key, failing)).isZero();
-        assertThat(header(deadLetter(failing).orElseThrow(), "kafka_dlt-exception-cause-fqcn"))
-                .contains(TransientDataAccessResourceException.class.getName());
+        ConsumerRecord<String, String> deadLetter = deadLetter(failing).orElseThrow();
+        assertThat(header(deadLetter, "kafka_dlt-exception-cause-fqcn"))
+                .contains(DatabaseEventException.class.getName());
+        assertThat(header(deadLetter, "kafka_dlt-exception-message").orElseThrow())
+                .contains(TransientDataAccessResourceException.class.getName())
+                .doesNotContain(LEAKED_PAN);
+        assertThat(header(deadLetter, "kafka_dlt-exception-stacktrace").orElseThrow())
+                .doesNotContain(LEAKED_PAN);
     }
 
     @Test

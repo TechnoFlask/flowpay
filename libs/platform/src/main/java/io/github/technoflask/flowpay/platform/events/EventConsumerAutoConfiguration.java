@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.platform.events;
 
+import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
 import io.github.technoflask.flowpay.platform.retention.RetentionPurge;
 import io.github.technoflask.flowpay.platform.retention.RetentionPurgeSchedule;
 import jakarta.validation.Validator;
@@ -36,7 +37,9 @@ import tools.jackson.databind.json.JsonMapper;
  * exponentially from {@code initial-interval} (1s) by {@code multiplier} (2) up to {@code
  * max-interval} (10s). It then goes to {@code <topic>.DLT}, with Spring Kafka's {@code kafka_dlt-*}
  * headers saying why, and the partition moves on. {@link NonRetryableEventException} and Spring
- * Kafka's own fatal exceptions skip the retries.
+ * Kafka's own fatal exceptions skip the retries. A database failure reaches this handler without
+ * its message, and a Validation gap or Invariant breach skips the retries too ({@code
+ * EventFailures}, ADR-0007).
  *
  * <p>The inbox purge runs when {@code flowpay.inbox.retention} is set, every {@code
  * flowpay.inbox.purge-interval} (default 5h), first a minute after start.
@@ -91,8 +94,14 @@ public class EventConsumerAutoConfiguration {
                 Inbox inbox,
                 JsonMapper jsonMapper,
                 Validator validator,
-                TransactionTemplate transaction) {
-            return new EventDispatchers(inbox, jsonMapper, validator, transaction);
+                TransactionTemplate transaction,
+                ObjectProvider<ConstraintRegistry> constraints) {
+            return new EventDispatchers(
+                    inbox,
+                    jsonMapper,
+                    validator,
+                    transaction,
+                    constraints.getIfAvailable(ConstraintRegistry::empty));
         }
 
         @Bean

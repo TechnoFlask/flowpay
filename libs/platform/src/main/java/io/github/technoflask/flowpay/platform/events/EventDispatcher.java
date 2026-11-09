@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.platform.events;
 
+import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.nio.charset.StandardCharsets;
@@ -56,18 +57,15 @@ public final class EventDispatcher {
     private final JsonMapper jsonMapper;
     private final Validator validator;
     private final TransactionTemplate transaction;
+    private final ConstraintRegistry constraints;
 
-    private EventDispatcher(
-            Map<String, Map<Integer, Route<?>>> routes,
-            Inbox inbox,
-            JsonMapper jsonMapper,
-            Validator validator,
-            TransactionTemplate transaction) {
+    private EventDispatcher(Map<String, Map<Integer, Route<?>>> routes, Builder builder) {
         this.routes = routes;
-        this.inbox = inbox;
-        this.jsonMapper = jsonMapper;
-        this.validator = validator;
-        this.transaction = transaction;
+        this.inbox = builder.inbox;
+        this.jsonMapper = builder.jsonMapper;
+        this.validator = builder.validator;
+        this.transaction = builder.transaction;
+        this.constraints = builder.constraints;
     }
 
     /**
@@ -116,8 +114,20 @@ public final class EventDispatcher {
         run(route.handler(), event, consumerGroup);
     }
 
-    /** Prepares outside the transaction, then records and handles inside it. */
+    /**
+     * Prepares outside the transaction, then records and handles inside it. A database failure
+     * leaves without its message (ADR-0007); see {@link EventFailures}.
+     */
     private <T, P> void run(
+            PreparedEventHandler<T, P> handler, ConsumedEvent<T> event, String consumerGroup) {
+        try {
+            prepareAndHandle(handler, event, consumerGroup);
+        } catch (RuntimeException e) {
+            throw EventFailures.sanitize(e, constraints);
+        }
+    }
+
+    private <T, P> void prepareAndHandle(
             PreparedEventHandler<T, P> handler, ConsumedEvent<T> event, String consumerGroup) {
         P prepared = handler.prepare(event);
         transaction.executeWithoutResult(
@@ -209,16 +219,19 @@ public final class EventDispatcher {
         private final JsonMapper jsonMapper;
         private final Validator validator;
         private final TransactionTemplate transaction;
+        private final ConstraintRegistry constraints;
 
         Builder(
                 Inbox inbox,
                 JsonMapper jsonMapper,
                 Validator validator,
-                TransactionTemplate transaction) {
+                TransactionTemplate transaction,
+                ConstraintRegistry constraints) {
             this.inbox = inbox;
             this.jsonMapper = jsonMapper;
             this.validator = validator;
             this.transaction = transaction;
+            this.constraints = constraints;
         }
 
         /**
@@ -255,7 +268,7 @@ public final class EventDispatcher {
         public EventDispatcher build() {
             Map<String, Map<Integer, Route<?>>> copy = new HashMap<>();
             routes.forEach((type, versions) -> copy.put(type, Map.copyOf(versions)));
-            return new EventDispatcher(Map.copyOf(copy), inbox, jsonMapper, validator, transaction);
+            return new EventDispatcher(Map.copyOf(copy), this);
         }
     }
 }

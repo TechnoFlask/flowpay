@@ -24,7 +24,8 @@ public class KycConstraints {
             Map.ofEntries(
                     // Never raised: the insert uses ON CONFLICT DO NOTHING on it.
                     entry("uq_kyc_application_open_customer", EXPECTED),
-                    // #10: a second Verified application with the PAN ends Rejected, DUPLICATE_PAN.
+                    // #10: only a race past the check-first query raises it. The event is retried,
+                    // and the retry's check rejects the application as DUPLICATE_PAN.
                     entry("uq_kyc_application_verified_pan", EXPECTED),
                     // Never raised: the platform Inbox uses ON CONFLICT DO NOTHING on it.
                     entry("pk_inbox", EXPECTED),

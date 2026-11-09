@@ -20,7 +20,7 @@ flowpay:
     # then a re-drive from the DLT. The inbox must still remember it then.
     retention: 14d
   kyc:
-    # The refusal rules (D1). M1 has no review, so every rejection counts toward the cap.
+    # The refusal rules (decided in #9). M1 has no review, so every rejection counts toward the cap.
     submission:
       review-cap: 5
       # The wait after the 1st, 2nd, 3rd and 4th rejection; the 5th means Review Required.

@@ -1,0 +1,32 @@
+meta {
+  name: Onboarding
+  seq: 1
+}
+
+docs {
+  # Onboarding (M1 walking skeleton, #13)
+
+  Run in order, after **Get Access Token** on the collection:
+
+  1. **Submit KYC**: 201, status `SUBMITTED`.
+  2. **Current KYC application**: poll until `VERIFIED` (usually under a second).
+  3. **My Wallet**: 404 until the Wallet is provisioned, then 200 with its Handle.
+  4. **Notifications**: "KYC verified" and "Wallet ready".
+  5. **Mark notification read**: marks the newest one read.
+
+  ## The Identity Registry simulator
+
+  The outcome depends only on the PAN (`AAAPA9999A`: 5 letters, 4 digits, a letter, with `P` as
+  the 4th letter), checked in this order:
+
+  | PAN | Outcome |
+  |---|---|
+  | digits `9999` | the registry is always down: stays `SUBMITTED`, the event ends in `flowpay.kyc.application.DLT` |
+  | digits `0000` | `REJECTED`, `PAN_INOPERATIVE` |
+  | last letter `Z` | `REJECTED`, `IDENTITY_MISMATCH` |
+  | anything else | `VERIFIED` |
+
+  **Submit KYC** generates a fresh ordinary PAN each run, because a Verified PAN can't be verified
+  for a second Customer. To try a rejection, set the `pan` variable in the request's Vars tab, e.g.
+  `ABCPK1234Z`. A rejected Customer must wait out the Cooldown before submitting again.
+}

@@ -1,0 +1,16 @@
+meta {
+  name: Mark notification read
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{notificationUrl}}/v1/notifications/{{notificationId}}/read
+  body: none
+  auth: inherit
+}
+
+docs {
+  Marks the newest Notification from **Notifications** read. Another Customer's Notification is
+  a 404, exactly like a missing one (ADR-0010).
+}

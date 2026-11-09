@@ -1,0 +1,41 @@
+meta {
+  name: Submit KYC
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{kycUrl}}/v1/kyc/applications
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "legalName": "Ananya Verma",
+    "dateOfBirth": "1990-04-12",
+    "pan": "{{pan}}"
+  }
+}
+
+vars:pre-request {
+  ~pan: ABCPK1234Z
+}
+
+script:pre-request {
+  // Tick `pan` in the Vars tab to send that PAN. Unticked, each run sends a fresh ordinary PAN:
+  // digits never 0000 or 9999, last letter never Z. The random PAN goes straight into the body,
+  // never into a variable: a runtime variable named `pan` would outrank the Vars tab's.
+  if (!bru.getRequestVar("pan")) {
+    const letter = () => String.fromCharCode(65 + Math.floor(Math.random() * 25));
+    const digits = 1000 + Math.floor(Math.random() * 8000);
+    req.setBody({ ...req.getBody(), pan: "ABCP" + letter() + digits + letter() });
+  }
+}
+
+tests {
+  test("201 Submitted", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.status).to.equal("SUBMITTED");
+  });
+}

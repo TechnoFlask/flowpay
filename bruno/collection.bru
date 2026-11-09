@@ -1,0 +1,35 @@
+auth {
+  mode: oauth2
+}
+
+auth:oauth2 {
+  grant_type: authorization_code
+  callback_url: https://oauth.usebruno.com/callback
+  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth
+  access_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  refresh_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  client_id: flowpay-bruno
+  client_secret:
+  scope: openid
+  state:
+  pkce: true
+  credentials_placement: body
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+docs {
+  # FlowPay
+
+  Every request inherits this collection's auth: OAuth 2.0 Authorization Code with PKCE against
+  Keycloak's `flowpay` realm, public client `flowpay-bruno` (infra/README.md, "Keycloak").
+
+  Click **Get Access Token** in the collection's Auth tab. Keycloak's login page opens: sign in
+  as `customer@flowpay.local` / `customer`, or click **Register** to create a new Customer. Access
+  tokens last 5 minutes; Bruno refreshes them.
+
+  Each service validates the token itself (ADR-0009), so the same token works for all three.
+}

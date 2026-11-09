@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +19,7 @@ class NotificationServiceApplicationTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         ServicePostgres.register(registry, "notification");
+        ServiceKafka.register(registry);
     }
 
     @Test

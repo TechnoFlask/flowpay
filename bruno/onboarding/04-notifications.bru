@@ -1,0 +1,29 @@
+meta {
+  name: Notifications
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{notificationUrl}}/v1/notifications
+  body: none
+  auth: inherit
+}
+
+docs {
+  The Customer's Inbox, newest first. After onboarding: "Your Wallet is ready" (with the Handle), then
+  "Your identity is verified". Page with `?limit=` (1 to 100) and `?cursor=<nextCursor>`.
+}
+
+script:post-response {
+  const items = res.body.items;
+  if (Array.isArray(items) && items.length > 0) {
+    bru.setVar("notificationId", items[0].id);
+  }
+}
+
+tests {
+  test("200", function () {
+    expect(res.status).to.equal(200);
+  });
+}

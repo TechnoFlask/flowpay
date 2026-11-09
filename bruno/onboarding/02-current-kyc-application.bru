@@ -1,0 +1,23 @@
+meta {
+  name: Current KYC application
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{kycUrl}}/v1/kyc/applications/current
+  body: none
+  auth: inherit
+}
+
+docs {
+  Poll until `status` is `VERIFIED` or `REJECTED`. A rejection shows only Customer-visible
+  reasons; any other is shown vaguely (ADR-0011).
+}
+
+tests {
+  test("200 with a status", function () {
+    expect(res.status).to.equal(200);
+    expect(["SUBMITTED", "VERIFIED", "REJECTED"]).to.include(res.body.status);
+  });
+}

@@ -41,8 +41,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Missing or malformed CloudEvents headers, an unknown version of a handled type, and a
  *       payload that does not deserialize or validate throw {@link NonRetryableEventException}: the
  *       record goes to the DLT at once.
- *   <li>Otherwise, in one transaction, the event is recorded in the {@link Inbox} under the
- *       listener's consumer group and the handler runs. A duplicate is skipped.
+ *   <li>Otherwise, a {@link PreparedEventHandler} (registered with {@link Builder#onPrepared})
+ *       prepares, outside any transaction. A duplicate is prepared too.
+ *   <li>Then, in one transaction, the event is recorded in the {@link Inbox} under the listener's
+ *       consumer group and the handler runs. A duplicate is skipped.
  * </ol>
  */
 public final class EventDispatcher {
@@ -111,13 +113,23 @@ public final class EventDispatcher {
                         version,
                         requiredHeader(record, "ce_subject"),
                         payload(record, route.payloadType(), type, version));
+        run(route.handler(), event, consumerGroup);
+    }
+
+    /** Prepares outside the transaction, then records and handles inside it. */
+    private <T, P> void run(
+            PreparedEventHandler<T, P> handler, ConsumedEvent<T> event, String consumerGroup) {
+        P prepared = handler.prepare(event);
         transaction.executeWithoutResult(
                 status -> {
-                    if (inbox.recordFirstDelivery(consumerGroup, id)) {
-                        route.handler().handle(event);
+                    if (inbox.recordFirstDelivery(consumerGroup, event.id())) {
+                        handler.handle(event, prepared);
                     } else {
                         log.debug(
-                                "Skipping {} {}: already processed by {}", type, id, consumerGroup);
+                                "Skipping {} {}: already processed by {}",
+                                event.type(),
+                                event.id(),
+                                consumerGroup);
                     }
                 });
     }
@@ -173,7 +185,21 @@ public final class EventDispatcher {
         }
     }
 
-    private record Route<T>(Class<T> payloadType, EventHandler<T> handler) {}
+    private record Route<T>(Class<T> payloadType, PreparedEventHandler<T, ?> handler) {}
+
+    /** A one-step handler is a two-step one with nothing to prepare. */
+    private record Unprepared<T>(EventHandler<T> handler) implements PreparedEventHandler<T, Void> {
+
+        @Override
+        public Void prepare(ConsumedEvent<T> event) {
+            return null;
+        }
+
+        @Override
+        public void handle(ConsumedEvent<T> event, Void prepared) {
+            handler.handle(event);
+        }
+    }
 
     /** Collects the handled types and versions; see {@link EventDispatcher}. */
     public static final class Builder {
@@ -201,9 +227,24 @@ public final class EventDispatcher {
          */
         public <T> Builder on(
                 String type, int version, Class<T> payloadType, EventHandler<T> handler) {
+            return route(type, version, new Route<>(payloadType, new Unprepared<>(handler)));
+        }
+
+        /**
+         * Handles one version of a type in two steps, preparing outside the transaction; see {@link
+         * PreparedEventHandler}. Same rules as {@link #on}.
+         */
+        public <T> Builder onPrepared(
+                String type,
+                int version,
+                Class<T> payloadType,
+                PreparedEventHandler<T, ?> handler) {
+            return route(type, version, new Route<>(payloadType, handler));
+        }
+
+        private Builder route(String type, int version, Route<?> route) {
             Route<?> previous =
-                    routes.computeIfAbsent(type, t -> new HashMap<>())
-                            .putIfAbsent(version, new Route<>(payloadType, handler));
+                    routes.computeIfAbsent(type, t -> new HashMap<>()).putIfAbsent(version, route);
             if (previous != null) {
                 throw new IllegalArgumentException(
                         "%s v%d already has a handler".formatted(type, version));

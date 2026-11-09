@@ -6,16 +6,23 @@ The KYC feature set agreed for M1 (from the features design session for issue #6
 
 - **Submit a KYC Application** with legal name, date of birth and PAN (a JSON POST, no documents). No phone: the Identity Registry doesn't verify it and nothing in M1 reads it (cut in the #6 schema session; refines #9).
   - Every application that passes the refusal checks below is accepted identically as `Submitted`. No PAN check happens at submission, so the response never reveals whether a PAN exists elsewhere.
-  - Refusals (clients branch on the problem code, not the status):
+  - Each field is checked after normalising it (decided in #9). A broken rule is a 422 `VALIDATION_FAILED` that points at the field and never echoes the value:
+    - PAN: trimmed and uppercased, `^[A-Z]{5}[0-9]{4}[A-Z]$`, and the 4th character must be `P`. Only individuals open a personal wallet, not companies or trusts.
+    - Date of birth: `yyyy-MM-dd`, a real date, aged 18 to 120 on the date in India. A minor would need a guardian flow, which doesn't exist.
+    - Legal name: any script. NFC-normalised, trimmed, inner whitespace collapsed, then 1 to 100 characters and no control characters.
+  - Refusals, checked in this order (clients branch on the problem code, not the status; see [ADR-0012](../../../docs/adr/0012-problem-responses-with-upper-snake-codes.md)):
 
     | Situation | Status | Problem code |
     |---|---|---|
     | Customer already Verified | 409 | `KYC_ALREADY_VERIFIED` |
-    | An application is already open | 409 | `KYC_APPLICATION_OPEN` |
-    | In Cooldown | 429 + `Retry-After` | `KYC_COOLDOWN` |
     | Review Required (and later, Blocked: indistinguishable to the Customer) | 409 | `KYC_REVIEW_REQUIRED` |
+    | An application is already open | 409 | `KYC_APPLICATION_OPEN` |
+    | In Cooldown | 429 + `Retry-After` (whole seconds, rounded up) and `canResubmitAt` | `KYC_COOLDOWN` |
 
-- **Get the current KYC Application**: status only, no PII. A Rejected application shows a Customer-facing message only if its Rejection Reason is marked Customer-visible.
+  - Accepted: 201 with the same body as *Get the current KYC Application*.
+
+- **Get the current KYC Application** (`GET /v1/kyc/applications/current`): the Customer's most recent application, whatever its status, so a client can poll it after submitting. Status only, no PII: `id`, `status`, `submittedAt`, `decidedAt` once decided, `rejection` when Rejected, `reviewRequired`, and `canResubmitAt` during a Cooldown. 404 `NOT_FOUND` if the Customer has never applied.
+  - `rejection` has a `code` and its message only if the Rejection Reason is Customer-visible. Otherwise it has no code and the generic message "We couldn't verify your identity." (decided in #9). `DUPLICATE_PAN` is never visible: showing it would reveal that the PAN is Verified for someone else.
 
 There is no edit and no withdrawal: every field is a verification input, so an application is immutable once submitted.
 

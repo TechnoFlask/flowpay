@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.platform;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
+import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
 import io.micrometer.tracing.Tracer;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender;
@@ -136,8 +137,12 @@ public class PlatformAutoConfiguration {
     }
 
     @Bean
-    PlatformExceptionHandler platformExceptionHandler(ObjectProvider<Tracer> tracer) {
-        return new PlatformExceptionHandler(tracer);
+    PlatformExceptionHandler platformExceptionHandler(
+            ObjectProvider<Tracer> tracer, ObjectProvider<ConstraintRegistry> constraints) {
+        // A service without a registry gets the ADR-0007 default: every violation is an
+        // Invariant breach.
+        return new PlatformExceptionHandler(
+                tracer, constraints.getIfAvailable(ConstraintRegistry::empty));
     }
 
     /**

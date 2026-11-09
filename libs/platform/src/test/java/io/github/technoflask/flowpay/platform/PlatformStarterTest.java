@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.platform;
 
+import static io.github.technoflask.flowpay.platform.testapp.PostgresErrors.LEAKED_VALUE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ch.qos.logback.classic.Logger;
@@ -11,10 +12,13 @@ import java.util.Date;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -27,6 +31,7 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 @SpringBootTest(classes = TestApplication.class)
 @AutoConfigureMockMvc
 @AutoConfigureTracing
+@ExtendWith(OutputCaptureExtension.class)
 class PlatformStarterTest {
 
     private static final TestTokens tokens = new TestTokens();
@@ -197,6 +202,60 @@ class PlatformStarterTest {
             assertThat(result)
                     .bodyText()
                     .doesNotContain("SELECT", "IllegalStateException", "at io.github");
+        }
+
+        @Test
+        void validationGapViolationGets422AndLogsTheMissedRule(CapturedOutput output) {
+            MvcTestResult result =
+                    get("/test/violations/validation-gap", tokens.token(UUID.randomUUID()));
+
+            assertThat(result)
+                    .hasStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+                    .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION_FAILED");
+            assertThat(result)
+                    .bodyText()
+                    .doesNotContain("ck_test_order_reference", "test_order", LEAKED_VALUE);
+            assertThat(output)
+                    .contains("ERROR")
+                    .contains("ck_test_order_reference", "23514", "test_order", "VALIDATION_GAP")
+                    .doesNotContain(LEAKED_VALUE);
+        }
+
+        @Test
+        void unregisteredViolationIsAnInvariantBreach(CapturedOutput output) {
+            MvcTestResult result =
+                    get("/test/violations/unregistered", tokens.token(UUID.randomUUID()));
+
+            assertThat(result).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("INTERNAL_ERROR");
+            assertThat(result).bodyJson().extractingPath("$.traceId").asString().hasSize(32);
+            assertThat(result).bodyText().doesNotContain("uq_test_order_unmapped", LEAKED_VALUE);
+            assertThat(output)
+                    .contains("uq_test_order_unmapped", "23505", "INVARIANT_BREACH")
+                    .doesNotContain(LEAKED_VALUE);
+        }
+
+        @Test
+        void expectedViolationThatReachesTheHandlerIsA500(CapturedOutput output) {
+            MvcTestResult result =
+                    get("/test/violations/expected-unhandled", tokens.token(UUID.randomUUID()));
+
+            assertThat(result).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+            assertThat(output)
+                    .contains("uq_test_order_open", "EXPECTED")
+                    .doesNotContain(LEAKED_VALUE);
+        }
+
+        @Test
+        void otherDatabaseErrorsAreLoggedWithoutTheServerMessage(CapturedOutput output) {
+            MvcTestResult result =
+                    get("/test/violations/other-database-error", tokens.token(UUID.randomUUID()));
+
+            assertThat(result).hasStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+            assertThat(output)
+                    .contains("40001", "DataIntegrityViolationException")
+                    .doesNotContain(LEAKED_VALUE, "already exists");
         }
 
         @Test

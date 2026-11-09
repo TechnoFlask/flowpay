@@ -1,0 +1,158 @@
+package io.github.technoflask.flowpay.notification.inbox;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.util.function.SingletonSupplier;
+
+/**
+ * Publishes events the way Debezium's Outbox Event Router does: a plain producer, the aggregate ID
+ * as key and CloudEvents headers. Events with one key share a partition, so they arrive in order.
+ */
+public final class Events {
+
+    public static final String KYC_TOPIC = "flowpay.kyc.application";
+    public static final String WALLET_TOPIC = "flowpay.wallet.wallet";
+
+    private static final Supplier<KafkaProducer<String, String>> PRODUCER =
+            SingletonSupplier.of(
+                    () ->
+                            new KafkaProducer<>(
+                                    Map.of(
+                                            ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                                            ServiceKafka.bootstrapServers()),
+                                    new StringSerializer(),
+                                    new StringSerializer()));
+
+    private Events() {}
+
+    /**
+     * An event as the outbox relay publishes it; headers can be removed or replaced before sending.
+     */
+    public static ProducerRecord<String, String> event(
+            String topic, UUID key, UUID id, String type, OffsetDateTime time, String payload) {
+        ProducerRecord<String, String> record =
+                new ProducerRecord<>(topic, key.toString(), payload);
+        record.headers()
+                .add("ce_id", id.toString().getBytes(UTF_8))
+                .add("ce_type", type.getBytes(UTF_8))
+                .add("ce_eventversion", "1".getBytes(UTF_8))
+                .add("ce_subject", key.toString().getBytes(UTF_8))
+                .add("ce_time", time.toString().getBytes(UTF_8))
+                .add("ce_specversion", "1.0".getBytes(UTF_8));
+        return record;
+    }
+
+    public static ProducerRecord<String, String> kycVerified(
+            UUID applicationId, UUID id, OffsetDateTime time, UUID customerId) {
+        return event(
+                KYC_TOPIC,
+                applicationId,
+                id,
+                "flowpay.kyc.KycVerified",
+                time,
+                """
+                {"customerId": "%s", "verifiedAt": "%s"}
+                """
+                        .formatted(customerId, time));
+    }
+
+    public static ProducerRecord<String, String> kycRejected(
+            UUID applicationId, UUID id, OffsetDateTime time, UUID customerId) {
+        return event(
+                KYC_TOPIC,
+                applicationId,
+                id,
+                "flowpay.kyc.KycRejected",
+                time,
+                """
+                {"customerId": "%s", "rejectedAt": "%s"}
+                """
+                        .formatted(customerId, time));
+    }
+
+    public static ProducerRecord<String, String> walletProvisioned(
+            UUID walletId, UUID id, OffsetDateTime time, UUID customerId, String handle) {
+        return event(
+                WALLET_TOPIC,
+                walletId,
+                id,
+                "flowpay.wallet.WalletProvisioned",
+                time,
+                """
+                {"walletId": "%s", "customerId": "%s", "handle": "%s"}
+                """
+                        .formatted(walletId, customerId, handle));
+    }
+
+    /** Now, at the database's precision. */
+    public static OffsetDateTime now() {
+        return OffsetDateTime.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    public static UUID send(ProducerRecord<String, String> record) {
+        try {
+            PRODUCER.get().send(record).get();
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+        return UUID.fromString(header(record.headers().lastHeader("ce_id")));
+    }
+
+    /** Reads the whole dead-letter topic for the event. */
+    public static Optional<ConsumerRecord<String, String>> deadLetter(String topic, UUID event) {
+        String dlt = topic + ".DLT";
+        Map<String, Object> config =
+                Map.of(
+                        ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, ServiceKafka.bootstrapServers(),
+                        ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+                        ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(config)) {
+            List<TopicPartition> partitions =
+                    consumer.partitionsFor(dlt).stream()
+                            .map(p -> new TopicPartition(dlt, p.partition()))
+                            .toList();
+            consumer.assign(partitions);
+            consumer.seekToBeginning(partitions);
+            Map<TopicPartition, Long> end = consumer.endOffsets(partitions);
+            List<ConsumerRecord<String, String>> records = new ArrayList<>();
+            while (partitions.stream().anyMatch(p -> consumer.position(p) < end.get(p))) {
+                consumer.poll(Duration.ofMillis(200)).forEach(records::add);
+            }
+            return records.stream()
+                    .filter(r -> event.toString().equals(header(r.headers().lastHeader("ce_id"))))
+                    .findFirst();
+        }
+    }
+
+    public static Optional<String> header(ConsumerRecord<?, ?> record, String name) {
+        return Optional.ofNullable(header(record.headers().lastHeader(name)));
+    }
+
+    private static String header(Header header) {
+        return header == null ? null : new String(header.value(), UTF_8);
+    }
+}

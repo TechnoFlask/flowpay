@@ -44,6 +44,9 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // Not UTC on purpose: CI runs in UTC, where a timestamp that leaks the server's offset looks
+    // correct. In +05:30 it shows (I-2.4).
+    systemProperty("user.timezone", "Asia/Kolkata")
 }
 
 spotless {

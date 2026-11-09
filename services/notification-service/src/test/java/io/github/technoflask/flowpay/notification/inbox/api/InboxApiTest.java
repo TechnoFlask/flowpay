@@ -99,7 +99,7 @@ class InboxApiTest extends ServiceTest {
         for (String limit : List.of("0", "101")) {
             MvcTestResult result = list(customer, "?limit=" + limit);
             assertThat(result).hasStatus(HttpStatus.UNPROCESSABLE_CONTENT);
-            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("validation-failed");
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION_FAILED");
         }
     }
 
@@ -141,7 +141,7 @@ class InboxApiTest extends ServiceTest {
             assertThat(result)
                     .bodyJson()
                     .extractingPath("$.type")
-                    .isEqualTo("urn:flowpay:problem:not-found");
+                    .isEqualTo("urn:flowpay:problem:NOT_FOUND");
             assertThat(result)
                     .bodyJson()
                     .extractingPath("$.detail")
@@ -161,7 +161,7 @@ class InboxApiTest extends ServiceTest {
         assertThat(result)
                 .hasStatus(HttpStatus.NOT_FOUND)
                 .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
-        assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("not-found");
+        assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("NOT_FOUND");
     }
 
     private UUID notify(UUID customer) {

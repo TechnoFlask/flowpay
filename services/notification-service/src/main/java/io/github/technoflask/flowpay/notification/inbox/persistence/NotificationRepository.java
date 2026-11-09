@@ -9,6 +9,7 @@ import io.github.technoflask.flowpay.notification.inbox.domain.NewNotification;
 import io.github.technoflask.flowpay.notification.inbox.domain.Notification;
 import io.github.technoflask.flowpay.notification.inbox.domain.NotificationType;
 import io.github.technoflask.flowpay.notification.jooq.Keys;
+import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +25,8 @@ import org.springframework.stereotype.Repository;
  *   <li>{@code uq_notification_source_event_recipient} is Expected and never raised: {@link
  *       #insert} conflicts on it by name and does nothing.
  *   <li>{@code pk_notification} and {@code ck_notification_type} are Invariant breaches, left to
- *       raise: the database fills the ID, and every {@link NotificationType} is in the check.
+ *       raise: the app sets a fresh UUIDv7 ID (as V1 says), and every {@link NotificationType} is
+ *       in the check.
  * </ul>
  *
  * <p>Every read and write of a Customer's Notifications is scoped to their Customer ID, so another
@@ -43,6 +45,8 @@ public class NotificationRepository {
      */
     public boolean insert(NewNotification notification) {
         return dsl.insertInto(NOTIFICATION)
+                        // Set by the app (V1, ADR-0005); the column default is only a fallback.
+                        .set(NOTIFICATION.ID, UuidV7.generate())
                         .set(NOTIFICATION.RECIPIENT_CUSTOMER_ID, notification.recipientCustomerId())
                         .set(NOTIFICATION.SOURCE_EVENT_ID, notification.sourceEventId())
                         .set(NOTIFICATION.TYPE, notification.type().name())

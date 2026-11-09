@@ -245,6 +245,7 @@ class VerifyKycApplicationTest {
                 KycApplicationSubmitted.TYPE,
                 KycApplicationSubmitted.VERSION,
                 payload.applicationId().toString(),
+                null,
                 payload);
     }
 

@@ -9,14 +9,16 @@ import java.util.UUID;
  * The parts of KYC's and Wallet's public payloads that Notification reads, and nothing more: other
  * fields are ignored, so producers can add fields without breaking it.
  *
- * <p>Interim: replace with the {@code libs/contracts} records once issues #10 and #11 publish them
- * (ADR-0011).
+ * <p>The type names come from {@code libs/contracts}, the producers' records (ADR-0011). The
+ * payloads stay local tolerant readers: they validate only what Notification needs (a Handle that
+ * is not one is a poison event), which the contracts' plain records cannot say.
  */
 final class ConsumedPayloads {
 
-    static final String KYC_VERIFIED = "flowpay.kyc.KycVerified";
-    static final String KYC_REJECTED = "flowpay.kyc.KycRejected";
-    static final String WALLET_PROVISIONED = "flowpay.wallet.WalletProvisioned";
+    static final String KYC_VERIFIED = io.github.technoflask.flowpay.contracts.kyc.KycVerified.TYPE;
+    static final String KYC_REJECTED = io.github.technoflask.flowpay.contracts.kyc.KycRejected.TYPE;
+    static final String WALLET_PROVISIONED =
+            io.github.technoflask.flowpay.contracts.wallet.WalletProvisioned.TYPE;
 
     private ConsumedPayloads() {}
 

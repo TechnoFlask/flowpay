@@ -4,13 +4,20 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** The Identity Registry: the simulator, configured from {@code flowpay.kyc.identity-registry}. */
+/**
+ * The Identity Registry: the simulator from {@code flowpay.kyc.identity-registry.simulator}, behind
+ * the timeout and retry from {@code flowpay.kyc.identity-registry.resilience}.
+ */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(IdentityRegistryProperties.class)
+@EnableConfigurationProperties({
+    IdentityRegistryProperties.class,
+    RegistryResilienceProperties.class
+})
 public class IdentityRegistryConfiguration {
 
     @Bean
-    IdentityRegistry identityRegistry(IdentityRegistryProperties properties) {
-        return new SimulatedIdentityRegistry(properties);
+    ResilientIdentityRegistry identityRegistry(
+            IdentityRegistryProperties simulator, RegistryResilienceProperties resilience) {
+        return new ResilientIdentityRegistry(new SimulatedIdentityRegistry(simulator), resilience);
     }
 }

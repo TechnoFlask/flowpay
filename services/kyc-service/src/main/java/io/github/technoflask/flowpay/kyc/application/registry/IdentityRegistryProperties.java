@@ -5,14 +5,15 @@ import java.util.Objects;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * The simulator's technical behaviour, from {@code flowpay.kyc.identity-registry}. Outcomes are
- * deterministic (see {@link SimulatedIdentityRegistry}); only latency and failures are random.
+ * The simulator's technical behaviour, from {@code flowpay.kyc.identity-registry.simulator}.
+ * Outcomes are deterministic (see {@link SimulatedIdentityRegistry}); only latency and failures are
+ * random.
  *
  * @param minLatency the shortest simulated response time
  * @param maxLatency the longest simulated response time
  * @param failureRate the chance, from 0 to 1, that a call fails as if the registry were down
  */
-@ConfigurationProperties("flowpay.kyc.identity-registry")
+@ConfigurationProperties("flowpay.kyc.identity-registry.simulator")
 public record IdentityRegistryProperties(
         Duration minLatency, Duration maxLatency, double failureRate) {
 

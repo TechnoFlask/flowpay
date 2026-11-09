@@ -313,6 +313,145 @@ class KycApplicationRepositoryTest {
                 .isInstanceOf(SubmissionCheck.AlreadyVerified.class);
     }
 
+    // ---- Deciding (#10) ----
+
+    @Test
+    void findsAnApplicationById() {
+        KycApplication application = KycApplication.submit(customer, NOW);
+        repository.insertIfNoneOpen(application, pan(randomPan()));
+
+        assertThat(repository.find(application.id()))
+                .hasValueSatisfying(a -> assertThat(a.id()).isEqualTo(application.id()));
+        assertThat(repository.find(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void decideRecordsAVerification() {
+        KycApplication application = submitted(randomPan());
+        Instant answered = NOW.plusSeconds(3);
+
+        assertThat(repository.decide(application.verify(answered))).isTrue();
+
+        KycApplication stored = repository.find(application.id()).orElseThrow();
+        assertThat(stored.status()).isEqualTo(KycStatus.VERIFIED);
+        assertThat(stored.rejectionReason()).isEmpty();
+        assertThat(stored.decidedAt()).contains(answered);
+    }
+
+    @Test
+    void decideRecordsARejectionWithItsReason() {
+        KycApplication application = submitted(randomPan());
+
+        assertThat(
+                        repository.decide(
+                                application.reject(
+                                        RejectionReason.PAN_INOPERATIVE, NOW.plusSeconds(3))))
+                .isTrue();
+
+        KycApplication stored = repository.find(application.id()).orElseThrow();
+        assertThat(stored.status()).isEqualTo(KycStatus.REJECTED);
+        assertThat(stored.rejectionReason()).contains(RejectionReason.PAN_INOPERATIVE);
+    }
+
+    /** Guarded by WHERE status = 'SUBMITTED': the second decision changes nothing. */
+    @Test
+    void anAlreadyDecidedApplicationIsNotDecidedAgain() {
+        KycApplication application = submitted(randomPan());
+        repository.decide(application.verify(NOW.plusSeconds(3)));
+
+        assertThat(
+                        repository.decide(
+                                application.reject(
+                                        RejectionReason.IDENTITY_MISMATCH, NOW.plusSeconds(9))))
+                .isFalse();
+
+        KycApplication stored = repository.find(application.id()).orElseThrow();
+        assertThat(stored.status()).isEqualTo(KycStatus.VERIFIED);
+        assertThat(stored.decidedAt()).contains(NOW.plusSeconds(3));
+    }
+
+    @Test
+    void decideRefusesAnOpenApplication() {
+        KycApplication application = submitted(randomPan());
+
+        assertThatThrownBy(() -> repository.decide(application))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void noOtherVerifiedApplicationHasAFreshPan() {
+        KycApplication application = submitted(randomPan());
+
+        assertThat(repository.panVerifiedElsewhere(application.id())).isFalse();
+    }
+
+    @Test
+    void anotherCustomersVerifiedApplicationWithTheSamePanIsFound() {
+        String samePan = randomPan();
+        KycApplication other = submitted(UUID.randomUUID(), samePan);
+        repository.decide(other.verify(NOW.plusSeconds(1)));
+        KycApplication application = submitted(samePan);
+
+        assertThat(repository.panVerifiedElsewhere(application.id())).isTrue();
+    }
+
+    /** Only Verified applications count: a PAN may be Submitted or Rejected more than once. */
+    @Test
+    void submittedOrRejectedApplicationsWithTheSamePanDoNotCount() {
+        String samePan = randomPan();
+        KycApplication rejected = submitted(UUID.randomUUID(), samePan);
+        repository.decide(rejected.reject(RejectionReason.IDENTITY_MISMATCH, NOW.plusSeconds(1)));
+        submitted(UUID.randomUUID(), samePan);
+        KycApplication application = submitted(samePan);
+
+        assertThat(repository.panVerifiedElsewhere(application.id())).isFalse();
+    }
+
+    /**
+     * The race the check-first can lose: the index refuses the second Verified row. The violation
+     * propagates, so the event is retried, and the retry's check finds the winner.
+     */
+    @Test
+    void theIndexRefusesASecondVerificationOfTheSamePan() {
+        String samePan = randomPan();
+        KycApplication first = submitted(UUID.randomUUID(), samePan);
+        KycApplication second = submitted(samePan);
+        repository.decide(first.verify(NOW.plusSeconds(1)));
+
+        assertThatThrownBy(() -> repository.decide(second.verify(NOW.plusSeconds(2))))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .satisfies(
+                        e -> {
+                            ConstraintViolation violation = ConstraintViolation.of(e).orElseThrow();
+                            assertThat(violation.constraint())
+                                    .isEqualTo("uq_kyc_application_verified_pan");
+                            assertThat(constraints.categoryOf(violation.constraint()))
+                                    .isEqualTo(ConstraintCategory.EXPECTED);
+                        });
+    }
+
+    private KycApplication submitted(String pan) {
+        return submitted(customer, pan);
+    }
+
+    private KycApplication submitted(UUID customerId, String pan) {
+        KycApplication application = KycApplication.submit(customerId, NOW);
+        assertThat(repository.insertIfNoneOpen(application, pan(pan))).isTrue();
+        return application;
+    }
+
+    /** Verified rows outlive a test, so each test that verifies uses its own PAN. */
+    private static String randomPan() {
+        java.util.concurrent.ThreadLocalRandom random =
+                java.util.concurrent.ThreadLocalRandom.current();
+        return "ABCP%c%04d%c"
+                .formatted(
+                        (char) ('A' + random.nextInt(26)),
+                        // Not 0000 or 9999: the simulator's special digits.
+                        1 + random.nextInt(9998),
+                        (char) ('A' + random.nextInt(25)));
+    }
+
     private int openApplications(UUID customerId) {
         return dsl.fetchCount(
                 KYC_APPLICATION,

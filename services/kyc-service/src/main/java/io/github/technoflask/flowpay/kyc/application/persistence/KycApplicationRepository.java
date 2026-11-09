@@ -57,6 +57,61 @@ public class KycApplicationRepository {
                 == 1;
     }
 
+    /** The application with this id, whatever its status. */
+    public Optional<KycApplication> find(UUID applicationId) {
+        return dsl.selectFrom(KYC_APPLICATION)
+                .where(KYC_APPLICATION.ID.eq(applicationId))
+                .fetchOptional(KycApplicationRepository::toDomain);
+    }
+
+    /**
+     * Records a decision. The UPDATE is guarded by {@code WHERE status = 'SUBMITTED'}, so a second
+     * decision of the same application changes nothing (trg_kyc_application_terminal is the
+     * backstop if that guard is ever lost).
+     *
+     * <p>Verifying a PAN that is already Verified for another application violates {@code
+     * uq_kyc_application_verified_pan}. That only happens when two verifications race past {@link
+     * #panVerifiedElsewhere}: the violation propagates and aborts the transaction, so the event is
+     * retried, and the retry's check finds the winner and rejects with {@code DUPLICATE_PAN}.
+     *
+     * @return false if the application was no longer Submitted; nothing was changed
+     * @throws IllegalArgumentException if the application is still open, or a timestamp is finer
+     *     than the column's microseconds
+     */
+    public boolean decide(KycApplication decided) {
+        if (decided.isOpen()) {
+            throw new IllegalArgumentException("Only a decided application is saved as decided");
+        }
+        return dsl.update(KYC_APPLICATION)
+                        .set(KYC_APPLICATION.STATUS, decided.status().name())
+                        .set(
+                                KYC_APPLICATION.REJECTION_REASON,
+                                decided.rejectionReason().map(Enum::name).orElse(null))
+                        .set(KYC_APPLICATION.DECIDED_AT, column(decided.decidedAt().orElseThrow()))
+                        .where(KYC_APPLICATION.ID.eq(decided.id()))
+                        .and(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED.name()))
+                        .execute()
+                == 1;
+    }
+
+    /**
+     * Whether another application with the same PAN (compared by HMAC) is Verified. Checked before
+     * verifying, so a duplicate is a normal rejection rather than a violation in the common case.
+     */
+    public boolean panVerifiedElsewhere(UUID applicationId) {
+        // var: the jOOQ table class shares its name with the domain's KycApplication.
+        var other = KYC_APPLICATION.as("other");
+        var self = KYC_APPLICATION.as("self");
+        return dsl.fetchExists(
+                dsl.selectOne()
+                        .from(other)
+                        .join(self)
+                        .on(other.PAN_HMAC.eq(self.PAN_HMAC))
+                        .where(self.ID.eq(applicationId))
+                        .and(other.ID.ne(applicationId))
+                        .and(other.STATUS.eq(KycStatus.VERIFIED.name())));
+    }
+
     /** Every application of the Customer, for the submission checks. */
     public KycHistory history(UUID customerId) {
         return new KycHistory(

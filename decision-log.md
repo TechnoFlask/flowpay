@@ -39,6 +39,8 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.9 | notification `V1`: id "set by the app"; consumer DTOs are "interim until `libs/contracts`" | notification-inbox (PR #27, separate branch) uses the DB default and local DTOs | **Fixed on `m1/walking-skeleton`** (2026-11-09): PR #27's two commits were cherry-picked on top of `m1/provision-wallet`. The ids are now set by the app (I-7.7), the type names come from `libs/contracts` (I-7.6), `ce_time` is merged with #10's dispatcher, and the tests use ADR-0012 codes. PR #27's own branch is unchanged. |
 | 0.10 | #10 Q9: an unrecognised registry answer → `NonRetryableEventException` | No code path; the simulator can't produce one | Fine until a real HTTP adapter exists. Its mapper must do this. |
 | 0.11 | `application.yml` cited "(D1)", a handoff-only reference | — | **Fixed**: now cites #9. |
+| 0.12 | Issue #34: "A duplicate while the first request is still in flight → 409" | #33 chose blocking: the duplicate waits on the uncommitted key row, then replays the stored response (S-11.10) | **Fixed**: #34's text amended (2026-11-10). |
+| 0.13 | `wallet-service/docs/schema.md` (M1): the ledger hangs off `wallet` via `wallet.ledger_account_id` | #33 chose `ledger_account.wallet_id` (S-10.3, S-11.2) | **Fixed**: schema.md updated on `m2/schema`. |
 
 ---
 
@@ -339,6 +341,95 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Who: Claude (the slicing; the user reviewed it and accepted); you (the Ledger Account at provisioning).
 - Src: #33–#39, design discussion 2026-11-10.
 
+## S-11. M2 ledger and money design (#33)
+
+From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transfers.sql` on `m2/schema`; details in I-10.
+
+**S-11.1 Each Ledger Account stores its balance, updated under the row lock in the same transaction as its Postings. A scheduled reconciliation job checks it against the Postings and never corrects anything.**
+- Why: the Transfer already locks the account row (ADR-0006), so the balance on that row is exactly what "never negative" is checked against, under the lock. Summing every Posting on every Transfer grows with the account's history.
+- The balance lives on `ledger_account`, never on `wallet` or `pot` (ADR-0006).
+- Rejected: balance derived by `SUM(posting.amount)` only (O(history) per Transfer); balance on `wallet` (the user's first wording): Pots and Funding Clearing would need balances elsewhere, the Ledger would lock rows in several tables with no single lock order, and "never negative" would be three CHECKs.
+- Cost: two copies of the truth, hence the reconciliation job (S-11.11).
+- Interview: "stored or derived balance?" Both: stored for the hot path, derived for the audit.
+- Who: you (stored + check); Claude corrected the location.
+
+**S-11.2 Ledger Accounts point to their Wallet (`wallet_id`), and a `kind` says what each one is: `MAIN_BALANCE` (Customer), `FUNDING_CLEARING` (System), `POT` in M3.**
+- Why: the Balance Cap stays `SUM(balance) WHERE wallet_id = ?` forever (S-10.3). The Main Balance is found by `kind` (one per Wallet, unique index), and Funding Clearing by `kind` + currency, with no hard-coded id. The database enforces "Customer kind ⇔ has a Wallet" and "only Customer accounts can't go negative".
+- Rejected: (A) `wallet.ledger_account_id` + `pot.ledger_account_id` (the user's first proposal): the cap would need a join to `pot`, so M3 would change it. (C) both directions: a circular foreign key.
+- Who: agreed (the user's `kind` field idea; option B chosen together).
+
+**S-11.3 Three levels: a business record (`transfer`, `funding`, later Pot movements) → one `journal_entry` → its `posting`s. A Completed record has exactly one Journal Entry; a Declined one has none.**
+- Why the Journal Entry exists, though it holds only an id and `posted_at`:
+  1. It's the group whose Postings sum to zero. Without it, `posting` grows a foreign key per feature (`transfer_id`, `funding_id`, `pot_deposit_id`…) and "sums to zero" groups by whichever is set.
+  2. The ledger stays independent: its one entry point posts a Journal Entry and never learns what a Transfer or Pot is (ADR-0006, S-10.3's direction).
+  3. It's the one immutable, append-only record. A refund later is a new Journal Entry, not an edit.
+- Every movement is double entry, Funding included: Funding Clearing −, Main Balance +.
+- Rejected: Postings pointing straight at `transfer` (the user's first proposal; they first counted two Journal Entries per Transfer, mixing up Journal Entries and Postings); a polymorphic `posting(source_type, source_id)`, which can't have a foreign key.
+- Interview: "what does a journal entry hold that a transfer doesn't?" Nothing business-wise, and that's the point: it's the ledger's own key.
+- Who: agreed (Claude explained, the user accepted).
+
+**S-11.4 Pots hold real ledger money, not earmarks: each Pot gets its own Ledger Account, and Pot Deposits and Withdrawals get their own tables in M3. Funding is its own table too, never a Transfer.**
+- Why: with an earmark, "only Main Balance money can be sent" becomes a calculation across tables; with an account, it's the non-negative CHECK on one locked row. A Transfer is Main Balance → Main Balance by definition, so `transfer` names Wallets only.
+- The bank-level truth: all Customers' money sits pooled in FlowPay's bank account; the ledger is the record of who owns what. Funding Clearing's negative balance is the total that entered from outside.
+- Who: agreed (the user's question; Claude explained CONTEXT.md's existing rule).
+
+**S-11.5 A Transfer is Completed or Declined in one transaction; there is no Pending. A Declined Transfer is committed with its reason; a technical failure rolls back and records nothing.**
+- Who: you.
+
+**S-11.6 Wallet status: `OPEN`, `FROZEN`, `CLOSED`. Anything but OPEN blocks sending, receiving and Funding. FROZEN can return to OPEN; CLOSED is final and only for an empty Wallet.**
+- In M2 nothing sets FROZEN or CLOSED; tests insert them.
+- Deferred: who changes the status, the transitions, and closing a Wallet that still holds money (an AML case: money moved to a System account for seized funds under a legal process). "Close only when empty" spans tables, so it will be Java under a lock.
+- Who: you (the states); Claude (deferring the lifecycle).
+
+**S-11.7 Decline codes are a fixed list. The database stores the precise reason; the sender sees their own reasons and one generic `RECIPIENT_CANNOT_RECEIVE` for any recipient-side reason. The recipient is never told about a declined incoming Transfer.**
+- Transfer codes: `INSUFFICIENT_MAIN_BALANCE`, `TRANSFER_MAXIMUM_EXCEEDED`, `OUTFLOW_LIMIT_EXCEEDED`, `INFLOW_LIMIT_EXCEEDED`, `BALANCE_CAP_EXCEEDED`, `SENDER_WALLET_NOT_OPEN`, `RECIPIENT_WALLET_NOT_OPEN`. Funding: `BALANCE_CAP_EXCEEDED`, `WALLET_NOT_OPEN`.
+- Not a Declined Transfer at all (no row): unknown Handle (404), sending to yourself (422), a malformed amount (422).
+- Why the generic code: a launderer who learns "the recipient is full" or "frozen" just switches to another mule. Telling the recipient would tip off an accomplice ("tipping off" is the AML term).
+- Who: you (privacy, with the AML reasoning); Claude (the code list, at your request).
+
+**S-11.8 Customers can see their own four Limits and how much of each they've used (`GET /v1/wallets/me`).**
+- Why: real wallets publish their caps (RBI requires it for PPIs), and a launderer can probe them anyway. Hiding them is security by obscurity. The protection is S-11.7: not knowing which recipient failed for what reason. A genuine recipient sees they're near their own cap without a per-Transfer notification.
+- Rejected: hiding a Customer's own Inflow Limit (the user's first instinct, to stop inferring the recipient's).
+- Who: agreed.
+
+**S-11.9 Limits come from a `limit_tier` table (all four Limits per tier), referenced by `wallet.limit_tier`. Every Wallet is `REGULAR` in M2. Only migrations change it, and a Declined record stores the broken Limit's value.**
+- Why a reference, not a copy: a Limit change is an app-wide business decision and should apply to everyone at once. Why migrations only: git history is the audit trail. Why store the value: a later raise mustn't make an old decline look wrong.
+- Rejected: Limits in config or constants (no path to tiers); copying values onto each Wallet; triggers on the table (CHECKs are enough).
+- Cost: KYC doesn't produce tiers yet; that's a later KYC change.
+- REGULAR amounts (Claude, for review): Transfer Maximum ₹50,000, Outflow ₹1,00,000, Inflow ₹2,00,000, Balance Cap ₹2,00,000 (RBI's full-KYC PPI cap).
+- Who: you (tiers, reference, migrations-only, storing the value); Claude (the amounts).
+
+**S-11.10 Idempotency keys: per Customer, required on money POSTs, kept 24 hours. The key row is the money transaction's first write; a concurrent duplicate waits on it, then replays the stored response.**
+- Stored: request hash (method + path + body) and the response, not the request body. A replay returns exactly what the first call returned, plus `Idempotent-Replayed: true`.
+- Why blocking: our money transactions are short and local (ADR-0006 forbids remote calls in them), so the wait is milliseconds, capped by `lock_timeout` → 503. If the first rolls back, the duplicate runs as new.
+- Rejected: an immediate 409 via a separately committed "in progress" row (Stripe's design, for requests that call outside systems for seconds): two transactions, and stuck rows if the process dies in between. This deviates from #34's text (0.12).
+- Who: you (required, 24 h, the hash); Claude recommended blocking when asked, you accepted.
+
+**S-11.11 Reconciliation never corrects data. It records each mismatch in `ledger_discrepancy`, a metric alerts in Grafana, and a human resolves it.**
+- Checks: each account's balance = SUM of its Postings; each Journal Entry sums to zero; all balances together sum to zero (a closed system).
+- Why: correcting financial data in a job destroys the evidence (the user's principle).
+- Rejected: a Kafka topic (the user's first idea): nothing consumes it. Freezing the account on mismatch: deferred until Wallet status changes exist.
+- Who: you (never auto-correct); Claude (the table, metric and checks, after you asked how it's done).
+
+**S-11.12 A Declined outcome is a returned value; exceptions always roll back.**
+- How: the use case returns a sealed `Completed | Declined` and commits normally; the controller maps Declined to a 422 Problem (ADR-0012).
+- Rejected: throwing a business exception listed in `@Transactional(noRollbackFor = …)` (the user's proposal). An inner `@Transactional` without the same setting marks the transaction rollback-only, so the outer commit fails with `UnexpectedRollbackException` and the Declined row disappears. Anything written before the throw commits. The Problem response is built after the commit, so #34 can't store it in the same transaction.
+- Who: agreed (the user was unsure, Claude explained, the user accepted).
+
+**S-11.13 M2 events: `TransferCompleted` (both Customers), `TransferDeclined` (sender only, sender-facing reason), `FundingCompleted`, `FundingDeclined` (the owner). They carry `customerId`s, Handles and amounts as strings.**
+- Why vague `TransferDeclined`: its only consumer is notification-service. Carrying the precise reason would make notification-service enforce wallet's privacy rule. Split into a public and an internal event only when a second consumer needs the precise reason (the user's reasoning).
+- Notification types are per Notification, not per event: `TRANSFER_SENT`, `TRANSFER_RECEIVED`, `TRANSFER_DECLINED`, `FUNDING_COMPLETED`, `FUNDING_DECLINED` (Claude: five, not four).
+- Who: you (recipients, vagueness); Claude (fields, the five types).
+
+**S-11.14 Activity reads `transfer` and `funding` directly (`UNION ALL`), with keyset pagination on `(created_at, id)`. It shows the counterparty's current Handle; Transfers don't store the Handle used.**
+- Why: a read model means a projection, lag and a rebuild story, which only pays off at a scale we don't have. The Handle is for people; the system identifies Wallets by id.
+- Cost: after a Handle change, old Activity shows the new Handle, while old Notifications keep the Handle from when they were sent.
+- Who: you (cursor pagination, no stored Handle); Claude (direct queries).
+
+**S-11.15 M1's dev data is wiped, not backfilled, and the migration has no guard against old rows.**
+- Why: it's throwaway local data; a two-way door.
+- Who: you.
+
 ---
 
 # Part I: Implementation
@@ -626,6 +717,36 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - If it recurs: the uploaded reports hold each test's full output, including the container logs.
 - Who: Claude proposed it after the user asked why CI had a flaky failure; the user approved.
 
+## I-10. M2 schema in code (#33, `V3__ledger_and_transfers.sql`)
+
+**I-10.1 The database enforces the ledger's invariants, as ADR-0007's last line of defence.**
+- Sum to zero in one currency: a deferred constraint trigger `trg_posting_balanced`, checked at commit, because a Journal Entry's Postings are inserted one by one. An empty Journal Entry sums to zero vacuously and fires no posting trigger, so `trg_journal_entry_has_postings` checks it from the other side.
+- The triggers raise `check_violation` with `CONSTRAINT = '<trigger name>'`, so ADR-0007 classifies them by name like any constraint. The message carries no values.
+- Non-zero Postings, one Posting per account per Journal Entry (it's the primary key), never-negative Customer accounts: CHECKs and keys.
+- Immutability: grants. `wallet_app` has only SELECT and INSERT on `journal_entry`, `posting`, `transfer` and `funding`.
+- Checked against a throwaway Postgres 18.6 before committing.
+- Who: agreed (DB enforcement and grants); Claude (the mechanics).
+
+**I-10.2 A Posting has its own `currency`, tied to its account's by a composite foreign key `(ledger_account_id, currency) → ledger_account (id, currency)`.**
+- Why: ADR-0004 pairs every amount with a currency and checks scale per currency on the row; the composite key makes drift impossible. The trigger still checks that one Journal Entry uses one currency.
+- Rejected: currency only on the account (the user's first instinct, "one place"): the scale CHECK would need a trigger with a join.
+- Who: you (option c).
+
+**I-10.3 CHECKs on a scale per currency use `CASE currency WHEN 'INR' THEN scale(x) <= 2 ELSE false END`.**
+- Why: a `CASE` without `ELSE` yields null for an unknown currency, and a CHECK treats null as a pass.
+- Who: Claude.
+
+**I-10.4 Indexes.** `ix_transfer_sender (sender_wallet_id, created_at, id) INCLUDE (amount, status)`, non-partial, serves both the Outflow Limit SUM (filtering on the included status) and the sender's Activity, which includes Declined. `ix_transfer_recipient_completed … WHERE status = 'COMPLETED'` serves the Inflow Limit and the recipient's Activity. `ix_ledger_account_wallet` for the Balance Cap deliberately leaves out `balance`: an index on a column every Posting updates would rule out HOT updates on the hottest rows.
+- Concurrency: the Limit SUMs are only safe because they run after the account locks.
+- Rejected: a covering index on `limit_tier` (the user's first idea): one row, and its primary key already serves the lookup.
+- Who: agreed (the user proposed the covering idea; Claude moved it to `transfer`).
+
+**I-10.5 The Transfer transaction's order:** idempotency key insert → resolve the Handle → refuse self → Transfer Maximum (no lock needed) → lock both Ledger Accounts in ascending id → insufficient Main Balance → Outflow → Inflow → Balance Cap → write the Transfer, Journal Entry, Postings and balances → outbox event. The response is written to the key row at the end of the same transaction.
+- Who: agreed.
+
+**I-10.6 Small schema choices.** `wallet.status` and `wallet.limit_tier` have no defaults, so a forgotten value fails rather than quietly becoming OPEN or REGULAR; this breaks M1 provisioning until #35. `ck_*_outcome` ties Completed ⇔ Journal Entry ⇔ no reason. `ledger_discrepancy` has three kinds (account balance, unbalanced Journal Entry, whole ledger not zero) and one open row per subject (`uq_ledger_discrepancy_open`, so the hourly job doesn't duplicate). `wallet_app` gets `UPDATE (balance)` only, which is also what `SELECT … FOR UPDATE` needs.
+- Who: Claude (in the draft; the user approved it).
+
 ---
 
 ## Changelog
@@ -637,3 +758,4 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - 2026-11-09: added I-9.10 after a container-start failure in PR #31's CI.
 - 2026-11-09: M1 merged to `main` (#28–#31). Decided 0.7 as S-3.7: migrations run in a deploy step, never in the service. Added I-2.4 (UTC timestamps) and corrected I-2.1.
 - 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway), S-10.2 (M2 scope), S-10.3 (Balance Cap over the Wallet's Ledger Accounts) and S-10.4 (M2 slices #33–#39). Created milestone M2.
+- 2026-11-10: #33 schema session. Added S-11 (M2 ledger and money design), I-10 (M2 schema in code), 0.12 (#34 blocking instead of 409) and 0.13 (ledger ownership direction). Schema committed on `m2/schema`.

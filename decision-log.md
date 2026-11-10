@@ -751,6 +751,36 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - Why: V3 breaks M1's provisioning (I-10.6). Building on a broken base would mean every later slice's tests start from Wallets that can't exist.
 - Who: you.
 
+## I-11. Provisioning fix in code (`m2/schema`, 9493fb9)
+
+**I-11.1 The domain mirrors the schema's types: `WalletStatus` is an enum, `LimitTierName` a value object, and `LimitTier` carries all four Limits.**
+- Why an enum for status: its values are fixed by `ck_wallet_status` and every state changes behaviour (S-11.6). Why a value object for the tier: tiers are rows of `limit_tier` that migrations add (S-11.9), so a new tier must need no code change. `LimitTierName` holds the same regex as `ck_limit_tier_name`, and loading the whole row now saves #37 a second read model.
+- Rejected: writing OPEN and REGULAR as constants in the repository (no domain meaning, and #36/#37 would have to add the fields anyway); a `LimitTier` enum (it would duplicate the table).
+- Who: you ("compatible with the domain we built in the DB"); Claude (enum vs value object, the full row).
+
+**I-11.2 Ledger code lives in its own `ledger` package (`domain`, `persistence`) inside wallet-service. `LedgerAccount`'s constructor holds the same rules as `ledger_account`'s CHECKs (owner, non-negative for Customer kinds, scale per currency), and `Currency` is an enum with its scale.**
+- Why: code segmentation (you), and the domain rules are unit-tested without a database (ADR-0005). The CHECKs stay as the last line of defence (I-10.1).
+- Cost: each rule is written twice (Java and SQL), so a new currency or kind changes both.
+- Who: you (the package); Claude (mirroring the CHECKs, `Currency` in `ledger.domain`).
+
+**I-11.3 A `LimitTierPolicy` picks the tier from the `KycVerified` payload; it returns REGULAR. `ProvisionWallet.provision` now takes the `KycVerified`, not just the customer id. The Main Balance's currency comes from the tier's `limit_tier.currency` row.**
+- Why: when KYC starts producing tiers (S-11.9's cost), only the policy changes. Reading the currency from the tier keeps one source of truth for "which currency this Wallet holds".
+- A tier the policy names that has no row throws `IllegalStateException` (a bug or a missing migration): the transaction rolls back and the event is retried, then dead-lettered.
+- Cost: one extra `SELECT` on `limit_tier` per `KycVerified`, including redeliveries that find the Wallet already there.
+- Who: you (the policy, the currency from the tier); Claude (taking the payload, the unknown-tier failure).
+
+**I-11.4 Order in the provisioning transaction: tier → Wallet insert (`ON CONFLICT (customer_id)`) → Handle claim loop → Main Balance insert → outbox. The Main Balance insert has no `ON CONFLICT`.**
+- Why: only a Wallet that was really inserted gets an account, so the Wallet insert is what guards against a second Main Balance. A second one would be an Invariant breach (`uq_ledger_account_main_balance`), never a normal outcome.
+- Who: Claude.
+
+**I-11.5 `GET /v1/wallets/me` returns `status` and `limitTier`. `WalletProvisioned` stays at v1 with no new fields.**
+- Why the API: it's normal account information (you). Why not the event: it's always OPEN at provisioning, no consumer needs it, and a contract change costs a version.
+- Who: you (the API); Claude (leaving the event alone).
+
+**I-11.6 V3's constraints are registered in `WalletConstraints` with the categories `docs/schema.md` already gives them. `limit_tier`'s constraints have none in the doc (migrations only), so they're registered as Invariant breaches.**
+- Why: `WalletConstraintsTest` failed on `m2/schema` because #33 didn't register them, and the registry is how ADR-0007 maps a violation to a response.
+- Who: Claude.
+
 ---
 
 ## Changelog
@@ -763,3 +793,4 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - 2026-11-09: M1 merged to `main` (#28–#31). Decided 0.7 as S-3.7: migrations run in a deploy step, never in the service. Added I-2.4 (UTC timestamps) and corrected I-2.1.
 - 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway), S-10.2 (M2 scope), S-10.3 (Balance Cap over the Wallet's Ledger Accounts) and S-10.4 (M2 slices #33–#39). Created milestone M2.
 - 2026-11-10: #33 schema session. Added S-11 (M2 ledger and money design), I-10 (M2 schema in code), 0.12 (#34 blocking instead of 409) and 0.13 (ledger ownership direction). Schema committed on `m2/schema`.
+- 2026-11-10: provisioning fixed on `m2/schema` (9493fb9), before #35 as I-10.7 requires; I-10.6's "until #35" is now done early. Added I-11.

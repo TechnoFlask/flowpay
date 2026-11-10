@@ -311,6 +311,15 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Who: you.
 - Src: design discussion 2026-11-10.
 
+**S-10.2 M2 scope: dev-only Funding, Transfers, Limits, Activity, and `Idempotency-Key` on money-moving POSTs. Real bank Funding (a payment gateway such as Stripe) is core but goes in M3, next to Pots. Small features (the one-time Handle change) go at the end.**
+- Funding is in M2 because every Wallet starts empty: without a way for money to come in, a Transfer can't be shown end to end. M2 uses the dev-only Funding trigger and the Funding Clearing System Ledger Account (ADR-0001).
+- A real payment gateway is part of the core ("money in from the Customer's bank"), but it lives in a separate payment-service, an anti-corruption layer (ADR-0001). That's a design of its own, and M2 doesn't need it. It goes in M3, to be designed when M3 starts.
+- Activity is in M2: without it, a Customer can't see their money movements, including Declined Transfers.
+- Idempotency keys: the user's idea, parked during M1, is confirmed for M2's money-moving POSTs. Their exact behaviour gets designed with the Transfer.
+- Ordering rule: major features first, minor ones at the end.
+- Who: you (Funding in M2 and the Idempotency-Key were agreed after Claude pointed out the gaps).
+- Src: design discussion 2026-11-10.
+
 ---
 
 # Part I: Implementation
@@ -608,4 +617,4 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - 2026-11-09: M1 stacked as `m1/submit-kyc` → `m1/verify-kyc` → `m1/provision-wallet` → `m1/walking-skeleton` (notification and #13). Fixed 0.9; added I-7.6, I-7.7 and I-9.9.
 - 2026-11-09: added I-9.10 after a container-start failure in PR #31's CI.
 - 2026-11-09: M1 merged to `main` (#28–#31). Decided 0.7 as S-3.7: migrations run in a deploy step, never in the service. Added I-2.4 (UTC timestamps) and corrected I-2.1.
-- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway).
+- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway) and S-10.2 (M2 scope).

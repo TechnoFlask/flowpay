@@ -1,0 +1,598 @@
+# FlowPay decision log
+
+Every decision in FlowPay, with the reason behind it, the alternatives turned down, and what it costs. It is written for interview prep: skim the bold lines, and read the details before an interview.
+
+The log has two parts, because interviews ask about them separately:
+
+- **Part S: System design.** Whiteboard-level choices: services and their boundaries, how they communicate, consistency, failure handling, data ownership, the security model. "Design a wallet onboarding flow" questions.
+- **Part I: Implementation.** How it's built inside a service: code structure, libraries, persistence technique, algorithms, numbers, tests. "Walk me through your code" questions.
+
+Many topics have one of each: the *what* (S) and the *how* (I). They link to each other.
+
+**How to read an entry**
+
+- **Decision.** What we chose.
+- **Why.** The reason.
+- **Rejected.** Alternatives considered and why they lost.
+- **Cost.** What we accepted in exchange.
+- **Who.** `you` = you decided; `agreed` = you proposed and Claude refined, or the reverse, and you accepted; `Claude` = Claude decided on its own (you delegated it or didn't answer). Know the `Claude` ones well: you didn't pick them, but you have to defend them.
+- **Src.** Where it's written down: an ADR, issue, PR, doc, or `code` if it's only in the code.
+
+**Keeping it current:** every new decision goes in here in the same change that makes it. Superseded entries are struck through, not deleted, so you can explain why a decision changed.
+
+---
+
+## 0. Where the code didn't match a written decision
+
+Interviewers love "what would you do differently?" or "what did you get wrong?". This table is the honest answer, with what was done about each.
+
+| # | Written decision | What the code did | Status |
+|---|---|---|---|
+| 0.1 | Public event payloads live in `libs/contracts` (issue #7, ADR-0011) | `KycVerified` and `KycRejected` were inside kyc-service | **Fixed** (uncommitted, `m1/verify-kyc`): moved to `contracts.kyc`. notification-service still has interim copies on its own branch: see 0.9. |
+| 0.2 | #9 note: "#10's Verified-PAN uniqueness … will use ADR-0007's catch path, with a savepoint" | #10 chose check-first, with the index as backstop (I-5.4) | **Fixed**: `m1-features.md`, `schema.md`, `KycConstraints`, and a correction posted on #9 (2026-11-09). |
+| 0.3 | ADR-0007: never log the database's message (it can hold row values) | On the Kafka consumer path, a database error went to Spring Kafka unchanged. Spring Kafka logs it and copies its message and stack trace into the DLT record. | **Fixed** (I-4.4): failures are sanitised before they leave the dispatcher. Tests prove a fake PAN in a DB error never reaches the DLT. |
+| 0.4 | ADR-0002: "inbox written in the same transaction as their side effect" | #10 makes the registry call before that transaction (S-4.6) | **Fixed**: ADR-0002 amended. |
+| 0.5 | `m1-features.md` listed an "oldest Submitted application" metric | Not built | **Fixed**: moved to Deferred (#10 Q14). |
+| 0.6 | Issue #10 says `KycVerified` carries `displayName`, `phone` | `{customerId, verifiedAt}` (S-5.1) | **Fixed**: the #10 decisions were posted on the issue, amending this criterion (2026-11-09). Issue #11 was already amended in a comment. |
+| 0.7 | Infra roles: `<svc>_migrator` "used only by Flyway" | Services ran Flyway at startup with migrator credentials, so the running app held schema-owner credentials | **Fixed** (S-3.7, 2026-11-09): the services have no Flyway; migrations run in a deploy step. |
+| 0.8 | V1 migrations: "a nightly job deletes [inbox] rows" | Purge runs every 5h (PR #26) | **Fixed in docs** (`schema.md` ×3). The SQL comment stays, because editing an applied migration changes its Flyway checksum (I-3.6). |
+| 0.9 | notification `V1`: id "set by the app"; consumer DTOs are "interim until `libs/contracts`" | notification-inbox (PR #27, separate branch) uses the DB default and local DTOs | **Fixed on `m1/walking-skeleton`** (2026-11-09): PR #27's two commits were cherry-picked on top of `m1/provision-wallet`. The ids are now set by the app (I-7.7), the type names come from `libs/contracts` (I-7.6), `ce_time` is merged with #10's dispatcher, and the tests use ADR-0012 codes. PR #27's own branch is unchanged. |
+| 0.10 | #10 Q9: an unrecognised registry answer → `NonRetryableEventException` | No code path; the simulator can't produce one | Fine until a real HTTP adapter exists. Its mapper must do this. |
+| 0.11 | `application.yml` cited "(D1)", a handoff-only reference | — | **Fixed**: now cites #9. |
+
+---
+
+# Part S: System design
+
+## S-1. Services and boundaries
+
+**S-1.1 Three bounded contexts, one service each: kyc, wallet, notification.** Identity belongs to Keycloak and is not a FlowPay context.
+- Why: each context owns its language and data. Keycloak already does identity well.
+- Src: `CONTEXT-MAP.md`.
+
+**S-1.2 Contexts talk only through events. No synchronous calls between services.**
+- Why: a service keeps working when another is down, and delivery through the outbox is crash-safe.
+- Cost: eventual consistency. The Customer polls `GET /current`, and the Wallet appears a moment after verification.
+- Src: `CONTEXT-MAP.md:21`.
+
+**S-1.3 Contexts share event contracts only, never domain types or tables.** Public contracts live in `libs/contracts`.
+- Why: a shared domain class couples deploys. A contract is a deliberate, versioned API.
+- Src: `CONTEXT-MAP.md:24`, #1, #7.
+
+**S-1.4 Wallets, Pots, Transfers and the ledger live in one service.**
+- Why: every money movement between FlowPay's own accounts must be atomic. One DB transaction does that; two services would need a saga with compensations.
+- Rejected: a separate ledger or transaction service. It brings saga complexity and tight coupling for "no independent scaling or ownership benefit".
+- Cost: a bigger service. Sagas appear only at the external boundary (the future payment-service for top-up and payout).
+- Src: ADR-0001.
+
+**S-1.5 Wallet is created by reacting to `KycVerified`.** There is no "create wallet" API, and Wallet never calls KYC.
+- Why: creating a Wallet involves no Customer decision. The KYC gate is enforced by the event, not by a request-time call.
+- Cost: provisioning must be idempotent. Once KYC can be revoked, Wallet will need its own local view of KYC status, fed by events.
+- Src: ADR-0003.
+
+**S-1.6 The Identity Registry is an external system behind a port.** M1 uses a simulator.
+- Why: it's the one dependency with a real second implementation coming (ADR-0005).
+- Trust assumption: the registry is trusted. A stolen PAN, name and DOB would pass; Review Required is the escalation path.
+- Src: `m1-features.md`.
+
+**Likely questions**
+- *"Why not a microservice per entity, or a separate ledger service?"* → S-1.4: atomic money movement without sagas. Split on business capability, not nouns.
+- *"What if wallet-service is down when KYC verifies?"* → The event waits in Kafka. The outbox guaranteed it was published, and wallet-service catches up when it's back.
+
+## S-2. Consistency and messaging
+
+**S-2.1 Transactional outbox, relayed by Debezium CDC to Kafka.** A service writes its event to its own `outbox` table in the same transaction as the state change.
+- Why: publishing after commit is a dual write. A crash in between loses the event, and publishing before commit can announce a change that rolls back.
+- Rejected: direct publish; an in-app polling relay (CDC has lower latency and adds no polling load).
+- Cost: Kafka Connect is more infrastructure. **Risk:** a stopped connector's replication slot makes Postgres keep WAL until the disk fills. Mitigated by `max_slot_wal_keep_size=4GB` (the slot is invalidated instead) and a slot-lag metric on a Grafana dashboard.
+- Src: ADR-0002, #7, PR #25.
+
+**S-2.2 At-least-once delivery plus idempotent consumers.** Each consumer has an `inbox` table written in the same transaction as its side effect, keyed by `(consumer_group, event_id)`.
+- Why: exactly-once delivery doesn't exist across a database and Kafka. Dedup at the consumer does the job.
+- Limit: the inbox doesn't stop duplicate *external* calls. Those need a state guard (S-4.6).
+- Src: ADR-0002, #8.
+
+**S-2.3 One topic per aggregate type, `flowpay.<context>.<aggregate>`, keyed by aggregate id.**
+- Why: the key gives per-aggregate ordering (a `KycVerified` never overtakes its `KycApplicationSubmitted`).
+- Events are CloudEvents in binary mode: metadata goes in headers, so a consumer can route on type without parsing the body. Payloads are JSON.
+- Topics are created explicitly (auto-create is off). 3 partitions; RF 1 locally, RF 3 with `min.insync.replicas=2` intended in production.
+- Cost: JSON has no schema enforcement. Avro or Protobuf with a schema registry is a planned upgrade.
+- Src: #7, ADR-0002.
+
+**S-2.4 Internal and public events share the aggregate's topic. Consumers skip event types they don't handle.**
+- Internal = its contract isn't published in `libs/contracts`.
+- Only an unknown *version* of a handled type is an error.
+- Rejected: a separate internal topic. It "buys little": consumers must skip unknown types anyway.
+- Cost: nothing technically stops another context consuming an internal event, so **no event may carry anything sensitive** (this drove S-5.2).
+- Src: ADR-0011.
+
+**S-2.5 Failed events: retry in place (blocking), then a dead-letter topic.** Re-drive from the DLT by hand.
+- Why blocking: it keeps per-key order.
+- Rejected: non-blocking retry topics (`@RetryableTopic`), because they reorder events.
+- Cost: head-of-line blocking. One failing record stalls its partition while it retries.
+- Src: #8, PR #26.
+
+**S-2.6 Retention: outbox 7 days, inbox 14 days.**
+- Why 14 days for the inbox: topics and DLTs each keep records 7 days, so an event can come back about 14 days after it was processed (a replay, then a re-drive). The inbox must still remember it.
+- Src: PR #25, #26.
+
+**Likely questions**
+- *"Exactly-once?"* → No: at-least-once plus an idempotent consumer, with the inbox in the same transaction. External side effects need their own guard.
+- *"Why Debezium and not polling?"* → S-2.1. Name the WAL risk and its mitigation yourself.
+- *"Why not retry topics?"* → Ordering.
+
+## S-3. Data ownership and storage
+
+**S-3.1 Each service owns its own Postgres database.** No service reads another's tables; Debezium reads only its own service's `outbox`.
+- Src: ADR-0002, #2.
+
+**S-3.2 The schema is the source of truth, and the database enforces invariants.** Unique and partial unique indexes, CHECKs, triggers, and column-level grants make rules hold even if the code has a bug.
+- Example: `kyc_app` may UPDATE only `status`, `rejection_reason` and `decided_at`, so everything else is immutable after insert.
+- Src: ADR-0008, #6.
+
+**S-3.3 KYC keeps the decision record apart from the evidence.**
+- `kyc_application` holds status, reason, the PAN HMAC and times. `kyc_evidence` holds the encrypted PAN, name and DOB.
+- Why: evidence can later be purged or crypto-shredded for retention law without losing the audit trail.
+- Src: `m1-features.md`.
+
+**S-3.4 Least-privilege database roles per service:** `migrator` owns the schema, `app` has DML only, `debezium` has replication plus `outbox` only.
+- A running service holds only `app` credentials; `migrator` is used only by the migration step (S-3.7).
+- Src: #2, PR #15.
+
+**S-3.5 Money is decimal (`NUMERIC` / `BigDecimal`), never floating point, never rounded implicitly.** Amounts travel as strings. INR only for now.
+- Rejected: integer minor units (the other common approach).
+- Src: ADR-0004 (details in I-3.5).
+
+**S-3.6 Ledger concurrency: pessimistic row locks in a fixed order (M2+).**
+- Rejected: optimistic locking, because hot Wallets would cause retry storms. `SERIALIZABLE`, because it's harder to reason about.
+- Cost: it deliberately breaks DDD's "one aggregate per transaction". A deadlock means the lock order was violated, which is a bug.
+- Src: ADR-0006.
+
+**S-3.7 Migrations run in a deploy step, never in the service; a running service holds only `<svc>_app` credentials (fixes 0.7).**
+- What was there: each service ran Flyway at startup as `<svc>_migrator`. Nobody had decided this. It came in with the outbox commit `070fb8a` (2026-11-07) because Spring Boot runs Flyway on startup whenever it's on the classpath. The app's queries already used `<svc>_app`, but the schema owner's password sat in every running service's environment. Anyone who compromised a service could drop tables or disable the triggers and grants that protect the data (for example, the terminal-status trigger and the immutable `pan_hmac`).
+- Decided: the services have no Flyway on their classpath and no `spring.flyway` config. Migrations run as `<svc>_migrator` in a step between "artifact built" and "new version starts":
+  - Locally, compose's `migrate-*` jobs, which already existed.
+  - In tests, `ServicePostgres` migrates each service's database once per test JVM.
+  - In production (not built yet), a one-off deploy job, such as a Kubernetes Job or a pipeline step. Only that job holds the migrator password.
+- Why: the service doesn't need schema-owner rights, so it shouldn't have them. Least privilege (S-3.4) now holds at runtime, not just for queries.
+- Rejected:
+  - Keeping startup migrations and accepting the risk: it is the risk S-3.4 exists to remove.
+  - Running `flywayMigrate` as part of the Gradle build, locally and in CI (the user's first proposal): it removes the password from the runtime, but a build is not a deploy. A build doesn't know which database it targets, and the same artifact goes to every environment. CI builds every PR, including abandoned and untrusted ones, so it would hold the production migrator password and apply unmerged migrations to a real database. The schema would also change at build time, not in step with the deploy (a rolling deploy needs old and new code to work against one schema). The build already does the safe half of this: codegen applies the migrations to a throwaway database (I-3.2).
+  - Short-lived migrator credentials fetched at startup: more machinery, and the service still runs DDL.
+- Cost: every deploy needs a migration step before the new version starts. A service no longer brings its own schema up to date, so `bootRun` needs compose's `migrate-*` jobs to have run first (they run on `docker compose up`).
+- Who: the user proposed not migrating in the service and moving it into the build; Claude argued for deploy time instead; the user agreed (2026-11-09).
+
+## S-4. Failure handling
+
+**S-4.1 A technical failure never becomes a business outcome.** A registry outage leaves the application Submitted; it's never Rejected.
+- Src: #10, `m1-features.md`.
+
+**S-4.2 Constraint violations fall into three categories, and the database's error text is never logged.**
+- Expected: the constraint is the concurrency mechanism, so the result is a normal outcome.
+- Validation gap: Java should have caught it, so return 422.
+- Invariant breach: a bug, so return 500 and alert.
+- Unregistered constraints count as Invariant breach, so a new constraint fails loudly.
+- Why never log the text: Postgres messages include row values, which can be PII.
+- Src: ADR-0007.
+
+**S-4.3 Errors are RFC 9457 `problem+json` with a stable machine code.** Clients branch on the code, never on the HTTP status or the text. See I-6.3.
+- Src: ADR-0012.
+
+**S-4.4 Two retry layers around the external registry: fast in-process retries, then the queue's retries, then the DLT.**
+- Why: in-process retries absorb blips. The queue's retries cover longer outages and end at the DLT, where nothing is lost.
+- Cost: the layers multiply, so the totals must stay under Kafka's poll limit (numbers in I-5.6).
+- Not done yet: a circuit breaker.
+- Who: Claude (#10 Q10, delegated).
+
+**S-4.5 Every consumer must tolerate replays.** Redeliveries, DLT re-drives and connector re-snapshots all happen. The inbox catches the same event; a state guard catches a different event with the same effect.
+
+**S-4.6 Don't hold a database transaction across an external call.** Read, then call the external system outside any transaction, then write the result in one short transaction that re-checks the state.
+- Why: a call that can take seconds (with retries) would hold a connection and locks the whole time.
+- Rejected: a webhook flow, where the verifier publishes its own result event. Real KYC vendors do callbacks, but the issue scoped a synchronous port, and an external registry wouldn't publish onto our Kafka.
+- Cost: the external call repeats on every redelivery, so it must be safe to repeat (a read). The state may change between the call and the write, so the write is guarded.
+- Who: you ("holding the tx is bad"). Src: #10 Q8, ADR-0002 amendment. How: I-4.3.
+
+## S-5. KYC design (issues #9, #10)
+
+**S-5.1 Onboarding flow:** submit (sync, 201 Submitted) → verify (async, from the outbox event) → `KycVerified` or `KycRejected` → wallet-service and notification-service react.
+- Verification is triggered by kyc-service consuming its own `KycApplicationSubmitted`. That's crash-safe: if the service dies after submitting, the event is still in the outbox.
+- Rejected: an in-process call after submit.
+- Src: #10, `m1-features.md`.
+
+**S-5.2 Events carry ids and facts only, never PII or reasons.**
+- `KycVerified` = `{customerId, verifiedAt}`. The issue's `displayName`/`phone` were dropped: phone was cut in #6, and Wallet keeps no name.
+- `KycRejected` = `{customerId, rejectedAt}`, with **no reason**. The topic is shared (S-2.4), and `DUPLICATE_PAN` must never leak. The Customer reads the visible reason from `GET /current`, the one source of truth.
+- `KycReviewRequired` = `{customerId, applicationId, rejectionCount, reachedAt}`.
+- Rejected: your first ideas, which were a reason "only if Customer-visible" and putting past rejections or evidence references in the review event.
+- Who: agreed (#10 Q1–Q3). Src: `m1-features.md` Events.
+
+**S-5.3 No PAN check at submission.**
+- Why: refusing a PAN that's Verified elsewhere would be an **oracle**, telling an attacker which PANs are on FlowPay. The check happens at verification, and the result is hidden.
+- Src: `m1-features.md`.
+
+**S-5.4 A PAN is unique among Verified applications only, enforced by the database.**
+- Why only Verified: full uniqueness would lock the real owner out after someone else's failed attempt with their PAN.
+- The loser of a duplicate is Rejected `DUPLICATE_PAN`, a reason the Customer never sees.
+- Who: agreed (#6, #10 Q5). How: I-5.4.
+
+**S-5.5 Abuse controls: a growing Cooldown after each rejection (1h, 24h, 72h, 7d), and Review Required after 5 rejections.**
+- They count per Customer, not per PAN, so switching PANs doesn't reset them. `DUPLICATE_PAN` counts too.
+- Why (your words on `DUPLICATE_PAN`): it gives the real owner time to act and slows a fraudster. If a fraudster verified first, the real owner is the one rejected; repeated attempts take them to Review Required, which is the intended escalation.
+- Review Required is **derived** from history, not stored, so "one open application per Customer" must be a DB constraint for the count to be reliable.
+- Who: you (#9 D1, #10 Q6).
+
+**S-5.6 Four submission refusals with distinct codes**, checked in this order:
+1. 409 `KYC_ALREADY_VERIFIED`.
+2. 409 `KYC_REVIEW_REQUIRED`.
+3. 409 `KYC_APPLICATION_OPEN`.
+4. 429 `KYC_COOLDOWN` with `Retry-After`.
+- Who: you (#9 D1).
+
+**S-5.7 Individuals and adults only: PAN 4th character `P`, age 18 to 120.**
+- Why: companies and trusts can't open a personal wallet, and a minor would need a guardian flow that doesn't exist.
+- Src: #9.
+
+**S-5.8 Applications are immutable once submitted (no edit, no withdraw) and all kept as an audit trail.**
+- Why: every field is an input to verification.
+
+**S-5.9 PII is protected at rest and never leaves the service.**
+- Evidence is encrypted. The PAN is compared through a keyed hash (an HMAC).
+- No PII appears in events, logs or responses.
+- Details: I-5.8.
+
+**S-5.10 Deferred:** admin review, Blocked, the evidence purge job, key granularity, withdrawal, erasure, documents, the oldest-Submitted metric, and a circuit breaker.
+
+**Likely questions**
+- *"Design KYC onboarding for a wallet."* → S-5.1, then S-2.1, S-2.2, S-4.6 and S-5.2.
+- *"How do you stop someone verifying with another person's PAN?"* → S-5.4, S-5.5 and the trust assumption in S-1.6.
+- *"Why isn't the rejection reason in the event?"* → S-5.2.
+
+## S-6. Security model
+
+**S-6.1 Zero trust: every service validates the JWT itself.** The planned gateway is not a security boundary. Customer ID = the token's `sub`.
+- Rejected: gateway-only validation with an `X-Customer-Id` header, because anything that reaches a service directly could pose as any Customer. Opaque tokens with introspection, because they mean a network call per request.
+- Cost: revocation only takes effect when a token expires (5 minutes). `aud` isn't checked yet.
+- Src: ADR-0009.
+
+**S-6.2 Authorization is pure policy functions in a shared library, enforced in each service.** Deny by default.
+- Another Customer's resource returns **404, not 403**, so ids can't be probed.
+- Rejected: Keycloak Authorization Services (rules hidden in realm config), OPA or Cedar (rules don't change faster than deploys), and a central authz service.
+- Src: ADR-0010.
+
+**S-6.3 Keycloak is the identity provider.** Self-registration gives the `customer` role, and `ops` is assigned by hand. The API client (Bruno) uses authorization code + PKCE.
+- Src: #2.
+
+**Likely questions**
+- *"Why validate tokens in every service if there's a gateway?"* → Defence in depth.
+- *"403 or 404?"* → 404, to stop probing.
+- *"Revocation?"* → Short-lived tokens. It's an accepted window, and you can name it.
+
+## S-7. Notification and Wallet design
+
+**S-7.1 A notification's text is rendered when the event arrives and stored.** A later template change never rewrites what a Customer was told. Notification publishes no events.
+
+**S-7.2 Notifications are deduplicated per event and recipient.** The recipient is in the key because later Transfer events notify two Customers.
+
+**S-7.3 The Wallet holds no name and no PII.** Handles are random, readable words (`lucky.comet.04217@flowpay`), and a used Handle is never reassigned.
+- Rejected: `slug(displayName)`, because there's no name.
+
+**S-7.4 `WalletProvisioned` = `{walletId, customerId, handle}`.** Balances live on Ledger Accounts, never on the Wallet.
+
+## S-8. Platform and operations
+
+**S-8.1 Shared technical code lives in `libs/platform`: security, errors, outbox, inbox, consumers, authz. Never domain code.**
+- Src: #1, #4.
+
+**S-8.2 Observability: one trace spans kyc → Debezium → Kafka → consumers.** `traceparent` travels in the event headers. Logs carry the `traceId`, and Grafana's stack (Tempo, Loki, Prometheus) stores them.
+- Src: #4, #13.
+
+**S-8.3 Each service ships as one container image, from one shared Dockerfile.** The local stack runs in Docker Compose.
+
+## S-9. Not decided yet ("what's next?" questions)
+
+- Service-to-service auth (client credentials or token relay), and the `aud` check (ADR-0009).
+- The API gateway (M5).
+- Avro/Protobuf and a schema registry (ADR-0002).
+- payment-service sagas for top-up and payout (ADR-0001).
+- A circuit breaker on the Identity Registry.
+- KMS or envelope encryption, and key rotation.
+- The production migration job itself (S-3.7 decides that it exists, not how it runs).
+- Wallet's local view of KYC once KYC can be revoked (ADR-0003).
+
+---
+
+# Part I: Implementation
+
+## I-1. Code structure
+
+**I-1.1 Packages by feature, then by role: `api/`, `usecase/`, `domain/`, `persistence/`.** A controller calls one use case, and use cases only orchestrate.
+- Rejected: full ports-and-adapters with an interface for every dependency. Interfaces exist only where a second implementation is real: the Identity Registry, the clock, events. Repositories are concrete classes.
+- Cost: role sub-packages force `public` classes, so ArchUnit guards the boundaries instead of the compiler.
+- Src: ADR-0005.
+
+**I-1.2 The domain is plain Java: no Spring, no jOOQ.** It's tested without mocks, and ArchUnit fails the build otherwise.
+
+**I-1.3 Domain objects are immutable, and transitions return a new object.** E.g. `verify(at)` and `reject(reason, at)` return the decided application and throw unless it's SUBMITTED. Saves are explicit: the domain never writes to the DB.
+- Who: agreed (#10 Q4). You first proposed void commands that write to the DB; Claude pointed to ADR-0005 and ADR-0008.
+
+**I-1.4 Read-only views skip the domain and query straight into response records.**
+- Why: they protect no invariants (ADR-0005).
+
+**I-1.5 Sealed result types instead of booleans or exceptions for outcomes.** E.g. `RegistryAnswer = Confirmed | Denied(reason)` and the use case's `Prepared = AlreadyDecided | Answered`.
+- Why: a boolean loses *which* reason. A sealed type makes the compiler check every case in a `switch`.
+- Who: agreed (#10 Q9; you started from "boolean + try/catch").
+
+## I-2. Ids and time
+
+**I-2.1 UUIDv7 ids, generated in Java by `platform/UuidV7`** (RFC 9562, a monotonic counter, `SecureRandom`), in all three services: kyc's and wallet's domains, and notification's repository (I-7.7). The column default `uuidv7()` is only a fallback.
+- Why in the domain: the id is needed before the insert, for the evidence AAD, its FK and the outbox key.
+- Why v7: it's time-ordered, so indexes stay local and ids sort by creation (used for cursors).
+- Cost: two id sources. Ordering holds only within one process. Ids leak creation time.
+- Who: agreed (#9 D8).
+
+**I-2.2 Timestamps are truncated to microseconds in Java.** Postgres stores microseconds, so a value round-trips equal. The repository refuses finer values.
+- Who: Claude.
+
+**I-2.3 The decision time is when the registry answered, read from our injected `Clock`.** It isn't the registry's timestamp or the commit time.
+- `ce_time` (when the outbox row was written) differs slightly; notification uses `ce_time`.
+- Who: you (#10 Q7).
+
+**I-2.4 API timestamps are `Instant`s, so they are always UTC (`2026-11-09T14:31:00Z`).** A client converts to the user's local time.
+- Why: an API returns moments in time, not wall-clock times. The server doesn't know the user's time zone, and values with mixed offsets are easy to compare or sort wrongly. notification-service returned `OffsetDateTime`, which serialised with the JVM's offset (`+05:30` on the developer's machine, `Z` in CI), so its output depended on the server's settings.
+- How: response records use `Instant`; `NotificationResponse` converts at the API edge. Every test JVM runs in `Asia/Kolkata` (`java-conventions`), so a leaked offset fails the tests in CI too, where the runner is UTC.
+- Rejected: returning the user's local time (the server doesn't know it); pinning the service JVM to UTC (it would hide the bug, not fix it).
+- Who: the user noticed `canResubmitAt` in UTC and asked; Claude explained the convention and found notification-service breaking it (2026-11-09).
+
+## I-3. Persistence
+
+**I-3.1 jOOQ + Flyway, not JPA.** The SQL is hand-written; the jOOQ classes are generated from the real schema.
+- Why: you see exactly which statements a transaction runs and in what order, which matters for lock order. A schema change that breaks a query fails at compile time.
+- Rejected: JPA/Hibernate (flush timing hides statement order, and annotations leak into the domain); Spring Data JDBC (unchecked `@Query` strings); `JdbcClient` (unchecked strings); `ddl-auto`.
+- Cost: hand-written row ↔ domain mapping. The build needs Docker.
+- Src: ADR-0008.
+
+**I-3.2 Codegen runs Flyway on a throwaway Testcontainers Postgres during the build, cached on the migration files.**
+- Why: the generated code has the real constraint names.
+- Src: #5.
+
+**I-3.3 Races are handled with `INSERT … ON CONFLICT (named column) DO NOTHING`, not by catching errors.**
+- Why: in Postgres a raised violation aborts the whole transaction. ON CONFLICT leaves it usable, and 0 rows tells you that you lost.
+- Always name the conflict target: a bare `ON CONFLICT DO NOTHING` also swallows Invariant breaches.
+- ON CONFLICT works only for INSERT; see I-5.4 for UPDATE races.
+- Src: #9 D5, #11, #12.
+
+**I-3.4 A constraint registry per service maps names to ADR-0007 categories.** Constraint names are prefixed `pk_`, `uq_`, `ck_`, `fk_`, `ix_`, `trg_`, and primary keys are named too.
+- Src: ADR-0007, #6.
+
+**I-3.5 Money columns are `NUMERIC` with no declared scale.** With a declared scale, Postgres would silently round before the CHECK runs. `Money` uses `RoundingMode.UNNECESSARY`, compares with `compareTo`, and is never built from a `double`.
+- Src: ADR-0004.
+
+**I-3.6 Applied migrations are never edited, not even comments.** A stale comment is corrected in the docs or a new migration.
+- Why: Flyway checksums every applied migration, so an edit fails validation on every existing database.
+- Who: Claude (0.8).
+
+## I-4. Events in code
+
+**I-4.1 `Outbox.append` writes in the caller's transaction and refuses to run outside one.** It stores the W3C `traceparent`.
+- `ce_type` has no version suffix; the version is in `ce_eventversion`.
+- A `spec_version` column exists only because Kafka Connect's InsertHeader turns `"1.0"` into the number 1.
+- Src: PR #25.
+
+**I-4.2 `EventDispatcher` handles every record a `@KafkaListener` receives.**
+- An unhandled type is skipped.
+- Bad headers, an unknown version, or an invalid payload throw `NonRetryableEventException`, which goes to the DLT at once.
+- Otherwise the inbox row and the handler's writes commit in one transaction.
+- Retries: 5 attempts with backoff from 1s doubling to 10s, then `<topic>.DLT`. The DLT partition is picked from the key, so order holds there too.
+- `auto-offset-reset: earliest`: a new consumer group never skips events.
+- Re-drive with `infra/kafka/redrive-dlt.sh`.
+- Src: PR #26.
+
+**I-4.3 `PreparedEventHandler`: `prepare` (no transaction), then `handle` (in the inbox transaction).**
+- This is how S-4.6 is built: a platform hook, because the dispatcher opens the transaction itself.
+- Plain handlers are wrapped as "unprepared".
+- `prepare` runs on duplicates too; `handle` runs once.
+- Who: Claude (the mechanism), you (the principle).
+
+**I-4.4 Database failures are sanitised before they leave the dispatcher.**
+- A failure in `prepare` or `handle` that came from the database is replaced by an exception that carries only the category, SQLSTATE, constraint, table and exception types. No cause is chained.
+- Expected violations and non-constraint DB errors stay **retryable** (`DatabaseEventException`). A Validation gap or Invariant breach is a bug that fails the same way every time, so it goes **straight to the DLT** (`NonRetryableEventException`).
+- Why: Spring Kafka logs failures and copies the message and stack trace into DLT headers, and the driver's message holds row values (ADR-0007). Fixes 0.3.
+- Rejected: a custom DLT header function plus custom logging. That would leave other log paths able to print the message; replacing the exception at the source covers all of them.
+- Who: Claude (2026-11-09). Src: `EventFailures`, `EventFailuresTest`, `EventConsumerTest`.
+
+**I-4.5 Retention purge.** Every 5h, in batches of 1000 by `ctid`, behind a Postgres advisory lock so one instance runs at a time. The first run is 1 minute after startup.
+- Why not `SKIP LOCKED`: it needs an UPDATE grant the app doesn't have.
+- Why run soon after start: a service restarted more often than every 5h would otherwise never purge.
+- Src: PR #25, #26.
+
+**I-4.6 Public event payloads are plain records in `libs/contracts`**, with `TYPE` and `VERSION` constants. The producing service wraps them in an `OutboxEvent`.
+- Why: consumers compile against the same record, and contracts have no dependency on the platform.
+- Src: 0.1 fix.
+
+## I-5. KYC in code
+
+**I-5.1 Submit is one transaction:** validate → load history → check refusals → insert if none open (ON CONFLICT) → seal evidence → outbox → 201.
+- `POST` returns 201 with no `Location` header.
+- Who: Claude for the 201 detail. Src: PR #28.
+
+**I-5.2 Validation.**
+- PAN matches `^[A-Z]{5}[0-9]{4}[A-Z]$`.
+- Legal name is NFC-normalised and trimmed, 1–100 characters, with no control characters.
+- Age is checked on the date in India.
+- A 422 points at the field and never echoes the value.
+- Who: agreed (#9 D3).
+
+**I-5.3 Verification steps.**
+- `prepare`: find the application; if it's already decided, return `AlreadyDecided`. Otherwise decrypt the evidence, call the registry, and stamp the answer's time.
+- `handle`: re-read the application and skip if it's decided. Otherwise decide, run the guarded UPDATE (0 rows means skip), and append the outbox event(s).
+- A missing application or evidence, or evidence that can't be decrypted, is non-retryable.
+- Src: `VerifyKycApplication`.
+
+**I-5.4 `DUPLICATE_PAN`: check first, with the partial unique index as the backstop.**
+- In the verify transaction, a self-join looks for another VERIFIED row with the same `pan_hmac`. If found, the application is Rejected `DUPLICATE_PAN`; otherwise it's updated to VERIFIED.
+- If two race past the check, `uq_kyc_application_verified_pan` refuses the second. Its transaction rolls back and Kafka retries it; the retry's check sees the winner. **"The retry turns the rare race into the normal path."**
+- Rejected: ON CONFLICT (INSERT only); a savepoint around the UPDATE (works, but adds nested-transaction complexity; you chose B: "our DB is protected either way").
+- Cost: a race costs a rollback and about 1s.
+- Who: you.
+
+**I-5.5 Three guards stop a double decision, each with its own job.**
+1. The domain throws if the application isn't SUBMITTED: fail fast, unit-testable.
+2. `UPDATE … WHERE status = 'SUBMITTED'`: 0 rows means someone else decided first, so skip.
+3. The trigger `trg_kyc_application_terminal`: the bug backstop.
+- A stale event is skipped (inbox row committed, logged, no throw); throwing would retry and then dead-letter a harmless event.
+- Who: agreed (#10 Q4, Q11).
+
+**I-5.6 Retry numbers.**
+- Per registry call: a 2s timeout and 3 attempts, with backoff 200ms ×2, only on `IdentityRegistryUnavailableException`.
+- Then Kafka: 5 attempts.
+- Worst case per event ≈ 5 × (3×2s + 0.6s) + 15s ≈ **48s**, well under `max.poll.interval.ms` (5 min). Past that limit, Kafka would think the consumer died.
+- Library: Resilience4j 2.4.0 core modules (retry, timelimiter), configured in code with no Boot starter, so there's no auto-config magic. The timeout runs the call on a virtual thread and cancels it with an interrupt.
+- Cost: no circuit breaker, so a dead registry gets 15 calls per event.
+- Who: **Claude** (you delegated #10 Q10).
+
+**I-5.7 Simulator rules, in order.**
+1. Digits `9999`: always unavailable.
+2. Digits `0000`: `PAN_INOPERATIVE`.
+3. Last letter `Z`: `IDENTITY_MISMATCH`.
+4. Anything else: Confirmed.
+- Latency (50–300ms) and a failure rate (default 0) come from config.
+- Why: tests and the demo stay deterministic.
+- Cost: a user can pick their outcome. Fine for a simulator, but it must never see real data.
+- Who: **Claude** (#10 Q12–13).
+
+**I-5.8 Cryptography.**
+- `pan_hmac` is HMAC-SHA256 over the **normalised PAN only**.
+  - Only the PAN, because including the name would give the same PAN a different value and break uniqueness.
+  - Keyed, because the PAN space is only about 10^11, so a plain hash is brute-forced in minutes.
+- Evidence (`{pan, legalName, dateOfBirth}` as JSON) is sealed with **AES-256-GCM**: a random 12-byte nonce, stored as nonce‖ciphertext‖tag, with **AAD = application id**, so evidence moved to another row fails to open.
+- Separate keys for the HMAC and the encryption, with a key id stored per row so keys can rotate. Plaintext buffers are zeroed. Decryption errors drop the cause, because it could quote the evidence.
+- Cost: keys come from config or env, with no KMS. Rotating the HMAC key means recomputing every row. Anyone with the HMAC key plus the DB could brute-force PANs. **One-way door** once real data exists.
+- Who: agreed (#9 D4).
+
+**I-5.9 `GET /current` shows a hidden rejection with no code, only "We couldn't verify your identity."**
+- Reasons: `PAN_INOPERATIVE` is visible; `IDENTITY_MISMATCH` and `DUPLICATE_PAN` are hidden.
+- Who: agreed (#9 D7).
+
+## I-6. Security and API in code
+
+**I-6.1 ES256 only.**
+- `sub` must be a canonical UUID.
+- `/actuator/health` and `/error` are public; everything else needs a token.
+- Sessions are stateless and CSRF is off (bearer tokens only).
+- Realm roles map to `ROLE_*`.
+- Src: ADR-0009, PR #17.
+
+**I-6.2 Authz: `Decision = Allow | Deny(reason, CONCEAL|FORBID)`.** CONCEAL → 404, FORBID → 403.
+- A missing policy is a compile error.
+- No Action is needed where the query itself scopes by `sub` (kyc's current application, notification's mark-read).
+- Src: PR #19.
+
+**I-6.3 Problem codes are UPPER_SNAKE, e.g. `KYC_COOLDOWN`.**
+- A validation error points at the field and never echoes the value.
+- Every problem carries a `traceId`.
+- Who: you chose UPPER_SNAKE over kebab-case (#9 D2). Src: ADR-0012.
+
+**I-6.4 PII-safe code.** Masked `toString()` on PAN, name and DOB; no chained causes that could quote evidence; tests assert that no log line contains PII.
+
+## I-7. Notification in code (PR #27)
+
+**I-7.1 One listener on both topics,** group `notification-service.notify-customer`. Blocking retries, not `@RetryableTopic`.
+
+**I-7.2 Dedup:** first the inbox, then `ON CONFLICT ON CONSTRAINT uq_notification_source_event_recipient DO NOTHING`.
+
+**I-7.3 Cursor paging on the UUIDv7 id.** Default 20, max 100; it fetches limit+1 rows to know whether there's a next page.
+
+**I-7.4 Mark-read is one idempotent UPDATE:** `coalesce(read_at, now())`, scoped by `sub`. 1 row → 204; 0 rows → 404.
+
+**I-7.5 `occurred_at` = `ce_time`.** A missing `ce_time` goes to the DLT.
+
+**I-7.6 Consumer payloads stay local tolerant readers; only the type names come from `libs/contracts`.** Why: the local records validate what Notification needs (`@NotNull customerId`, the Handle `@Pattern`, so a malformed Handle is a poison event) and ignore unknown fields. The contracts' plain records can't express that without putting Bean Validation into `libs/contracts`. Rejected: deserialising straight into `contracts.*` (validation is lost). Cost: two shapes per event; a renamed field shows up only in the consumer's tests. Who: Claude (refines 0.9's "consume `contracts.kyc`").
+
+**I-7.7 Notification ids are set by the app (`UuidV7.generate()`),** as V1's comment says. The column default is only a fallback. Who: Claude (0.9).
+
+## I-8. Wallet in code (#11, branch `m1/provision-wallet`)
+
+**I-8.0 Claude wrote #11's human-owned core** (Wallet, Handle, ProvisionWallet), not you. Who: you (2026-11-09, "to finish M1 faster"). Cost: you get a walkthrough instead of having written it, so read I-8.3 to I-8.8 before an interview.
+
+**I-8.1 Wallet: `ON CONFLICT (customer_id) DO NOTHING`.** 0 rows means the Wallet already exists.
+- This also covers a concurrent delivery: the second insert waits on `uq_wallet_customer` until the first commits, then gets 0 rows. A test races two transactions to prove it.
+
+**I-8.2 Handle: `ON CONFLICT (handle) DO NOTHING`, retried up to 5 times.**
+- Format: `<adjective>.<noun>.<5 digits>@flowpay`.
+- About 300 words in each list, kept in a resource file, so about 9 billion combinations.
+- Shipped: 353 adjectives and 326 nouns in `handles/*.txt`. A test checks that each list has at least 300 words, each 1–10 letters `a-z`, with no duplicates and no word in both lists. `HandleGenerator` refuses a bad list at startup too. Who: Claude.
+
+**I-8.3 The Wallet aggregate carries its current Handle.** It's an immutable record, `Wallet.provision(customerId, handle, now)`, plus `withHandle(other)` for a regenerated Handle. Why: in M1 a Wallet is only its id, owner and Handle. Rejected: a separate Handle aggregate, because nothing changes a Handle in M1. Who: Claude.
+
+**I-8.4 Order: insert the Wallet first, then claim the Handle.** Why: `fk_handle_wallet` needs the Wallet row to exist, and inserting the Wallet first means a redelivery stops before any Handle is generated. Who: Claude.
+
+**I-8.5 Five taken Handles in a row throw `HandlesExhaustedException`, which is retryable.** The whole transaction rolls back, Kafka retries, and the event ends in the DLT. Why: with about 9 billion combinations, five collisions mean the generator is broken (a fixed seed, say), and a re-drive after the fix should work. Rejected: `NonRetryableEventException`, because that would send the event straight to the DLT on a fluke. Who: Claude.
+
+**I-8.6 Handles come from `SecureRandom`.** Why: a Handle is a payment address, so one Customer's Handle shouldn't help anyone predict the next. Cost: negligible. Who: Claude.
+
+**I-8.7 `provisionedAt` is our clock at provisioning, not `KycVerified.verifiedAt`.** Why: it records when the Wallet came to exist. Who: Claude.
+
+**I-8.8 `GET /v1/wallets/me` → 200 `{id, handle, provisionedAt}`, or 404 until the Wallet exists.** The Wallet is found by the token's `sub`, so no authz Action is needed (ADR-0010). The client polls it after KYC is Verified. Who: Claude.
+
+**I-8.9 `WalletProvisioned` lives in `libs/contracts` (`contracts.wallet`).** Aggregate type `wallet`, so the topic is `flowpay.wallet.wallet`, keyed by the Wallet id. This matches what notification-service (PR #27) already listens to. Who: Claude, following 0.1.
+
+## I-9. Build, tooling, tests
+
+**I-9.1 Java 25 and Gradle 9, with convention plugins in `build-logic`.** Spring Boot's BOM is the single source of versions.
+
+**I-9.2 `-Xlint:all -Werror` and Spotless (google-java-format, AOSP style).**
+- google-java-format is pinned to 1.36.1, because 1.37.0 breaks Spotless.
+
+**I-9.3 Docker image: Boot's layered jar on `eclipse-temurin:25-jre`, running as non-root uid 10001.**
+- Rejected: Jib (no configuration-cache support; a Gradle 10 incompatibility).
+
+**I-9.4 Local stack.**
+- Postgres 18 with `wal_level=logical` and C.UTF-8 collation.
+- Kafka 4 in KRaft mode.
+- Debezium 3.7.
+- Keycloak 26.
+- grafana/otel-lgtm.
+- Every secret is `${VAR:?}`, so a missing one fails fast.
+
+**I-9.5 Debezium ownership.**
+- A migration creates the publication; autocreate is disabled, so a missing publication fails loudly.
+- Debezium creates the slot (runtime state, not schema).
+- A heartbeat every 10s keeps a quiet slot advancing.
+- Src: #7 comment.
+
+**I-9.6 CI: GitHub Actions running `./gradlew build`.** Actions are SHA-pinned and kept current by Dependabot; permissions are read-only; the cache provider is `basic`; superseded PR runs are cancelled.
+
+**I-9.7 Testing.**
+- Tests come first (red → green), from each issue's acceptance criteria.
+- Real Postgres and Kafka run in Testcontainers, set up like compose.
+- Domain tests use no mocks. Use-case tests mock only the external port.
+- Each test uses random customers and PANs, because rows persist.
+- ArchUnit enforces the architecture.
+- Test Postgres allows `max_connections=300`, because each cached Spring context has its own pool.
+- Cost: needs Docker; slower.
+
+**I-9.9 The walking skeleton (#13) is a Bruno collection in `bruno/`, plus a demo in the README.** It inherits OAuth 2.0 PKCE (client `flowpay-bruno`) at collection level, so every request uses one token. Submit KYC generates a fresh ordinary PAN each run, because a Verified PAN can't be verified twice. The folder docs list the simulator rules (Q12). Who: Claude.
+
+**I-9.8 Observability config.** Logs are a readable pattern locally and ECS JSON in Docker. Sampling is 100% locally only. The OTel logback appender is pinned to Boot's OTel version.
+
+**I-9.10 One service's container tests run at a time; CI uploads test reports when a build fails.**
+- Why: on PR #31's first run (2026-11-09) notification-service's test Postgres failed to start (`ContainerLaunchException`), and 18 of its 25 tests failed. No assertion failed; the same code passed on #29, #30 and locally. With `org.gradle.parallel=true`, each service's test JVM starts its own Postgres and Kafka at the same time as the others, on a runner with few cores. That is the likely cause, not yet proven: the log cut off the root cause and no reports were kept.
+- How: a Gradle shared build service, `TestcontainersSlot`, with `maxParallelUsages = 1`, used by every service's `test` task (`spring-service` plugin). Compilation, codegen and the platform tests stay parallel. CI uploads `build/reports/tests` and `build/test-results` as an artifact when the build fails.
+- Rejected:
+  - Re-running failed jobs: a CI that needs re-runs teaches people to ignore red builds.
+  - Test retry plugins or longer startup timeouts alone: they hide contention instead of removing it.
+  - `org.gradle.parallel=false`: serialises compilation too, for no gain.
+- Cost: CI and local builds take somewhat longer, because the three service test suites run one after another.
+- If it recurs: the uploaded reports hold each test's full output, including the container logs.
+- Who: Claude proposed it after the user asked why CI had a flaky failure; the user approved.
+
+---
+
+## Changelog
+
+- 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
+- 2026-11-09: split into System design and Implementation. Fixed 0.1, 0.3, 0.4, 0.5, 0.8 and 0.11, and the docs half of 0.2. Added I-3.6, I-4.4 and I-4.6.
+- 2026-11-09: #11 built on `m1/provision-wallet`; added I-8.0 and I-8.3–I-8.9.
+- 2026-11-09: M1 stacked as `m1/submit-kyc` → `m1/verify-kyc` → `m1/provision-wallet` → `m1/walking-skeleton` (notification and #13). Fixed 0.9; added I-7.6, I-7.7 and I-9.9.
+- 2026-11-09: added I-9.10 after a container-start failure in PR #31's CI.
+- 2026-11-09: M1 merged to `main` (#28–#31). Decided 0.7 as S-3.7: migrations run in a deploy step, never in the service. Added I-2.4 (UTC timestamps) and corrected I-2.1.

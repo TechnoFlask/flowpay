@@ -26,10 +26,20 @@ class WalletController {
         this.myWallet = myWallet;
     }
 
-    record WalletResponse(UUID id, String handle, Instant provisionedAt) {
+    /**
+     * @param status {@code OPEN}, {@code FROZEN} or {@code CLOSED}
+     * @param limitTier the name of the Wallet's Limit Tier, e.g. {@code REGULAR}
+     */
+    record WalletResponse(
+            UUID id, String handle, String status, String limitTier, Instant provisionedAt) {
 
         static WalletResponse of(Wallet wallet) {
-            return new WalletResponse(wallet.id(), wallet.handle().value(), wallet.provisionedAt());
+            return new WalletResponse(
+                    wallet.id(),
+                    wallet.handle().value(),
+                    wallet.status().name(),
+                    wallet.limitTier().value(),
+                    wallet.provisionedAt());
         }
     }
 

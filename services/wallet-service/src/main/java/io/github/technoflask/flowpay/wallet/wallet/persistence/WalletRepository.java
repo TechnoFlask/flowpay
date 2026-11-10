@@ -4,7 +4,9 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.Handle.HANDLE;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
 
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
+import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
+import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -41,6 +43,8 @@ public class WalletRepository {
         return dsl.insertInto(WALLET)
                         .set(WALLET.ID, wallet.id())
                         .set(WALLET.CUSTOMER_ID, wallet.customerId())
+                        .set(WALLET.STATUS, wallet.status().name())
+                        .set(WALLET.LIMIT_TIER, wallet.limitTier().value())
                         .set(WALLET.PROVISIONED_AT, column(wallet.provisionedAt()))
                         .onConflict(WALLET.CUSTOMER_ID)
                         .doNothing()
@@ -66,7 +70,13 @@ public class WalletRepository {
 
     /** The Customer's Wallet with its current Handle. */
     public Optional<Wallet> findByCustomer(UUID customerId) {
-        return dsl.select(WALLET.ID, WALLET.CUSTOMER_ID, WALLET.PROVISIONED_AT, HANDLE.HANDLE_)
+        return dsl.select(
+                        WALLET.ID,
+                        WALLET.CUSTOMER_ID,
+                        WALLET.STATUS,
+                        WALLET.LIMIT_TIER,
+                        WALLET.PROVISIONED_AT,
+                        HANDLE.HANDLE_)
                 .from(WALLET)
                 .join(HANDLE)
                 .on(HANDLE.WALLET_ID.eq(WALLET.ID))
@@ -78,6 +88,8 @@ public class WalletRepository {
                                         row.get(WALLET.ID),
                                         row.get(WALLET.CUSTOMER_ID),
                                         new Handle(row.get(HANDLE.HANDLE_)),
+                                        WalletStatus.valueOf(row.get(WALLET.STATUS)),
+                                        new LimitTierName(row.get(WALLET.LIMIT_TIER)),
                                         row.get(WALLET.PROVISIONED_AT).toInstant()));
     }
 

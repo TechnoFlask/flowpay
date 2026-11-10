@@ -320,6 +320,14 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Who: you (Funding in M2 and the Idempotency-Key were agreed after Claude pointed out the gaps).
 - Src: design discussion 2026-11-10.
 
+**S-10.3 Each Ledger Account records the Wallet it belongs to. The Balance Cap is the sum of that Wallet's Customer Ledger Accounts, so it is built in its final form in M2 and Pots need no change to it in M3.**
+- Why: the cap limits what a Wallet *holds*, and what it holds is its Ledger Accounts. Whether an account backs the Main Balance or a Pot doesn't matter to the cap. The dependency runs Pot → ledger, never ledger → Pot. M3 adds a Ledger Account per Pot, and the same query counts it automatically.
+- Testable in M2: give a Wallet a second Customer Ledger Account in a test, and the cap must count both.
+- Rejected: creating the `pot` table (and its jOOQ classes) in M2 with no Pot features, so the cap could join to it (the user's first proposal). It either designs the Pot schema two milestones early, without M3's design session, or adds a placeholder that M3 changes anyway. The table would also stay empty in M2, so the cap's Pot branch couldn't be tested properly.
+- Cost: an ownership column on every Ledger Account, which System Ledger Accounts leave empty. It changes the direction planned in `wallet-service/docs/schema.md` ("customer_id stays on wallet alone"). Update that doc in M2's schema change.
+- Who: agreed (Claude proposed it as an alternative; the user had reached the same idea and chose it for modularity).
+- Src: design discussion 2026-11-10.
+
 ---
 
 # Part I: Implementation
@@ -617,4 +625,4 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - 2026-11-09: M1 stacked as `m1/submit-kyc` → `m1/verify-kyc` → `m1/provision-wallet` → `m1/walking-skeleton` (notification and #13). Fixed 0.9; added I-7.6, I-7.7 and I-9.9.
 - 2026-11-09: added I-9.10 after a container-start failure in PR #31's CI.
 - 2026-11-09: M1 merged to `main` (#28–#31). Decided 0.7 as S-3.7: migrations run in a deploy step, never in the service. Added I-2.4 (UTC timestamps) and corrected I-2.1.
-- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway) and S-10.2 (M2 scope).
+- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway) , S-10.2 (M2 scope) and S-10.3 (Balance Cap over the Wallet's Ledger Accounts).

@@ -51,6 +51,23 @@ class InboxApiTest extends ServiceTest {
     }
 
     @Test
+    void timestampsAreUtcWhateverTheServersTimeZone() {
+        UUID customer = UUID.randomUUID();
+        UUID notification = notify(customer);
+        assertThat(markRead(customer, notification)).hasStatus(HttpStatus.NO_CONTENT);
+
+        MvcTestResult inbox = list(customer, "");
+
+        // The test JVM runs in Asia/Kolkata (java-conventions), so a leaked offset shows as +05:30.
+        assertThat(inbox)
+                .bodyJson()
+                .extractingPath("$.items[0].occurredAt")
+                .asString()
+                .endsWith("Z");
+        assertThat(inbox).bodyJson().extractingPath("$.items[0].readAt").asString().endsWith("Z");
+    }
+
+    @Test
     void theInboxPagesNewestFirstWithACursor() {
         UUID customer = UUID.randomUUID();
         List<String> ids = new ArrayList<>();

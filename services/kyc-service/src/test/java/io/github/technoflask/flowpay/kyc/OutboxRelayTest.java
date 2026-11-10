@@ -107,8 +107,8 @@ class OutboxRelayTest {
     }
 
     /**
-     * Starts the relay once, after the application context has run Flyway: the connector needs the
-     * publication the migration creates.
+     * Starts the relay once, after {@link ServicePostgres#register} has migrated the database: the
+     * connector needs the publication the migration creates.
      */
     @BeforeEach
     void startRelay() throws Exception {

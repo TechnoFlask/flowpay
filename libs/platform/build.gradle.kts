@@ -39,6 +39,10 @@ dependencies {
     testFixturesApi("org.springframework.boot:spring-boot-test")
     testFixturesApi("org.springframework:spring-test")
     testFixturesApi("org.testcontainers:testcontainers-postgresql")
+    // It applies each service's migrations itself, as compose's migrate-* jobs do: the services
+    // have no Flyway (decision 0.7).
+    testFixturesImplementation("org.flywaydb:flyway-core")
+    testFixturesRuntimeOnly("org.flywaydb:flyway-database-postgresql")
     // And a Kafka like compose's, with the topics of infra/kafka/topics.txt.
     testFixturesApi("org.testcontainers:testcontainers-kafka")
     testFixturesImplementation("org.apache.kafka:kafka-clients")

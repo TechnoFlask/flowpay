@@ -2,7 +2,7 @@
 
 Designed in the #6 schema session (2026-11-06) from issue #11. The migration is [V1__wallet.sql](../src/main/resources/db/migration/V1__wallet.sql).
 
-M1 only provisions Wallets. Money, Pots, Limits and the ledger arrive in later milestones, each with its own migration. The ledger will add `ledger_account` and hang it off `wallet` (`wallet.ledger_account_id`, `pot.ledger_account_id`); `customer_id` stays on `wallet` alone.
+M1 only provisions Wallets. Money, Pots, Limits and the ledger arrive in later milestones, each with its own migration. `customer_id` stays on `wallet` alone. (This section first said the ledger would hang off `wallet` via `wallet.ledger_account_id`; the #33 session chose the reverse, see [M2](#m2-ledger-funding-transfers-limits).)
 
 | Table | Holds |
 |---|---|
@@ -47,7 +47,76 @@ A raised violation aborts the Postgres transaction, so the two provisioning conf
 
 Nothing updates or deletes a Wallet or a Handle in M1, so the grants make both insert-only. The migrations create the publication `wallet_outbox` (inserts only) over `outbox` and `debezium_heartbeat`; Debezium creates its replication slot itself.
 
+## M2: ledger, Funding, Transfers, Limits
+
+Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_and_transfers.sql](../src/main/resources/db/migration/V3__ledger_and_transfers.sql). It assumes an empty database: M1's dev Wallets are wiped, not backfilled.
+
+| Table | Holds |
+|---|---|
+| `limit_tier` | One row per tier with the four Limits. Seeded with `REGULAR`; changed only by migrations. |
+| `wallet` (+2 columns) | `status` (`OPEN`, `FROZEN`, `CLOSED`; anything but OPEN blocks all money movement) and `limit_tier`. Nothing changes either in M2. |
+| `ledger_account` | One balance. `kind` `MAIN_BALANCE` (Customer, has `wallet_id`) or `FUNDING_CLEARING` (System, no Wallet, may go negative). M3 adds `POT`. The stored `balance` is the sum of its Postings, updated under `FOR UPDATE`. |
+| `journal_entry` | One atomic, immutable money movement: just an id and `posted_at`. |
+| `posting` | A signed amount on one Ledger Account in one Journal Entry. Its `currency` is tied to the account's by a composite foreign key. |
+| `funding` | Money entering a Wallet. Completed (with its Journal Entry) or Declined (with a reason). |
+| `transfer` | Main Balance → Main Balance. Completed (one Journal Entry) or Declined (precise reason, and the broken Limit's value). |
+| `idempotency_key` | #34's stored responses, per Customer, kept 24 hours. |
+| `ledger_discrepancy` | Evidence from the reconciliation job, resolved by hand. |
+
+**Ownership.** A Ledger Account records its Wallet (`ledger_account.wallet_id`), never the reverse. The Balance Cap is `SUM(balance)` over a Wallet's accounts, so M3's Pot accounts count without changing it. The Main Balance is found by `kind`, and Funding Clearing by `kind` and currency.
+
+**Privacy of decline reasons.** `transfer.decline_reason` is precise. The sender sees `RECIPIENT_CANNOT_RECEIVE` in place of `RECIPIENT_WALLET_NOT_OPEN`, `INFLOW_LIMIT_EXCEEDED` and `BALANCE_CAP_EXCEEDED`, in the API and in `TransferDeclined`. The recipient is never told about a declined incoming Transfer.
+
+### Constraint registry (ADR-0007)
+
+Amounts, currencies and Handles are validated in Java before they reach these tables, so their CHECKs are Validation gaps; every money rule is an Invariant breach.
+
+| Constraint | Category | Fires when | Handling |
+|---|---|---|---|
+| `pk_idempotency_key` | Expected | A retried or concurrent request reuses a key | `ON CONFLICT (customer_id, idempotency_key) DO NOTHING`; 0 rows means replay the stored response (or 422 on a different `request_hash`) |
+| `uq_ledger_discrepancy_open` | Expected | The job finds an already-open mismatch again | `ON CONFLICT DO NOTHING` |
+| `ck_transfer_amount_positive`, `ck_funding_amount_positive` | Validation gap | An amount ≤ 0 got past validation | 422 |
+| `ck_transfer_amount_scale`, `ck_funding_amount_scale`, `ck_posting_amount_scale` | Validation gap | More decimals than the currency allows | 422 |
+| `ck_transfer_currency`, `ck_funding_currency` | Validation gap | A currency other than INR | 422 |
+| `ck_transfer_not_self` | Validation gap | Sending to your own Wallet got past validation | 422 |
+| `ck_idempotency_key_length` | Validation gap | An empty or over-long `Idempotency-Key` | 422 |
+| `pk_ledger_account`, `pk_journal_entry`, `pk_transfer`, `pk_funding`, `pk_ledger_discrepancy` | Invariant breach | The app reused an id | 500, alert |
+| `pk_posting` | Invariant breach | Two Postings on one account in one Journal Entry | 500, alert |
+| `trg_posting_balanced` | Invariant breach | A Journal Entry's Postings don't sum to zero, or mix currencies (checked at commit) | 500, alert |
+| `trg_journal_entry_has_postings` | Invariant breach | A Journal Entry without Postings (checked at commit) | 500, alert |
+| `ck_posting_amount_non_zero` | Invariant breach | A zero Posting | 500, alert |
+| `fk_posting_ledger_account` | Invariant breach | A Posting's currency differs from its account's, or the account is missing | 500, alert |
+| `ck_ledger_account_non_negative` | Invariant breach | A Customer Ledger Account would go negative | 500, alert |
+| `ck_ledger_account_owner`, `ck_ledger_account_kind`, `ck_ledger_account_currency`, `ck_ledger_account_balance_scale` | Invariant breach | A malformed Ledger Account | 500, alert |
+| `uq_ledger_account_main_balance` | Invariant breach | A second Main Balance for one Wallet | 500, alert |
+| `uq_ledger_account_system`, `uq_ledger_account_id_currency` | Invariant breach | A duplicate System account / id | 500, alert |
+| `ck_transfer_outcome`, `ck_funding_outcome` | Invariant breach | Completed without a Journal Entry, or Declined with one or without a reason | 500, alert |
+| `ck_transfer_limit_value`, `ck_funding_limit_value` | Invariant breach | A Limit decline without the Limit's value, or a value without a Limit decline | 500, alert |
+| `ck_transfer_status`, `ck_funding_status`, `ck_transfer_decline_reason`, `ck_funding_decline_reason` | Invariant breach | An unknown status or reason code | 500, alert |
+| `uq_transfer_journal_entry`, `uq_funding_journal_entry` | Invariant breach | One Journal Entry claimed by two Transfers or Fundings | 500, alert |
+| `fk_transfer_*`, `fk_funding_*`, `fk_ledger_account_wallet`, `fk_posting_journal_entry`, `fk_ledger_discrepancy_*`, `fk_wallet_limit_tier` | Invariant breach | A reference to a missing row | 500, alert |
+| `ck_wallet_status` | Invariant breach | An unknown Wallet status | 500, alert |
+| `ck_idempotency_key_request_hash`, `ck_idempotency_key_response_status`, `ck_idempotency_key_expiry` | Invariant breach | The platform wrote a malformed key row | 500, alert |
+| `ck_ledger_discrepancy_*` | Invariant breach | The job wrote a malformed discrepancy | 500, alert |
+| `pk_limit_tier`, `ck_limit_tier_*` | — | Only migrations write `limit_tier`; a bad row fails the migration | — |
+
+### Grants
+
+| Table | `wallet_app` |
+|---|---|
+| `limit_tier` | SELECT |
+| `wallet` | SELECT, INSERT (unchanged) |
+| `ledger_account` | SELECT, INSERT, UPDATE (balance). The column grant is also what `SELECT … FOR UPDATE` needs. |
+| `journal_entry`, `posting`, `funding`, `transfer` | SELECT, INSERT: the ledger is insert-only, so Journal Entries are immutable |
+| `idempotency_key` | SELECT, INSERT, DELETE, UPDATE (response_status, response_body) |
+| `ledger_discrepancy` | SELECT, INSERT: resolving is a human's job |
+
+`wallet_debezium` gets nothing new: the new events go through the existing `outbox`.
+
 ## Deferred
 
+- **Wallet status changes** (freeze, unfreeze, close): who sets them, the allowed transitions, and closing a Wallet that still holds money (a System Ledger Account for seized funds, under a legal process). "Close only when empty" spans tables, so it will be Java under a lock, not a CHECK. Also freezing an account on a ledger discrepancy.
+- **Tiers from KYC:** `KycVerified` doesn't carry a tier yet; every Wallet is `REGULAR`.
+- **M3:** `POT` Ledger Accounts and `pot.ledger_account_id`; Funding's payment-service reference; refunding a Funding the Balance Cap refuses after the money was collected.
 - **Changing the Handle (once):** adds `UPDATE (retired_at)` on `handle`, a `seq smallint CHECK (seq IN (0, 1))` with `UNIQUE (wallet_id, seq)` to cap a Wallet at two Handles without a trigger, and flips `ck_handle_format` to Validation gap.
-- **Wallet status** (frozen, closed), **Limits** and **balances** arrive with their features. Balances live on Ledger Accounts, never on `wallet`.
+- Balances live on Ledger Accounts, never on `wallet`.

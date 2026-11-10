@@ -328,6 +328,17 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Who: agreed (Claude proposed it as an alternative; the user had reached the same idea and chose it for modularity).
 - Src: design discussion 2026-11-10.
 
+**S-10.4 M2 is seven end-to-end slices, in order: schema design session (#33) → idempotency keys in `libs/platform` (#34) → ledger + dev Funding (#35) → Transfer by Handle (#36) → Limits (#37) → Activity (#38) → end to end (#39). Provisioning creates the Main Balance Ledger Account in the same transaction as the Wallet. M2 merges as one milestone, like M1.**
+- Why this order:
+  - Idempotency comes before the ledger. It doesn't depend on the ledger, and this way no money-moving POST ships without it.
+  - The ledger ships together with Funding, its simplest real use (two Postings), because the ledger on its own has nothing to demo.
+  - Limits get their own slice after Transfer to keep the PRs reviewable. #33 designs the Transfer transaction with the Limit checks already in it, so #37 fills a planned place rather than retrofitting one (S-10.1's concern).
+- Ledger Account at provisioning (the user's call): a Wallet must never exist without its Main Balance Ledger Account, so `ProvisionWallet` creates both atomically. The Kafka listener and inbox don't change, only the use case. #33 decides how M1's existing dev Wallets get their account.
+- Merging: the branches are stacked, the user tests and reviews all of M2 in Bruno, then it merges at once.
+- Rejected: Limits inside the Transfer slice (one very large PR); a separate "ledger only" slice (nothing end to end to show).
+- Who: Claude (the slicing; the user reviewed it and accepted); you (the Ledger Account at provisioning).
+- Src: #33–#39, design discussion 2026-11-10.
+
 ---
 
 # Part I: Implementation
@@ -625,4 +636,4 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - 2026-11-09: M1 stacked as `m1/submit-kyc` → `m1/verify-kyc` → `m1/provision-wallet` → `m1/walking-skeleton` (notification and #13). Fixed 0.9; added I-7.6, I-7.7 and I-9.9.
 - 2026-11-09: added I-9.10 after a container-start failure in PR #31's CI.
 - 2026-11-09: M1 merged to `main` (#28–#31). Decided 0.7 as S-3.7: migrations run in a deploy step, never in the service. Added I-2.4 (UTC timestamps) and corrected I-2.1.
-- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway), S-10.2 (M2 scope) and S-10.3 (Balance Cap over the Wallet's Ledger Accounts).
+- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway), S-10.2 (M2 scope), S-10.3 (Balance Cap over the Wallet's Ledger Accounts) and S-10.4 (M2 slices #33–#39). Created milestone M2.

@@ -291,13 +291,25 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 ## S-9. Not decided yet ("what's next?" questions)
 
 - Service-to-service auth (client credentials or token relay), and the `aud` check (ADR-0009).
-- The API gateway (M5).
+- The API gateway's design (M4 since S-10.1).
 - Avro/Protobuf and a schema registry (ADR-0002).
 - payment-service sagas for top-up and payout (ADR-0001).
 - A circuit breaker on the Identity Registry.
 - KMS or envelope encryption, and key rotation.
 - The production migration job itself (S-3.7 decides that it exists, not how it runs).
 - Wallet's local view of KYC once KYC can be revoked (ADR-0003).
+
+## S-10. Roadmap
+
+**S-10.1 Core money first: M2 = P2P money (Wallet ledger, Transfers, Limits), M3 = Pots, M4 = API gateway. Extra features come only after the core is done.**
+- Why: a wallet is judged on moving money correctly. Each milestone ships end to end (API → events → Notification) before the next starts, as M1 did.
+- Limits are in M2, not later: a Transfer must check them before it moves money. A limit is one of the reasons for a Declined Transfer, and the Balance Cap also refuses Funding. Adding the checks later would mean reopening the Transfer transaction and its concurrency design (S-3.6) after the fact.
+- The gateway comes last among the core milestones. That's safe because it isn't a security boundary: every service validates its own tokens (ADR-0009).
+- Rejected: Limits in their own milestone after Pots (Claude's first guess, 2026-11-10). Transfers would ship without the checks that define a Declined Transfer, and then need retrofitting.
+- Cost: M2 is the biggest milestone (ledger, concurrency, Limits). It has to be split into end-to-end slices.
+- Later, not core (after M4): Customer reports, AI-assisted AML monitoring over those reports, payment links with an embedded amount, recurring payments.
+- Who: you.
+- Src: design discussion 2026-11-10.
 
 ---
 
@@ -596,3 +608,4 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - 2026-11-09: M1 stacked as `m1/submit-kyc` → `m1/verify-kyc` → `m1/provision-wallet` → `m1/walking-skeleton` (notification and #13). Fixed 0.9; added I-7.6, I-7.7 and I-9.9.
 - 2026-11-09: added I-9.10 after a container-start failure in PR #31's CI.
 - 2026-11-09: M1 merged to `main` (#28–#31). Decided 0.7 as S-3.7: migrations run in a deploy step, never in the service. Added I-2.4 (UTC timestamps) and corrected I-2.1.
+- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway).

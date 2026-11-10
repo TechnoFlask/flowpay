@@ -747,6 +747,10 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 **I-10.6 Small schema choices.** `wallet.status` and `wallet.limit_tier` have no defaults, so a forgotten value fails rather than quietly becoming OPEN or REGULAR; this breaks M1 provisioning until #35. `ck_*_outcome` ties Completed ⇔ Journal Entry ⇔ no reason. `ledger_discrepancy` has three kinds (account balance, unbalanced Journal Entry, whole ledger not zero) and one open row per subject (`uq_ledger_discrepancy_open`, so the hourly job doesn't duplicate). `wallet_app` gets `UPDATE (balance)` only, which is also what `SELECT … FOR UPDATE` needs.
 - Who: Claude (in the draft; the user approved it).
 
+**I-10.7 Provisioning is fixed before any other wallet-service code in M2.** `ProvisionWallet` sets `status = OPEN`, `limit_tier = REGULAR` and creates the Main Balance Ledger Account in the same transaction (S-10.4), before any code that operates on Wallets.
+- Why: V3 breaks M1's provisioning (I-10.6). Building on a broken base would mean every later slice's tests start from Wallets that can't exist.
+- Who: you.
+
 ---
 
 ## Changelog

@@ -625,4 +625,4 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - 2026-11-09: M1 stacked as `m1/submit-kyc` → `m1/verify-kyc` → `m1/provision-wallet` → `m1/walking-skeleton` (notification and #13). Fixed 0.9; added I-7.6, I-7.7 and I-9.9.
 - 2026-11-09: added I-9.10 after a container-start failure in PR #31's CI.
 - 2026-11-09: M1 merged to `main` (#28–#31). Decided 0.7 as S-3.7: migrations run in a deploy step, never in the service. Added I-2.4 (UTC timestamps) and corrected I-2.1.
-- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway) , S-10.2 (M2 scope) and S-10.3 (Balance Cap over the Wallet's Ledger Accounts).
+- 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway), S-10.2 (M2 scope) and S-10.3 (Balance Cap over the Wallet's Ledger Accounts).

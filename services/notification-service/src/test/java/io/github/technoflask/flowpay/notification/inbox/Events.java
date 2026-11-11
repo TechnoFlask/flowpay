@@ -105,6 +105,41 @@ public final class Events {
                         .formatted(walletId, customerId, handle));
     }
 
+    public static ProducerRecord<String, String> fundingCompleted(
+            UUID walletId, UUID id, OffsetDateTime time, UUID customerId, String amount) {
+        return event(
+                WALLET_TOPIC,
+                walletId,
+                id,
+                "flowpay.wallet.FundingCompleted",
+                time,
+                """
+                {"fundingId": "%s", "walletId": "%s", "customerId": "%s", "amount": "%s",
+                 "currency": "INR"}
+                """
+                        .formatted(UUID.randomUUID(), walletId, customerId, amount));
+    }
+
+    public static ProducerRecord<String, String> fundingDeclined(
+            UUID walletId,
+            UUID id,
+            OffsetDateTime time,
+            UUID customerId,
+            String amount,
+            String reason) {
+        return event(
+                WALLET_TOPIC,
+                walletId,
+                id,
+                "flowpay.wallet.FundingDeclined",
+                time,
+                """
+                {"fundingId": "%s", "walletId": "%s", "customerId": "%s", "amount": "%s",
+                 "currency": "INR", "reason": "%s"}
+                """
+                        .formatted(UUID.randomUUID(), walletId, customerId, amount, reason));
+    }
+
     /** Now, at the database's precision. */
     public static OffsetDateTime now() {
         return OffsetDateTime.now().truncatedTo(ChronoUnit.MICROS);

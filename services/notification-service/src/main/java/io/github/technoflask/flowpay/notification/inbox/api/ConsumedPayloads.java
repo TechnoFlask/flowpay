@@ -1,8 +1,10 @@
 package io.github.technoflask.flowpay.notification.inbox.api;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.github.technoflask.flowpay.notification.inbox.domain.Amount;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -19,6 +21,18 @@ final class ConsumedPayloads {
     static final String KYC_REJECTED = io.github.technoflask.flowpay.contracts.kyc.KycRejected.TYPE;
     static final String WALLET_PROVISIONED =
             io.github.technoflask.flowpay.contracts.wallet.WalletProvisioned.TYPE;
+    static final String FUNDING_COMPLETED =
+            io.github.technoflask.flowpay.contracts.wallet.FundingCompleted.TYPE;
+    static final String FUNDING_DECLINED =
+            io.github.technoflask.flowpay.contracts.wallet.FundingDeclined.TYPE;
+
+    /**
+     * A plain non-negative decimal with no exponent, at most 12 integer digits, as wallet-service
+     * writes amounts (ADR-0004). Anything else is a poison event.
+     */
+    static final String AMOUNT = "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,4})?$";
+
+    static final String CURRENCY = "^[A-Z]{3}$";
 
     private ConsumedPayloads() {}
 
@@ -33,4 +47,28 @@ final class ConsumedPayloads {
     record WalletProvisioned(
             @NotNull UUID customerId,
             @NotNull @Pattern(regexp = "^[a-z0-9.]{3,32}@flowpay$") String handle) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record FundingCompleted(
+            @NotNull UUID customerId,
+            @NotNull @Pattern(regexp = AMOUNT) String amount,
+            @NotNull @Pattern(regexp = CURRENCY) String currency) {
+
+        Amount shown() {
+            return new Amount(new BigDecimal(amount), currency);
+        }
+    }
+
+    /** {@code reason} is free text here: an unknown one gets the generic message. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record FundingDeclined(
+            @NotNull UUID customerId,
+            @NotNull @Pattern(regexp = AMOUNT) String amount,
+            @NotNull @Pattern(regexp = CURRENCY) String currency,
+            String reason) {
+
+        Amount shown() {
+            return new Amount(new BigDecimal(amount), currency);
+        }
+    }
 }

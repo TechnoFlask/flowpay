@@ -1,32 +1,26 @@
 package io.github.technoflask.flowpay.wallet.ledger.domain;
 
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
  * A single balance in the ledger (ADR-0006). A Customer Ledger Account belongs to a Wallet; a
- * System one to nobody. {@code balance} is the stored sum of the account's Postings.
+ * System one to nobody. {@code balance} is the stored sum of the account's Postings, and its
+ * currency is the account's.
  *
  * <p>The constructor holds the same rules as {@code ledger_account}'s CHECKs, so a malformed
- * account fails in Java before it reaches the database.
+ * account fails in Java before it reaches the database. ({@link Money} holds the scale rule.)
  *
  * @param walletId the owning Wallet; null exactly for a System kind
  */
 public record LedgerAccount(
-        UUID id,
-        LedgerAccountKind kind,
-        UUID walletId,
-        Currency currency,
-        BigDecimal balance,
-        Instant createdAt) {
+        UUID id, LedgerAccountKind kind, UUID walletId, Money balance, Instant createdAt) {
 
     public LedgerAccount {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(kind, "kind");
-        Objects.requireNonNull(currency, "currency");
         Objects.requireNonNull(balance, "balance");
         Objects.requireNonNull(createdAt, "createdAt");
         // ck_ledger_account_owner
@@ -34,13 +28,8 @@ public record LedgerAccount(
             throw new IllegalArgumentException(
                     kind + (kind.isCustomer() ? " needs a Wallet" : " has no Wallet"));
         }
-        // ck_ledger_account_balance_scale
-        if (!currency.fits(balance)) {
-            throw new IllegalArgumentException(
-                    "A " + currency + " balance has at most " + currency.scale() + " decimals");
-        }
         // ck_ledger_account_non_negative
-        if (kind.isCustomer() && balance.signum() < 0) {
+        if (kind.isCustomer() && balance.isNegative()) {
             throw new IllegalArgumentException("A Customer Ledger Account never goes negative");
         }
     }
@@ -51,8 +40,31 @@ public record LedgerAccount(
                 UuidV7.generate(),
                 LedgerAccountKind.MAIN_BALANCE,
                 Objects.requireNonNull(walletId, "walletId"),
-                currency,
-                BigDecimal.ZERO,
+                Money.zero(currency),
                 now);
+    }
+
+    public Currency currency() {
+        return balance.currency();
+    }
+
+    /**
+     * This account after the Posting.
+     *
+     * @throws IllegalArgumentException if the Posting is for another account or currency
+     * @throws IllegalStateException if it would take a Customer Ledger Account below zero: the
+     *     caller checks that first and Declines, so getting here is a bug
+     */
+    public LedgerAccount post(Posting posting) {
+        if (!posting.ledgerAccountId().equals(id)) {
+            throw new IllegalArgumentException(
+                    "Posting for " + posting.ledgerAccountId() + " applied to " + id);
+        }
+        Money after = balance.plus(posting.amount());
+        if (kind.isCustomer() && after.isNegative()) {
+            throw new IllegalStateException(
+                    "Posting would take Customer Ledger Account " + id + " below zero");
+        }
+        return new LedgerAccount(id, kind, walletId, after, createdAt);
     }
 }

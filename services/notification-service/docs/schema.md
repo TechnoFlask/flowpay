@@ -47,7 +47,7 @@ One listener, consumer group `notification-service.notify-customer`, on `flowpay
 
 ### M2 (added by [V2](../src/main/resources/db/migration/V2__m2_notification_types.sql), #33)
 
-`type` is per Notification, not per event: `TransferCompleted` notifies two Customers with different messages. Topics and the listener's subscriptions are wired in #35/#36.
+`type` is per Notification, not per event: `TransferCompleted` notifies two Customers with different messages. The Funding events are wired (#35); the Transfer events arrive with #36. All of them come on `flowpay.wallet.wallet`, keyed by the Wallet. Amounts are shown the Indian way (`₹1,50,000.00`); an unknown `FundingDeclined` reason gets the message without a reason.
 
 | Event | Recipient (`customerId` field) | `type` | Body |
 |---|---|---|---|

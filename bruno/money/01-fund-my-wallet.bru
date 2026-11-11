@@ -1,0 +1,47 @@
+meta {
+  name: Fund my Wallet (dev)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{walletUrl}}/v1/dev/wallets/me/fundings
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{idempotencyKey}}
+}
+
+body:json {
+  {
+    "amount": "500.00",
+    "currency": "INR"
+  }
+}
+
+vars:pre-request {
+  ~idempotencyKey: 3f1c2d8e-0000-4000-8000-000000000001
+}
+
+script:pre-request {
+  // Tick `idempotencyKey` in the Vars tab to reuse one key; unticked, each run is a new Funding.
+  if (!bru.getRequestVar("idempotencyKey")) {
+    req.setHeader("Idempotency-Key", crypto.randomUUID());
+  }
+}
+
+docs {
+  Dev only: funds the caller's own Wallet with a positive amount (at most 2 decimals), as a
+  string. 201 `COMPLETED`; 422 `WALLET_NOT_OPEN` if the Wallet is frozen or closed (the Funding
+  is still recorded, with its `fundingId`); 404 if there is no Wallet yet.
+}
+
+tests {
+  test("201 Completed", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.status).to.equal("COMPLETED");
+    expect(res.body.amount).to.deep.equal({ amount: "500.00", currency: "INR" });
+  });
+}

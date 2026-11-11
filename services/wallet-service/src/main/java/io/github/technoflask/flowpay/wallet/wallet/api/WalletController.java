@@ -4,6 +4,7 @@ import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.GetMyWallet;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.GetMyWallet.MyWallet;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -27,16 +28,24 @@ class WalletController {
     /**
      * @param status {@code OPEN}, {@code FROZEN} or {@code CLOSED}
      * @param limitTier the name of the Wallet's Limit Tier, e.g. {@code REGULAR}
+     * @param mainBalance the spendable money; M3's Pots will be listed apart from it
      */
     record WalletResponse(
-            UUID id, String handle, String status, String limitTier, Instant provisionedAt) {
+            UUID id,
+            String handle,
+            String status,
+            String limitTier,
+            MoneyResponse mainBalance,
+            Instant provisionedAt) {
 
-        static WalletResponse of(Wallet wallet) {
+        static WalletResponse of(MyWallet mine) {
+            Wallet wallet = mine.wallet();
             return new WalletResponse(
                     wallet.id(),
                     wallet.handle().value(),
                     wallet.status().name(),
                     wallet.limitTier().value(),
+                    MoneyResponse.of(mine.mainBalance()),
                     wallet.provisionedAt());
         }
     }

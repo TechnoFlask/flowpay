@@ -7,5 +7,7 @@ package io.github.technoflask.flowpay.notification.inbox.domain;
 public enum NotificationType {
     KYC_VERIFIED,
     KYC_REJECTED,
-    WALLET_PROVISIONED
+    WALLET_PROVISIONED,
+    FUNDING_COMPLETED,
+    FUNDING_DECLINED
 }

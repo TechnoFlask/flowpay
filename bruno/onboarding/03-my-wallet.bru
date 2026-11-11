@@ -12,7 +12,8 @@ get {
 
 docs {
   404 until KYC is Verified and wallet-service has consumed `KycVerified`; then the Wallet with its
-  random Handle, e.g. `lucky.comet.04217@flowpay`, its status (`OPEN`) and Limit Tier (`REGULAR`).
+  random Handle, e.g. `lucky.comet.04217@flowpay`, its status (`OPEN`), Limit Tier (`REGULAR`) and
+  Main Balance (`{"amount": "0.00", "currency": "INR"}` until funded).
 }
 
 tests {
@@ -24,5 +25,10 @@ tests {
   test("a new Wallet is OPEN on REGULAR", function () {
     expect(res.body.status).to.equal("OPEN");
     expect(res.body.limitTier).to.equal("REGULAR");
+  });
+
+  test("the Main Balance is an INR string amount", function () {
+    expect(res.body.mainBalance.currency).to.equal("INR");
+    expect(res.body.mainBalance.amount).to.match(/^\d+\.\d{2}$/);
   });
 }

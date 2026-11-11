@@ -172,6 +172,56 @@ class NotificationEventListenerTest extends ServiceTest {
         assertDeadLettered(WALLET_TOPIC, poison);
     }
 
+    @Test
+    void fundingEventsTellTheOwnerWhatHappenedToTheirMoney() {
+        UUID customer = UUID.randomUUID();
+        UUID wallet = UUID.randomUUID();
+        Events.send(
+                Events.fundingCompleted(
+                        wallet, UUID.randomUUID(), Events.now(), customer, "1500.00"));
+        awaitNotifications(customer, 1);
+        Events.send(
+                Events.fundingDeclined(
+                        wallet,
+                        UUID.randomUUID(),
+                        Events.now(),
+                        customer,
+                        "250000.00",
+                        "BALANCE_CAP_EXCEEDED"));
+        awaitNotifications(customer, 2);
+
+        MvcTestResult inbox = inbox(customer);
+
+        assertThat(inbox)
+                .bodyJson()
+                .extractingPath("$.items[*].type")
+                .asArray()
+                .containsExactly("FUNDING_DECLINED", "FUNDING_COMPLETED");
+        assertThat(inbox)
+                .bodyJson()
+                .extractingPath("$.items[*].body")
+                .asArray()
+                .containsExactly(
+                        "We couldn't add ₹2,50,000.00 to your Wallet: it would take your Wallet"
+                                + " over its Balance Cap.",
+                        "₹1,500.00 was added to your Wallet.");
+    }
+
+    @Test
+    void aFundingWithAMalformedAmountGoesToTheDltAtOnce() {
+        UUID customer = UUID.randomUUID();
+        UUID wallet = UUID.randomUUID();
+        UUID poison =
+                Events.send(
+                        Events.fundingCompleted(
+                                wallet, UUID.randomUUID(), Events.now(), customer, "1e3"));
+        Events.send(
+                Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), customer, "1.00"));
+        awaitNotifications(customer, 1);
+
+        assertDeadLettered(WALLET_TOPIC, poison);
+    }
+
     private void assertDeadLettered(String topic, UUID event) {
         ConsumerRecord<String, String> deadLetter = Events.deadLetter(topic, event).orElseThrow();
         assertThat(Events.header(deadLetter, "kafka_dlt-exception-cause-fqcn"))

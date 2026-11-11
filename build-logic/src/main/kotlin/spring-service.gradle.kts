@@ -48,6 +48,6 @@ tasks.named<Jar>("jar") {
 // bootRun targets the local compose stack unless a profile is chosen explicitly.
 tasks.named<BootRun>("bootRun") {
     if (System.getenv("SPRING_PROFILES_ACTIVE") == null) {
-        systemProperty("spring.profiles.active", "local")
+        systemProperty("spring.profiles.active", "local,dev")
     }
 }

@@ -92,6 +92,17 @@ public class WalletRepository {
                                         row.get(WALLET.PROVISIONED_AT).toInstant()));
     }
 
+    /**
+     * The Wallet's status as last committed. A money movement reads it after locking the Wallet's
+     * Ledger Accounts, so it is at least as fresh as the locks.
+     */
+    public Optional<WalletStatus> findStatus(UUID walletId) {
+        return dsl.select(WALLET.STATUS)
+                .from(WALLET)
+                .where(WALLET.ID.eq(walletId))
+                .fetchOptional(row -> WalletStatus.valueOf(row.value1()));
+    }
+
     private static OffsetDateTime column(Instant instant) {
         if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
             throw new IllegalArgumentException(

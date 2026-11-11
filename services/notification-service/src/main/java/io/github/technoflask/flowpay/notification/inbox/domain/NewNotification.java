@@ -57,4 +57,30 @@ public record NewNotification(
                 NotificationTemplates.walletProvisioned(handle),
                 occurredAt);
     }
+
+    public static NewNotification fundingCompleted(
+            UUID sourceEventId, OffsetDateTime occurredAt, UUID customerId, Amount amount) {
+        Objects.requireNonNull(amount, "amount");
+        return new NewNotification(
+                customerId,
+                sourceEventId,
+                NotificationType.FUNDING_COMPLETED,
+                NotificationTemplates.fundingCompleted(amount),
+                occurredAt);
+    }
+
+    public static NewNotification fundingDeclined(
+            UUID sourceEventId,
+            OffsetDateTime occurredAt,
+            UUID customerId,
+            Amount amount,
+            String reason) {
+        Objects.requireNonNull(amount, "amount");
+        return new NewNotification(
+                customerId,
+                sourceEventId,
+                NotificationType.FUNDING_DECLINED,
+                NotificationTemplates.fundingDeclined(amount, reason),
+                occurredAt);
+    }
 }

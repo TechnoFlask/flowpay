@@ -41,6 +41,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.11 | `application.yml` cited "(D1)", a handoff-only reference | — | **Fixed**: now cites #9. |
 | 0.12 | Issue #34: "A duplicate while the first request is still in flight → 409" | #33 chose blocking: the duplicate waits on the uncommitted key row, then replays the stored response (S-11.10) | **Fixed**: #34's text amended (2026-11-10). |
 | 0.13 | `wallet-service/docs/schema.md` (M1): the ledger hangs off `wallet` via `wallet.ledger_account_id` | #33 chose `ledger_account.wallet_id` (S-10.3, S-11.2) | **Fixed**: schema.md updated on `m2/schema`. |
+| 0.14 | ADR-0012: "The platform owns the generic codes: `UNAUTHENTICATED`, `ACCESS_DENIED`, `NOT_FOUND`, `VALIDATION_FAILED` and `INTERNAL_ERROR`" | #34 added four more platform codes, unprefixed: `IDEMPOTENCY_KEY_MISSING`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED` (I-12.1) and `TEMPORARILY_UNAVAILABLE` (I-12.7) | **Open**: amend ADR-0012's list (your call). They are platform codes, as the ADR intends, but the list is the contract. |
 
 ---
 
@@ -781,6 +782,62 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - Why: `WalletConstraintsTest` failed on `m2/schema` because #33 didn't register them, and the registry is how ADR-0007 maps a violation to a response.
 - Who: Claude.
 
+## I-12. Idempotency keys in code (#34, branch `m2/idempotency`)
+
+**I-12.1 The key is an opaque string: 1 to 255 printable ASCII characters, no spaces. Our frontend sends a UUID. A missing key is a 400 `IDEMPOTENCY_KEY_MISSING`, a malformed one a 400 `IDEMPOTENCY_KEY_INVALID`.**
+- Why: the convention of Stripe (any string up to 255, UUID v4 recommended) and the IETF draft "The Idempotency-Key HTTP Header Field" (opaque, client-generated; 400 when a required key is missing). The server never rewrites the key, so the one in the logs is the one the client sent.
+- Rejected: the user's first idea, a UUID with the hyphens removed: it buys nothing, the column is `text`, and a rewritten key is harder to trace. Strict UUID only: stricter than the industry for no gain.
+- Who: you (opaque, UUID from the frontend, after asking for the conventions); Claude (no spaces, the 400 codes).
+- Interview: *"Who generates the key?"* → the client, once per user action (one tap of Send); automatic retries reuse it, a new submit gets a new one.
+
+**I-12.2 One annotation: `@Idempotent` on the controller method. A Spring AOP interceptor opens the transaction, writes the key row first, runs the method (the use case's `@Transactional` joins), stores the response, commits.**
+- How: the advisor is a `ROLE_INFRASTRUCTURE` bean, like `@Transactional`'s, so Boot's auto-proxy creator applies it without AspectJ. Controllers become CGLIB proxies. Body validation (`@Valid`) runs before the method, so a 422 validation error never claims a key.
+- Rejected: a servlet filter (it would hold the database transaction through JSON parsing, serialisation and error handling); explicit calls in each use case (not "one annotation", and HTTP responses would leak into the domain).
+- Cost: the transaction spans the controller method, not just the use case. A startup check fails the service if an `@Idempotent` method isn't a POST, doesn't return `ResponseEntity` (a replay is built as one), can't be proxied, or `flowpay.idempotency.key-ttl` is unset.
+- Who: you (an annotation, asked whether it can read headers); Claude (the interceptor, the startup check).
+
+**I-12.3 Store a response only if the request committed a fact. Exceptions roll the key back with everything else, so a 404, a 500 or a lock timeout leaves nothing and the retry runs afresh. A committed Declined (422) is stored and replayed.**
+- Why: the key de-duplicates one action by the user within a retry window; it doesn't cache business answers until they could change. A Declined Transfer is a row (it shows in Activity), so a retry must replay it, not create a second. A Handle-not-found writes nothing, so there is nothing to replay; and a recipient who registers later makes the retry succeed.
+- Rejected: storing 500s (Stripe does, because its side effects reach card networks outside its database; ours are one local transaction, so a rollback really means nothing happened); expiry periods per outcome type (the user's question): it confuses the key's job with caching. A new attempt after a top-up is a new action with a new key.
+- Also: a 5xx response returned without an exception, or a transaction already marked rollback-only, is rolled back and not stored.
+- Who: you (don't store state-dependent errors; follow the industry); agreed (the rule "a committed fact").
+- Interview: *"Why not store 500s like Stripe?"* → see Rejected.
+
+**I-12.4 The request hash is SHA-256 over the method, the path and the body in canonical JSON: parsed into a generic `JsonNode`, keys sorted, no whitespace, numbers normalised (`100` = `100.0` = `1e2`). Each part is length-prefixed. A body that isn't JSON is hashed raw.**
+- Why: compares by meaning, like Stripe compares parameters, without depending on a DTO class. A retry with reordered keys still replays.
+- Rejected: raw bytes (false 422s whenever a client re-serialises the body); hashing the parsed DTO (fields it doesn't know are dropped silently, so two different bodies can hash the same: a false match is the dangerous error, it replays the wrong response).
+- How: a `RequestBodyAdvice` reads the raw bytes for `@Idempotent` methods only, before MVC converts them.
+- Who: you (the generic tree, "can't we build a generic object?"); Claude (number normalisation, length prefixes, the raw fallback).
+
+**I-12.5 A replay returns the stored status, body, `Content-Type` and `Location`, plus `Idempotent-Replayed: true`. A stored problem gets the replay's own `traceId`. V3 gains `response_headers jsonb`.**
+- Why: `Date`, trace and rate-limit headers describe each delivery, not the response. Byte-for-byte isn't possible anyway: `jsonb` doesn't keep key order or whitespace, which JSON clients ignore.
+- Cost: V3 changed after #33 was committed. Safe because M2 isn't merged and V3 never ran outside dev; a local compose database that ran it needs a reset. `ck_idempotency_key_response` ties status and headers together; the column grant now includes `response_headers`.
+- Who: Claude (you said "choose what is good production practice").
+
+**I-12.6 An expired key is a new request. In the transaction: delete the row if `expires_at <= now`, then claim. The purge reuses `RetentionPurge` on `expires_at` with zero retention, every hour.**
+- Why `expires_at`, not `created_at` − 24 h: it's the stored truth, so rows keep their own expiry if the TTL ever changes. The delete handles keys the purge hasn't reached yet.
+- `RetentionPurge` needed no change: a key row is updated only inside the transaction that inserts it, so a committed row's `ctid` never moves.
+- Who: you (expired = new); Claude (the delete-then-claim, the purge).
+
+**I-12.7 `lock_timeout` is 2 s, set with `SET LOCAL` at the start of every idempotent transaction. A lock timeout (`55P03`) or a deadlock (`40P01`) is a 503 `TEMPORARILY_UNAVAILABLE` with `Retry-After: 1`; a deadlock is logged as an error (a broken lock order, ADR-0006).**
+- Why 2 s: money transactions are milliseconds (ADR-0006), so 2 s only trips when something is really stuck, and a pooled connection is never held long.
+- The timeout covers the rest of the transaction too, so #36's account locks get it for free.
+- Who: Claude (the value, the problem code); ADR-0006 (the 503 and `Retry-After`).
+
+**I-12.8 Fixes after a review by three Sonnet subagents (transactions, Spring MVC, spec and tests). None found a correctness or security bug in the design; these hardened it.**
+- The query string is part of the hashed path, so `?a=1` and `?a=2` under one key are a 422.
+- Stored bodies are read back with `BigDecimal` for decimals: `100.50` replays as `100.50`, never through a double. The request hash parses decimals the same way, so `0.1` and `0.10000000000000001` differ.
+- The transaction is READ COMMITTED explicitly; the claim-then-read relies on it (under REPEATABLE READ the waiting duplicate would get a serialization error).
+- A success returned from a transaction marked rollback-only (a swallowed inner failure) becomes a 500, not a 2xx for a side effect that was rolled back.
+- The startup check also rejects bodies that aren't JSON (`String`, `byte[]`, `Resource`, streaming): a replay can't rebuild them.
+- The advisor's order is fixed (`LOWEST_PRECEDENCE - 1000`): outside `@Transactional`, inside method security.
+- Documented, not changed: the body is validated before the key is checked, so an invalid body without a key is a 422 `VALIDATION_FAILED`; every response returned normally is stored, so a 4xx `ResponseEntity` means a committed business outcome; `@JsonView` isn't supported.
+- Who: Claude.
+
+**I-12.9 Tests: an integration test in wallet-service drives test-only `@Idempotent` endpoints, whose side effect is an outbox row. Platform unit tests cover the hash and the startup check.**
+- Covered: retry replays without running again, money exact; reordered JSON is a retry; the query string counts; an empty key header is missing; no token → 401 and nothing claimed; a returned 5xx and a swallowed rollback store nothing; another body or path → 422; another Customer's key doesn't collide; a committed decline replays as the same problem; a failure stores nothing; missing/malformed keys; invalid bodies claim no key; a bodyless endpoint; expiry and the purge (a movable test `Clock`); a concurrent duplicate waits then replays (it checks `pg_stat_activity` to prove the wait); a wait past the timeout → 503, then the retry replays; a duplicate runs afresh if the first rolls back; a concurrent duplicate with another body waits, then gets 422.
+- Who: Claude.
+
 ---
 
 ## Changelog
@@ -794,3 +851,4 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - 2026-11-10: PR #32 merged; M0 and M1 closed. The log moved to the private `notes` branch. Added S-10.1 (roadmap: M2 P2P money with Limits, M3 Pots, M4 gateway), S-10.2 (M2 scope), S-10.3 (Balance Cap over the Wallet's Ledger Accounts) and S-10.4 (M2 slices #33–#39). Created milestone M2.
 - 2026-11-10: #33 schema session. Added S-11 (M2 ledger and money design), I-10 (M2 schema in code), 0.12 (#34 blocking instead of 409) and 0.13 (ledger ownership direction). Schema committed on `m2/schema`.
 - 2026-11-10: provisioning fixed on `m2/schema` (9493fb9), before #35 as I-10.7 requires; I-10.6's "until #35" is now done early. Added I-11.
+- 2026-11-11: #34 design discussion and build on `m2/idempotency` (stacked on `m2/schema`). Added I-12 and 0.14 (ADR-0012's code list, open).

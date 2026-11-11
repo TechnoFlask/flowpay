@@ -43,6 +43,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.13 | `wallet-service/docs/schema.md` (M1): the ledger hangs off `wallet` via `wallet.ledger_account_id` | #33 chose `ledger_account.wallet_id` (S-10.3, S-11.2) | **Fixed**: schema.md updated on `m2/schema`. |
 | 0.14 | ADR-0012: "The platform owns the generic codes: `UNAUTHENTICATED`, `ACCESS_DENIED`, `NOT_FOUND`, `VALIDATION_FAILED` and `INTERNAL_ERROR`" | #34 added four more platform codes, unprefixed: `IDEMPOTENCY_KEY_MISSING`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED` (I-12.1) and `TEMPORARILY_UNAVAILABLE` (I-12.7) | **Resolved** (user, 2026-11-11): ADR-0012 amended on `m2/idempotency` to list all four. They are platform codes, as the ADR intends, and the list is the contract. |
 | 0.15 | ADR-0006: the Ledger is "a domain service with a single entry point that posts a Journal Entry. It locks the affected Ledger Accounts … checks balance and limit invariants under those locks, and writes the Postings" | #35 split it into `lock` then `post`, with the business checks (limits, insufficient Main Balance) in the calling feature, under the ledger's locks (I-13.1). Posting is still the single entry point | **Open**: amend ADR-0006's wording to say who checks what, or keep it as the intent. Your call. |
+| 0.16 | ADR-0012: "Services add domain codes, prefixed by their context (`KYC_COOLDOWN`)" | S-11.7's decline codes double as problem codes, and some carry no context prefix: `BALANCE_CAP_EXCEEDED`, `INSUFFICIENT_MAIN_BALANCE`, `TRANSFER_MAXIMUM_EXCEEDED`, `OUTFLOW_LIMIT_EXCEEDED`, `INFLOW_LIMIT_EXCEEDED` (`WALLET_NOT_OPEN` happens to have one). #35 returns `WALLET_NOT_OPEN` as a code; #36/#37 will return the rest | **Open**: prefix them (`WALLET_BALANCE_CAP_EXCEEDED`, …) before #36/#37 publish them, or amend ADR-0012 to allow established domain terms unprefixed. Your call. |
 
 ---
 
@@ -902,6 +903,16 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 **I-13.11 An ArchUnit rule keeps the ledger package free of `wallet`, `funding` and `transfer` dependencies (ADR-0005's "ledger does not depend on wallet/transfer", now enforced).**
 - Who: Claude.
 
+**I-13.12 Fixes after a review by three Sonnet subagents (ledger concurrency and transactions, API and Spring wiring, spec and tests). None found a correctness or security bug; these hardened it.**
+- Only `Ledger` may construct `LockedLedgerAccounts` (an ArchUnit rule), so a business check can never run against balances that weren't read under the lock.
+- The posted-balance check uses `compareTo`, matching ADR-0004's wording, though `Money`'s fixed scale already made `equals` safe.
+- "Only OPEN moves money" moved from `FundWallet` to `WalletStatus.movesMoney()` (ADR-0005: rules on domain objects, use cases orchestrate). #36 reuses it for both sides of a Transfer.
+- The concurrency test runs 8 Fundings at once, not 24. 24 exceeded the connection pool (10), and the queue on Funding Clearing could pass the 2 s lock timeout on a slow CI.
+- New tests: a lock timeout on the dev endpoint is a 503 with `Retry-After: 1` and stores no key, and the retry with the same key then funds; a `null` amount is a 422; a replayed decline keeps `application/problem+json`, its `code` and its `fundingId`.
+- Kept: a JSON-number amount is a 400 (unreadable), not a 422 with an `errors[]` pointer. Spring treats a wrong JSON type as unreadable before validation runs. Making it a 422 would need a custom `HttpMessageNotReadableException` mapping in the platform, which is out of #35's scope.
+- Not fixed: the opposite-order deadlock test proves "no deadlock for these two", not "ordered by id". With UUIDv7 ids, insertion order and id order coincide, so a missing `ORDER BY` would likely still pass. The ordering rests on the query (`ORDER BY id FOR UPDATE`) and its javadoc.
+- Who: Claude.
+
 ---
 
 ## Changelog
@@ -917,4 +928,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-10: provisioning fixed on `m2/schema` (9493fb9), before #35 as I-10.7 requires; I-10.6's "until #35" is now done early. Added I-11.
 - 2026-11-11: #34 design discussion and build on `m2/idempotency` (stacked on `m2/schema`). Added I-12 and 0.14 (ADR-0012's code list, open).
 - 2026-11-11: 0.14 resolved, ADR-0012's platform code list amended with the four #34 codes.
-- 2026-11-11: #35 built on `m2/ledger` (stacked on `m2/idempotency`). Added I-13 and 0.15 (ADR-0006's single entry point, open).
+- 2026-11-11: #35 built on `m2/ledger` (stacked on `m2/idempotency`). Added I-13 and 0.15 (ADR-0006's single entry point, open). After the Sonnet review: I-13.12 and 0.16 (ADR-0012 code prefixes, open).

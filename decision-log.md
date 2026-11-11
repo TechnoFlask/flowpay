@@ -41,7 +41,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.11 | `application.yml` cited "(D1)", a handoff-only reference | — | **Fixed**: now cites #9. |
 | 0.12 | Issue #34: "A duplicate while the first request is still in flight → 409" | #33 chose blocking: the duplicate waits on the uncommitted key row, then replays the stored response (S-11.10) | **Fixed**: #34's text amended (2026-11-10). |
 | 0.13 | `wallet-service/docs/schema.md` (M1): the ledger hangs off `wallet` via `wallet.ledger_account_id` | #33 chose `ledger_account.wallet_id` (S-10.3, S-11.2) | **Fixed**: schema.md updated on `m2/schema`. |
-| 0.14 | ADR-0012: "The platform owns the generic codes: `UNAUTHENTICATED`, `ACCESS_DENIED`, `NOT_FOUND`, `VALIDATION_FAILED` and `INTERNAL_ERROR`" | #34 added four more platform codes, unprefixed: `IDEMPOTENCY_KEY_MISSING`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED` (I-12.1) and `TEMPORARILY_UNAVAILABLE` (I-12.7) | **Open**: amend ADR-0012's list (your call). They are platform codes, as the ADR intends, but the list is the contract. |
+| 0.14 | ADR-0012: "The platform owns the generic codes: `UNAUTHENTICATED`, `ACCESS_DENIED`, `NOT_FOUND`, `VALIDATION_FAILED` and `INTERNAL_ERROR`" | #34 added four more platform codes, unprefixed: `IDEMPOTENCY_KEY_MISSING`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED` (I-12.1) and `TEMPORARILY_UNAVAILABLE` (I-12.7) | **Resolved** (user, 2026-11-11): ADR-0012 amended on `m2/idempotency` to list all four. They are platform codes, as the ADR intends, and the list is the contract. |
 
 ---
 
@@ -852,3 +852,4 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - 2026-11-10: #33 schema session. Added S-11 (M2 ledger and money design), I-10 (M2 schema in code), 0.12 (#34 blocking instead of 409) and 0.13 (ledger ownership direction). Schema committed on `m2/schema`.
 - 2026-11-10: provisioning fixed on `m2/schema` (9493fb9), before #35 as I-10.7 requires; I-10.6's "until #35" is now done early. Added I-11.
 - 2026-11-11: #34 design discussion and build on `m2/idempotency` (stacked on `m2/schema`). Added I-12 and 0.14 (ADR-0012's code list, open).
+- 2026-11-11: 0.14 resolved, ADR-0012's platform code list amended with the four #34 codes.

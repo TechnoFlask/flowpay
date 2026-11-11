@@ -19,6 +19,10 @@ flowpay:
     # event can come back up to 14d after it was processed: an offset reset or a connector re-emit,
     # then a re-drive from the DLT. The inbox must still remember it then.
     retention: 14d
+  idempotency:
+    # S-11.10: a key is remembered this long for retries; past it, the same key is a new request.
+    # Also turns on the purge of expired keys.
+    key-ttl: 24h
 
 ---
 # Service running on the host against infra/compose.yaml. Passwords default to .env.example's.

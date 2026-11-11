@@ -95,6 +95,7 @@ public class WalletConstraints {
                     entry("ck_idempotency_key_request_hash", INVARIANT_BREACH),
                     entry("ck_idempotency_key_response_status", INVARIANT_BREACH),
                     entry("ck_idempotency_key_expiry", INVARIANT_BREACH),
+                    entry("ck_idempotency_key_response", INVARIANT_BREACH),
                     entry("pk_ledger_discrepancy", INVARIANT_BREACH),
                     entry("ck_ledger_discrepancy_kind", INVARIANT_BREACH),
                     entry("ck_ledger_discrepancy_subject", INVARIANT_BREACH),

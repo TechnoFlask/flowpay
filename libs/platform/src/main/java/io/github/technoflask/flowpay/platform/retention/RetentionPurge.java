@@ -18,7 +18,7 @@ import org.jooq.impl.DSL;
 /**
  * Deletes a table's rows older than its retention window, oldest first, in batches of {@value
  * #BATCH_SIZE}. Used for the outbox and the inbox, which both outlive their use only as a safety
- * net.
+ * net, and for expired idempotency keys (a zero retention on {@code expires_at}).
  *
  * <p>Every instance of a service runs the purge against the service's own database; no other party
  * touches it. One instance purges a table at a time: the run holds a session advisory lock ({@link
@@ -27,8 +27,9 @@ import org.jooq.impl.DSL;
  * need the UPDATE privilege, which the app roles do not have on these tables.)
  *
  * <p>Each batch is one statement in its own transaction, so locks and WAL stay small. Rows are
- * picked by {@code ctid}, so any table works whatever its key; the tables are insert-only, so a
- * row's {@code ctid} does not move under the statement.
+ * picked by {@code ctid}, so any table works whatever its key. A committed row is never updated (an
+ * idempotency key's response is written in the transaction that inserts it), so a row's {@code
+ * ctid} does not move under the statement.
  */
 public class RetentionPurge {
 

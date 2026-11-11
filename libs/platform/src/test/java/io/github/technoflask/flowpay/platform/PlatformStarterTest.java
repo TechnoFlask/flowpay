@@ -258,6 +258,34 @@ class PlatformStarterTest {
                     .doesNotContain(LEAKED_VALUE, "already exists");
         }
 
+        /** ADR-0006: the transaction rolled back, so the client may simply retry. */
+        @Test
+        void aLockTimeoutIsA503WithRetryAfter(CapturedOutput output) {
+            MvcTestResult result =
+                    get("/test/violations/lock-timeout", tokens.token(UUID.randomUUID()));
+
+            assertThat(result)
+                    .hasStatus(HttpStatus.SERVICE_UNAVAILABLE)
+                    .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+                    .hasHeader(HttpHeaders.RETRY_AFTER, "1");
+            assertThat(result)
+                    .bodyJson()
+                    .extractingPath("$.code")
+                    .isEqualTo("TEMPORARILY_UNAVAILABLE");
+            assertThat(output).contains("Lock timeout", "55P03").doesNotContain(LEAKED_VALUE);
+        }
+
+        @Test
+        void aDeadlockIsA503AndLoggedAsABug(CapturedOutput output) {
+            MvcTestResult result =
+                    get("/test/violations/deadlock", tokens.token(UUID.randomUUID()));
+
+            assertThat(result)
+                    .hasStatus(HttpStatus.SERVICE_UNAVAILABLE)
+                    .hasHeader(HttpHeaders.RETRY_AFTER, "1");
+            assertThat(output).contains("ERROR", "Deadlock", "40P01").doesNotContain(LEAKED_VALUE);
+        }
+
         @Test
         void springMvcErrorsGetACodeDerivedFromTheirStatus() {
             MvcTestResult result = get("/test/missing", tokens.token(UUID.randomUUID()));

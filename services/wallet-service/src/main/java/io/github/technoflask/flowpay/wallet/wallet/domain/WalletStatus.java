@@ -10,5 +10,10 @@ public enum WalletStatus {
     /** Blocks sending, receiving and Funding; can return to OPEN. */
     FROZEN,
     /** Final, and only for an empty Wallet; blocks all money movement. */
-    CLOSED
+    CLOSED;
+
+    /** Whether the Wallet may send, receive or be Funded (S-11.6): only when OPEN. */
+    public boolean movesMoney() {
+        return this == OPEN;
+    }
 }

@@ -112,7 +112,7 @@ public class FundWallet {
         WalletStatus status =
                 wallets.findStatus(wallet.id())
                         .orElseThrow(() -> new IllegalStateException("Wallet " + wallet.id()));
-        if (status != WalletStatus.OPEN) {
+        if (!status.movesMoney()) {
             return decline(wallet, amount, FundingDeclineReason.WALLET_NOT_OPEN, null, now);
         }
 

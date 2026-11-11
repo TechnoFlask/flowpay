@@ -7,11 +7,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import io.github.technoflask.flowpay.wallet.TestWallets;
+import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,7 +40,10 @@ import tools.jackson.databind.ObjectMapper;
  * {@code GET /v1/wallets/me} shows the Main Balance, and a retry with the same key funds once.
  * {@code WalletAcceptanceTest} checks the endpoint does not exist without the profile.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        // Short, so the lock-timeout test is quick; the others never wait on a lock.
+        properties = "flowpay.idempotency.lock-timeout=500ms")
 @ActiveProfiles("dev")
 class DevFundingAcceptanceTest {
 
@@ -50,6 +58,7 @@ class DevFundingAcceptanceTest {
 
     @LocalServerPort private int port;
     @Autowired private ProvisionWallet provision;
+    @Autowired private Ledger ledger;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
     @Autowired private ObjectMapper json;
@@ -124,6 +133,10 @@ class DevFundingAcceptanceTest {
 
         assertThat(retry.status()).isEqualTo(422);
         assertThat(retry.headers().getFirst("Idempotent-Replayed")).isEqualTo("true");
+        assertThat(retry.headers().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        JsonNode replayed = json.readTree(retry.body());
+        assertThat(replayed.get("code").asString()).isEqualTo("WALLET_NOT_OPEN");
+        assertThat(replayed.get("fundingId").asString()).isEqualTo(fundingId.toString());
         assertThat(dsl.fetchCount(FUNDING, FUNDING.WALLET_ID.eq(wallet.id()))).isEqualTo(1);
         assertThat(mainBalance(wallet.customerId())).isEqualTo("0.00");
     }
@@ -153,6 +166,7 @@ class DevFundingAcceptanceTest {
                 "{\"amount\":\"1000000000000\",\"currency\":\"INR\"}",
                 "{\"amount\":\"100\",\"currency\":\"USD\"}",
                 "{\"amount\":\"100\"}",
+                "{\"amount\":null,\"currency\":\"INR\"}",
                 "{\"currency\":\"INR\"}"
             })
     void anInvalidRequestIsRefusedAndFundsNothing(String body) {
@@ -176,6 +190,57 @@ class DevFundingAcceptanceTest {
 
         assertThat(response.status()).isEqualTo(400);
         assertThat(dsl.fetchCount(FUNDING, FUNDING.WALLET_ID.eq(wallet.id()))).isZero();
+    }
+
+    /**
+     * ADR-0006: a Funding stuck behind another transaction's lock is a 503 with {@code
+     * Retry-After}; it rolls back whole, key included, so the retry with the same key funds.
+     */
+    @Test
+    void aLockTimeoutIsA503AndTheRetryFunds() throws Exception {
+        UUID mainBalance = ledger.mainBalanceId(wallet.id()).orElseThrow();
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> holder =
+                CompletableFuture.runAsync(
+                        () ->
+                                tx.executeWithoutResult(
+                                        status -> {
+                                            ledger.lock(List.of(mainBalance));
+                                            locked.countDown();
+                                            try {
+                                                release.await(20, TimeUnit.SECONDS);
+                                            } catch (InterruptedException e) {
+                                                Thread.currentThread().interrupt();
+                                            }
+                                        }));
+        String key = key();
+        String body = "{\"amount\":\"75\",\"currency\":\"INR\"}";
+        Response timedOut;
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            timedOut = fund(wallet.customerId(), key, body);
+        } finally {
+            release.countDown();
+            holder.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(timedOut.status()).isEqualTo(503);
+        assertThat(timedOut.headers().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
+        assertThat(json.readTree(timedOut.body()).get("code").asString())
+                .isEqualTo("TEMPORARILY_UNAVAILABLE");
+        assertThat(dsl.fetchCount(FUNDING, FUNDING.WALLET_ID.eq(wallet.id()))).isZero();
+        assertThat(
+                        dsl.fetchCount(
+                                IDEMPOTENCY_KEY,
+                                IDEMPOTENCY_KEY.CUSTOMER_ID.eq(wallet.customerId())))
+                .isZero();
+
+        Response retry = fund(wallet.customerId(), key, body);
+
+        assertThat(retry.status()).isEqualTo(201);
+        assertThat(retry.headers().getFirst("Idempotent-Replayed")).isNull();
+        assertThat(mainBalance(wallet.customerId())).isEqualTo("75.00");
     }
 
     @Test

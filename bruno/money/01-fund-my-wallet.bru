@@ -27,8 +27,13 @@ vars:pre-request {
 
 script:pre-request {
   // Tick `idempotencyKey` in the Vars tab to reuse one key; unticked, each run is a new Funding.
+  // A v4 UUID by hand: the script sandbox may not expose crypto.randomUUID.
   if (!bru.getRequestVar("idempotencyKey")) {
-    req.setHeader("Idempotency-Key", crypto.randomUUID());
+    const key = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = Math.floor(Math.random() * 16);
+      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+    req.setHeader("Idempotency-Key", key);
   }
 }
 

@@ -128,8 +128,10 @@ public class Ledger {
                                             new IllegalStateException(
                                                     "Ledger Account "
                                                             + posting.ledgerAccountId()
-                                                            + " disappeared under its lock"));
-            if (!stored.equals(expected)) {
+                                                            + " not found in "
+                                                            + posting.amount().currency()
+                                                            + " under its lock"));
+            if (stored.compareTo(expected) != 0) {
                 throw new IllegalStateException(
                         "Ledger Account "
                                 + posting.ledgerAccountId()

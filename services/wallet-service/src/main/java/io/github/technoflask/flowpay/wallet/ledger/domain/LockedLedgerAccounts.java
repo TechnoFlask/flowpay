@@ -10,8 +10,9 @@ import java.util.UUID;
 
 /**
  * Ledger Accounts as they were read under their row locks ({@code SELECT … FOR UPDATE}, ADR-0006).
- * Only the Ledger builds one; the balances here are current until the transaction ends, so the
- * caller's checks against them (enough Main Balance, the Balance Cap) hold when it posts.
+ * Only the Ledger builds one (an ArchUnit rule holds it); the balances here are current until the
+ * transaction ends, so the caller's checks against them (enough Main Balance, the Balance Cap) hold
+ * when it posts.
  */
 public final class LockedLedgerAccounts {
 

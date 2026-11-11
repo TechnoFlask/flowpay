@@ -115,7 +115,7 @@ class FundWalletTest {
     void announcesTheCompletedFunding() {
         Funding funding = fundWallet.fund(wallet.customerId(), inr("1500")).funding();
 
-        OutboxRecord event = events().getLast();
+        OutboxRecord event = events(FundingCompleted.TYPE).getFirst();
         assertThat(event.getAggregateType()).isEqualTo("wallet");
         assertThat(event.getType()).isEqualTo(FundingCompleted.TYPE);
         assertThat(event.getEventVersion()).isEqualTo((short) FundingCompleted.VERSION);
@@ -152,8 +152,7 @@ class FundWalletTest {
         assertThat(row.getJournalEntryId()).isNull();
         assertThat(row.getLimitValue()).isNull();
 
-        OutboxRecord event = events().getLast();
-        assertThat(event.getType()).isEqualTo(FundingDeclined.TYPE);
+        OutboxRecord event = events(FundingDeclined.TYPE).getFirst();
         assertThat(json.readTree(event.getPayload().data()))
                 .isEqualTo(
                         json.valueToTree(
@@ -199,7 +198,9 @@ class FundWalletTest {
     void concurrentFundingsAddUpExactly() throws Exception {
         Wallet other = TestWallets.provision(provision, tx);
         BigDecimal clearingBefore = balance(clearing);
-        int perWallet = 12;
+        // 8 at once: under the connection pool (10), so none waits for a connection, and well
+        // inside the 2 s lock timeout while they queue on Funding Clearing.
+        int perWallet = 4;
         CyclicBarrier start = new CyclicBarrier(perWallet * 2);
         // One thread each: the barrier needs every party running at once.
         ExecutorService threads = Executors.newFixedThreadPool(perWallet * 2);
@@ -235,9 +236,10 @@ class FundWalletTest {
                         clearingBefore.subtract(expected.multiply(BigDecimal.valueOf(2))));
     }
 
-    private List<OutboxRecord> events() {
+    private List<OutboxRecord> events(String type) {
         return dsl.selectFrom(OUTBOX)
                 .where(OUTBOX.AGGREGATE_ID.eq(wallet.id()))
+                .and(OUTBOX.TYPE.eq(type))
                 .orderBy(OUTBOX.OCCURRED_AT, OUTBOX.ID)
                 .fetch();
     }

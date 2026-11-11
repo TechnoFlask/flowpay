@@ -66,7 +66,10 @@ class DevFundingController {
                     @JsonDeserialize(using = JsonStringOnly.class)
                     @Pattern(
                             regexp = AMOUNT,
-                            message = "must be a positive amount with at most 2 decimals")
+                            message =
+                                    "must be a positive decimal string with at most 2 decimals"
+                                            + " and 12 digits before the point, no leading"
+                                            + " zeros")
                     String amount,
             @NotNull @Pattern(regexp = "^INR$", message = "must be INR") String currency) {}
 

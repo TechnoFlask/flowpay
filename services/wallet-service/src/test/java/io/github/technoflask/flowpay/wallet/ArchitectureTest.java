@@ -2,6 +2,9 @@ package io.github.technoflask.flowpay.wallet;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.tngtech.archunit.core.domain.JavaCall;
+import com.tngtech.archunit.core.domain.properties.HasName;
+import com.tngtech.archunit.core.domain.properties.HasOwner;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -32,4 +35,23 @@ class ArchitectureTest {
                             "io.github.technoflask.flowpay.wallet.funding..",
                             "io.github.technoflask.flowpay.wallet.transfer..")
                     .because("the ledger is independent of the features that use it (ADR-0006)");
+
+    /**
+     * Locked accounts are only ever what {@code Ledger.lock} read under {@code FOR UPDATE}; a
+     * snapshot built anywhere else would let a business check run against unlocked balances.
+     */
+    @ArchTest
+    static final ArchRule onlyTheLedgerBuildsLockedAccounts =
+            noClasses()
+                    .that()
+                    .doNotHaveFullyQualifiedName(
+                            "io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger")
+                    .should()
+                    .callConstructorWhere(
+                            JavaCall.Predicates.target(
+                                    HasOwner.Predicates.With.owner(
+                                            HasName.Predicates.name(
+                                                    "io.github.technoflask.flowpay.wallet.ledger"
+                                                            + ".domain.LockedLedgerAccounts"))))
+                    .because("only the Ledger's lock produces locked accounts (ADR-0006)");
 }

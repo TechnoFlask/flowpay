@@ -15,8 +15,9 @@ import io.micrometer.tracing.Tracer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
@@ -60,10 +61,10 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  */
 @RestControllerAdvice
 @Order(Ordered.LOWEST_PRECEDENCE)
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
         implements ResponseBodyAdvice<Object> {
-
-    private static final Logger log = LoggerFactory.getLogger(PlatformExceptionHandler.class);
 
     private static final String VALIDATION_FAILED = "VALIDATION_FAILED";
 
@@ -78,11 +79,6 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
 
     private final ObjectProvider<Tracer> tracer;
     private final ConstraintRegistry constraints;
-
-    PlatformExceptionHandler(ObjectProvider<Tracer> tracer, ConstraintRegistry constraints) {
-        this.tracer = tracer;
-        this.constraints = constraints;
-    }
 
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<Object> handleAuthentication(AuthenticationException ex, WebRequest request) {

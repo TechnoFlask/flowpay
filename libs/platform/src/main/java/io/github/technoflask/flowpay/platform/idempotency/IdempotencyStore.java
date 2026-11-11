@@ -14,17 +14,15 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.JSONB;
 
 /** The {@code idempotency_key} rows. Every method runs in the caller's transaction. */
+@RequiredArgsConstructor
 final class IdempotencyStore {
 
     private final DSLContext dsl;
-
-    IdempotencyStore(DSLContext dsl) {
-        this.dsl = dsl;
-    }
 
     /** A committed key: its request's hash and the response to replay. */
     record StoredKey(byte[] requestHash, Short status, JSONB body, JSONB headers) {}

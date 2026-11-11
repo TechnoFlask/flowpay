@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.JSONB;
 import org.springframework.transaction.IllegalTransactionStateException;
@@ -32,24 +33,15 @@ import tools.jackson.databind.json.JsonMapper;
  * snapshot; consumers' inboxes drop the duplicates. A rolled-back transaction leaves nothing to
  * relay.
  */
+@RequiredArgsConstructor
 public class Outbox {
 
     private final DSLContext dsl;
     private final JsonMapper jsonMapper;
     private final Clock clock;
-    private final Supplier<String> traceparent;
 
-    /**
-     * @param traceparent the current W3C {@code traceparent}, or {@code null} without an active
-     *     trace
-     */
-    public Outbox(
-            DSLContext dsl, JsonMapper jsonMapper, Clock clock, Supplier<String> traceparent) {
-        this.dsl = dsl;
-        this.jsonMapper = jsonMapper;
-        this.clock = clock;
-        this.traceparent = traceparent;
-    }
+    /** The current W3C {@code traceparent}, or {@code null} without an active trace. */
+    private final Supplier<String> traceparent;
 
     /**
      * Appends the event in the active transaction. It is published only if that transaction

@@ -12,6 +12,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -23,13 +25,10 @@ import org.springframework.stereotype.Repository;
  * one after inserting the Wallet itself, which is what guards against a second.
  */
 @Repository
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class LedgerAccountRepository {
 
     private final DSLContext dsl;
-
-    LedgerAccountRepository(DSLContext dsl) {
-        this.dsl = dsl;
-    }
 
     public void insert(LedgerAccount account) {
         dsl.insertInto(LEDGER_ACCOUNT)

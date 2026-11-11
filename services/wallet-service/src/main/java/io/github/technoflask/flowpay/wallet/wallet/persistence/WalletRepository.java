@@ -13,6 +13,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -25,13 +27,10 @@ import org.springframework.stereotype.Repository;
  * breach).
  */
 @Repository
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WalletRepository {
 
     private final DSLContext dsl;
-
-    WalletRepository(DSLContext dsl) {
-        this.dsl = dsl;
-    }
 
     /**
      * Inserts the Wallet row unless the Customer already has one. A racing insert for the same

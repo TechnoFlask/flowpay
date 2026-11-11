@@ -19,8 +19,9 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
@@ -36,12 +37,12 @@ import org.springframework.stereotype.Service;
  * without one.
  */
 @Service
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class ProvisionWallet implements EventHandler<KycVerified> {
 
     static final int HANDLE_ATTEMPTS = 5;
     static final String AGGREGATE_TYPE = "wallet";
-
-    private static final Logger log = LoggerFactory.getLogger(ProvisionWallet.class);
 
     private final WalletRepository wallets;
     private final LimitTierRepository limitTiers;
@@ -50,23 +51,6 @@ public class ProvisionWallet implements EventHandler<KycVerified> {
     private final Outbox outbox;
     private final Supplier<Handle> handles;
     private final Clock clock;
-
-    ProvisionWallet(
-            WalletRepository wallets,
-            LimitTierRepository limitTiers,
-            LedgerAccountRepository ledgerAccounts,
-            LimitTierPolicy tierPolicy,
-            Outbox outbox,
-            Supplier<Handle> handles,
-            Clock clock) {
-        this.wallets = wallets;
-        this.limitTiers = limitTiers;
-        this.ledgerAccounts = ledgerAccounts;
-        this.tierPolicy = tierPolicy;
-        this.outbox = outbox;
-        this.handles = handles;
-        this.clock = clock;
-    }
 
     public sealed interface Result {}
 

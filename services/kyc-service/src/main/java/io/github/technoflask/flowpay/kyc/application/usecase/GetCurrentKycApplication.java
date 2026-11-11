@@ -10,24 +10,20 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** The Customer's most recent KYC Application, which the client polls after submitting (D7). */
 @Service
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class GetCurrentKycApplication {
 
     private final KycApplicationRepository applications;
     private final SubmissionRules rules;
     private final Clock clock;
-
-    GetCurrentKycApplication(
-            KycApplicationRepository applications, SubmissionRules rules, Clock clock) {
-        this.applications = applications;
-        this.rules = rules;
-        this.clock = clock;
-    }
 
     /**
      * @param reviewRequired the Customer cannot submit again until a review

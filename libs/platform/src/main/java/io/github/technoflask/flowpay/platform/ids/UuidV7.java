@@ -4,6 +4,8 @@ import java.security.SecureRandom;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * RFC 9562 version 7 UUIDs: 48 bits of Unix milliseconds, then randomness. Ids made later sort
@@ -16,6 +18,7 @@ import java.util.random.RandomGenerator;
  * timestamp moves one millisecond ahead. So order always holds. The 62 {@code rand_b} bits are
  * always fresh randomness.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class UuidV7 {
 
     private static final UuidV7 DEFAULT = new UuidV7(System::currentTimeMillis, new SecureRandom());
@@ -33,11 +36,6 @@ public final class UuidV7 {
 
     private long lastMillis = Long.MIN_VALUE;
     private int counter;
-
-    UuidV7(LongSupplier millis, RandomGenerator random) {
-        this.millis = millis;
-        this.random = random;
-    }
 
     public static UUID generate() {
         return DEFAULT.next();

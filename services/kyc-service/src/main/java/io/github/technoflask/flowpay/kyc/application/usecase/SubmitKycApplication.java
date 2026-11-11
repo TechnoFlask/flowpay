@@ -19,6 +19,8 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
  * commit together or not at all. A refused submission writes nothing.
  */
 @Service
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class SubmitKycApplication {
 
     /** A Customer's age is counted on the date in India. */
@@ -41,23 +44,6 @@ public class SubmitKycApplication {
     private final Outbox outbox;
     private final SubmissionRules rules;
     private final Clock clock;
-
-    SubmitKycApplication(
-            KycApplicationRepository applications,
-            KycEvidenceRepository evidence,
-            EvidenceCipher cipher,
-            PanHmac panHmac,
-            Outbox outbox,
-            SubmissionRules rules,
-            Clock clock) {
-        this.applications = applications;
-        this.evidence = evidence;
-        this.cipher = cipher;
-        this.panHmac = panHmac;
-        this.outbox = outbox;
-        this.rules = rules;
-        this.clock = clock;
-    }
 
     /**
      * The details as the Customer sent them; they are normalised and validated here.

@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.ErrorResponseException;
@@ -25,18 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v1/kyc/applications")
+@RequiredArgsConstructor
 class KycApplicationController {
 
     private final SubmitKycApplication submit;
     private final GetCurrentKycApplication current;
     private final Clock clock;
-
-    KycApplicationController(
-            SubmitKycApplication submit, GetCurrentKycApplication current, Clock clock) {
-        this.submit = submit;
-        this.current = current;
-        this.clock = clock;
-    }
 
     /**
      * 201 with the new application, or a refusal problem. An invalid detail is a 422 ({@link

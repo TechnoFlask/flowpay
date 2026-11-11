@@ -42,6 +42,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.12 | Issue #34: "A duplicate while the first request is still in flight → 409" | #33 chose blocking: the duplicate waits on the uncommitted key row, then replays the stored response (S-11.10) | **Fixed**: #34's text amended (2026-11-10). |
 | 0.13 | `wallet-service/docs/schema.md` (M1): the ledger hangs off `wallet` via `wallet.ledger_account_id` | #33 chose `ledger_account.wallet_id` (S-10.3, S-11.2) | **Fixed**: schema.md updated on `m2/schema`. |
 | 0.14 | ADR-0012: "The platform owns the generic codes: `UNAUTHENTICATED`, `ACCESS_DENIED`, `NOT_FOUND`, `VALIDATION_FAILED` and `INTERNAL_ERROR`" | #34 added four more platform codes, unprefixed: `IDEMPOTENCY_KEY_MISSING`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED` (I-12.1) and `TEMPORARILY_UNAVAILABLE` (I-12.7) | **Resolved** (user, 2026-11-11): ADR-0012 amended on `m2/idempotency` to list all four. They are platform codes, as the ADR intends, and the list is the contract. |
+| 0.15 | ADR-0006: the Ledger is "a domain service with a single entry point that posts a Journal Entry. It locks the affected Ledger Accounts … checks balance and limit invariants under those locks, and writes the Postings" | #35 split it into `lock` then `post`, with the business checks (limits, insufficient Main Balance) in the calling feature, under the ledger's locks (I-13.1). Posting is still the single entry point | **Open**: amend ADR-0006's wording to say who checks what, or keep it as the intent. Your call. |
 
 ---
 
@@ -838,6 +839,69 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - Covered: retry replays without running again, money exact; reordered JSON is a retry; the query string counts; an empty key header is missing; no token → 401 and nothing claimed; a returned 5xx and a swallowed rollback store nothing; another body or path → 422; another Customer's key doesn't collide; a committed decline replays as the same problem; a failure stores nothing; missing/malformed keys; invalid bodies claim no key; a bodyless endpoint; expiry and the purge (a movable test `Clock`); a concurrent duplicate waits then replays (it checks `pg_stat_activity` to prove the wait); a wait past the timeout → 503, then the retry replays; a duplicate runs afresh if the first rolls back; a concurrent duplicate with another body waits, then gets 422.
 - Who: Claude.
 
+## I-13. Ledger and dev Funding in code (#35, branch `m2/ledger`)
+
+The user delegated most of #35's design ("let you choose"), keeping two calls: only the caller's own Wallet can be funded, and `Money` is not shared ("entities shouldn't be in a lib"). The user also asked for just enough to be modular: no stretched features, nothing that blocks later ones.
+
+**I-13.1 The Ledger's API is two calls in the caller's transaction: `lock(accountIds)` returns the accounts read under `FOR UPDATE`, the caller checks its business rules against them, then `post(locked, journalEntry)` writes the entry and the balances.**
+- Why: I-10.5 puts business checks (insufficient Main Balance, Outflow, Inflow, Balance Cap) between locking and writing, and they yield a Declined outcome, not an error. Those checks need data the ledger must not know (the `transfer` table for Outflow sums). With the split, the ledger keeps only its own invariants: the entry balances, every touched account was locked, and a Customer Ledger Account never goes negative. Breaking one of those is a bug, so it throws.
+- Reconciles ADR-0006's "single entry point that … checks balance and limit invariants under those locks": posting is still the single entry point, the locks are the ledger's, and the limit checks run under them. Only their code lives with the feature that owns the rule.
+- Rejected: one `post` call with a callback for the checks (the ledger calling back into feature code, which is harder to follow); `post` throwing `InsufficientFunds` for the caller to catch (S-11.12: exceptions are for rollbacks).
+- Both calls are `Propagation.MANDATORY`: a row lock ends at commit, so a lock outside a transaction would be gone before the post.
+- Who: Claude (the user delegated it).
+- Interview: *"Where do limit checks live if the ledger is a domain service?"* → with the feature, under the ledger's locks.
+
+**I-13.2 One statement locks every account: `SELECT … WHERE id IN (…) ORDER BY id FOR UPDATE`. Postgres locks rows as they leave the sort, so locks are taken in ascending id order. The order is the database's uuid order, never re-sorted in Java.**
+- Why: Java's `UUID.compareTo` compares signed longs, so it disagrees with Postgres's byte order for about half of all pairs. Sorting in Java and locking one by one would let two transactions disagree on the order.
+- A test locks the same two accounts in opposite orders at the same moment: both finish.
+- Who: Claude.
+
+**I-13.3 Balances are updated relatively (`balance = balance + amount … RETURNING balance`), and the returned value is compared with what the domain computed from the locked snapshot. A mismatch throws (the lock was not held, or a snapshot was reused).**
+- Why: a cheap guard that turns a broken lock assumption into a rollback instead of a silent wrong balance.
+- Who: Claude.
+
+**I-13.4 The ledger sets `lock_timeout` to 2 s only when the caller has not set one (`set_config(…) WHERE current_setting('lock_timeout') = '0'`).**
+- Why: ADR-0006 requires bounded lock waits in every money transaction, not only HTTP ones (I-12.7 sets it in the idempotency interceptor). M3's payment-service confirmation will arrive as an event, with no interceptor. Overriding a caller's tighter timeout would break I-12.7's configurability.
+- Who: Claude.
+
+**I-13.5 Funding Clearing is one hot row: every Funding, for every Customer, locks and updates it. Accepted for M2.**
+- The user asked what this means ("I have no idea"). An `UPDATE` takes the row lock until commit, `FOR UPDATE` or not. So as long as one row stores the System balance, Fundings run one at a time on it. Each holds it for a few milliseconds (no remote calls, ADR-0006), so the ceiling is a few hundred Fundings a second.
+- Options for M3, when real bank Funding may need more: (a) shard the clearing account into N rows (`kind`, `currency`, `shard`; the unique index changes; each Funding picks one at random; the reconciliation sums them); (b) don't store a balance for System accounts and derive it from Postings (it's never checked against a limit), so they need no lock. Option (a) keeps S-11.1's "every account stores its balance".
+- Who: Claude (the user delegated it).
+- Interview: *"What's your hot-row story?"* → it's measured in ms per transaction, so the ceiling is known; sharding is the next step and the schema allows it.
+
+**I-13.6 `FundWallet` is the only way money comes in, whatever triggers it. M2's trigger is a dev-only endpoint, `POST /v1/dev/wallets/me/fundings`, whose bean exists only under the `dev` profile, so elsewhere the path is a plain 404. `bootRun` now runs `local,dev`; the Docker image stays `docker`.**
+- Why `/v1/dev/…`: a gateway can refuse the whole prefix outside development, on top of the profile.
+- The caller funds only their own Wallet (`me`, the token's `sub`), the user's call.
+- 201 with the Funding, and no `Location`: a Funding has no resource of its own; Activity (#38) lists it.
+- Body `{"amount": "500.00", "currency": "INR"}`. The amount must be a JSON string (ADR-0004): a JSON number is refused as unreadable (400) instead of being coerced by Jackson. A positive amount, at most 2 decimals and 12 integer digits, no leading zeros or exponent; `currency` must be `INR`. Otherwise 422 `VALIDATION_FAILED`.
+- No Wallet: 404, thrown, so it rolls back and the idempotency key isn't stored (I-12.3).
+- Who: Claude, except own-Wallet-only (you).
+
+**I-13.7 The Declined path is built now, with the one reason M2 can produce today: `WALLET_NOT_OPEN`. The Funding row is committed, the answer is a 422 problem whose `code` is the reason and whose `fundingId` names the row, and `FundingDeclined` notifies the owner.**
+- Why now (the user: "make sure our current features don't hinder future features"): S-11.6 already says a non-OPEN Wallet blocks Funding, so without it a FROZEN Wallet would be funded, which is a correctness bug, not a feature. #37 only adds a second reason (`BALANCE_CAP_EXCEEDED`) at the marked spot, with its `limit_value`.
+- The Funding owner sees the precise reason: unlike a Transfer, a Funding has no counterparty to protect (S-11.7).
+- The Wallet's status is read after the accounts are locked, so a future freeze that locks the Main Balance can't slip in between the check and the posting. In M2 nothing changes status, so this is for later.
+- Who: Claude (the user delegated it).
+
+**I-13.8 `FundingCompleted` = `{fundingId, walletId, customerId, amount, currency}` and `FundingDeclined` adds `reason`. They are published on `flowpay.wallet.wallet`, keyed by the Wallet, so a Wallet's events stay in order and notification-service needed no new subscription. No balance.**
+- Why no balance: a balance is the Wallet's state at one instant. A consumer that shows it later, or out of order with a Transfer, would show a wrong number. The owner reads the current balance from `GET /v1/wallets/me`.
+- notification-service validates the amount (plain decimal) and the currency (3 letters). An unknown reason gets the generic message, so a new reason never breaks it. Amounts are shown the Indian way (`₹1,50,000.00`).
+- Who: Claude (the user delegated it).
+
+**I-13.9 `GET /v1/wallets/me` gains `mainBalance: {"amount": "0.00", "currency": "INR"}`. `MoneyResponse` is the one shape for amounts in wallet's API. #37 will add Limits next to it.**
+- The balance is read without a lock: it's for display, never for a check.
+- Who: Claude (the user delegated it).
+
+**I-13.10 `Money` is a value object in `wallet.ledger.domain`, not in a shared lib. It fixes the amount to its currency's scale with `RoundingMode.UNNECESSARY`, so `equals` is safe (`100.5` = `100.50`), and combining two currencies throws.**
+- The user's reason, refined: a lib would couple services by a domain type. Contexts share event contracts only, and those carry strings. (It's a value object, not an entity: it has no identity. The conclusion is the same.)
+- `LedgerAccount.balance` is now a `Money`, so the currency lives in one place.
+- notification-service has its own small `Amount` for display only.
+- Who: you (not shared); Claude (the design).
+
+**I-13.11 An ArchUnit rule keeps the ledger package free of `wallet`, `funding` and `transfer` dependencies (ADR-0005's "ledger does not depend on wallet/transfer", now enforced).**
+- Who: Claude.
+
 ---
 
 ## Changelog
@@ -853,3 +917,4 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - 2026-11-10: provisioning fixed on `m2/schema` (9493fb9), before #35 as I-10.7 requires; I-10.6's "until #35" is now done early. Added I-11.
 - 2026-11-11: #34 design discussion and build on `m2/idempotency` (stacked on `m2/schema`). Added I-12 and 0.14 (ADR-0012's code list, open).
 - 2026-11-11: 0.14 resolved, ADR-0012's platform code list amended with the four #34 codes.
+- 2026-11-11: #35 built on `m2/ledger` (stacked on `m2/idempotency`). Added I-13 and 0.15 (ADR-0006's single entry point, open).

@@ -44,6 +44,8 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.14 | ADR-0012: "The platform owns the generic codes: `UNAUTHENTICATED`, `ACCESS_DENIED`, `NOT_FOUND`, `VALIDATION_FAILED` and `INTERNAL_ERROR`" | #34 added four more platform codes, unprefixed: `IDEMPOTENCY_KEY_MISSING`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED` (I-12.1) and `TEMPORARILY_UNAVAILABLE` (I-12.7) | **Resolved** (user, 2026-11-11): ADR-0012 amended on `m2/idempotency` to list all four. They are platform codes, as the ADR intends, and the list is the contract. |
 | 0.15 | ADR-0006: the Ledger is "a domain service with a single entry point that posts a Journal Entry. It locks the affected Ledger Accounts … checks balance and limit invariants under those locks, and writes the Postings" | #35 split it into `lock` then `post`, with the business checks (limits, insufficient Main Balance) in the calling feature, under the ledger's locks (I-13.1). Posting is still the single entry point | **Resolved 2026-11-12** (you: "amend the ADR's wording according to the newer decisions"): ADR-0006 now describes lock then post, who checks what, the rejected single-call option, and the ArchUnit guard. |
 | 0.16 | ADR-0012: "Services add domain codes, prefixed by their context (`KYC_COOLDOWN`)" | S-11.7's decline codes double as problem codes, and some carry no context prefix: `BALANCE_CAP_EXCEEDED`, `INSUFFICIENT_MAIN_BALANCE`, `TRANSFER_MAXIMUM_EXCEEDED`, `OUTFLOW_LIMIT_EXCEEDED`, `INFLOW_LIMIT_EXCEEDED` (`WALLET_NOT_OPEN` happens to have one). #35 returns `WALLET_NOT_OPEN` as a code; #36/#37 will return the rest | **Resolved 2026-11-12** (you: "prefix them with their context"): all take `WALLET_` (I-13.13), in the schema, enums, events and API alike. |
+| 0.17 | ADR-0010: 403 is for "status gates on the caller's own resources (frozen Wallet, KYC not verified)", a policy | S-11.7 made a non-OPEN sender a Declined Transfer (`WALLET_SENDER_NOT_OPEN`, a committed row, 422), and #35's Funding does the same with `WALLET_NOT_OPEN`. POST /v1/transfers has no `Action`. Found by the #36 review | **Open, for you**: either amend ADR-0010 (a frozen Wallet's money movement is a recorded business decline, not an authz gate, because it belongs in Activity and replays), or move it to a policy. |
+| 0.18 | S-12.7's reason for not resolving a retired Handle: "people change a Handle to get away from someone" | S-11.14 shows the counterparty's **current** Handle in Activity, and S-12.4 in `GET /v1/transfers/{id}`. After Ravi changes his Handle, Asha reads his new one off an old Transfer and can send to it. Latent: nothing changes a Handle yet. Found by the #36 review | **Open, for you**, before the Handle change is built: keep current Handles (and drop S-12.7's escape reason), or store each party's Handle on the Transfer (S-11.14's rejected option) and show that. |
 
 ---
 
@@ -988,6 +990,41 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - ADR-0006: lock then post, the business checks in the caller under the locks, the Ledger's own invariants, the rejected single-call design, the ArchUnit guard, and the Ledger's default `lock_timeout`.
 - Who: you (share `Money`, prefix the codes, amend the ADR); Claude (the lib's shape, the exact names, editing V3).
 
+## I-14. Transfer in code (#36, branch `m2/transfer`)
+
+**I-14.1 Packages follow Funding: `transfer.{domain,usecase,persistence,api}`. `SendTransfer` (POST) and `GetTransfer` (GET) are the use cases; `TransferChecks.firstFailure` is the ordered chain (S-12.6, S-12.10) as a pure function over `UnderLocks` facts; `SenderDecline.of` is the one mapping to what the sender sees (S-12.4).**
+- `TransferDeclineReason` knows its side (`SENDER`/`RECIPIENT`) and whether it is a Limit. `SenderDecline` drops the Limit value for recipient-side reasons too: the recipient's Limits are theirs.
+- The use case throws for the three not-a-Transfer cases (`WalletNotProvisionedException`, `HandleNotFoundException`, `SelfTransferException`); the controller maps them to 409/404/422 with `WALLET_` codes.
+- Who: Claude.
+
+**I-14.2 The GET follows ADR-0010 in both layers: the query only finds the caller's own Transfers (sender or recipient), and the first `Action` in the platform library, `VIEW_TRANSFER`, hides a Declined Transfer from its recipient (`Decision.conceal` → the same 404 as a missing id). Refines S-12.5, which put the whole rule in the query.**
+- Why: ADR-0010 already says every authorization rule is a policy in `libs/platform`, and queries are also scoped to the caller. Claude missed it during the design; the result for every caller is the one agreed.
+- `TransferResource` carries both parties' customer ids and `completed`, a status flag that gates access (ADR-0010 allows those), never the amount or reason.
+- Who: Claude.
+
+**I-14.3 The amount and Handle are validated before the method runs, so a bad request never claims an idempotency key. `AmountInput` (pattern + `JsonStringOnly`) moved out of `DevFundingController`, so both money endpoints share it. The Handle input regex is `(?i)^\s*[a-z0-9.]{3,32}@flowpay\s*$`; `Handle.fromInput` strips and lowercases it (ASCII-only case folding, so no Kelvin-sign tricks). The note uses a custom `@ValidNote` constraint calling the domain's rule.**
+- Who: Claude.
+
+**I-14.4 Note rules in code: code points, not `String.length()`; trimmed; blank is none; refused: control characters (Cc), line/paragraph separators, lone surrogates, and text-direction overrides/isolates (U+202A–E, U+2066–9). Allowed: other format characters, so emoji joined by zero-width joiners work. `ck_transfer_note` spells out the Cc ranges instead of `[[:cntrl:]]`, whose meaning depends on the database locale.**
+- Why the overrides: a note can be made to read differently from what was sent once a notification wraps it ("Trojan Source").
+- Who: Claude (the review found the surrogate and locale gaps; the overrides were Claude's call).
+
+**I-14.5 The decision time is read after the locks, in Transfer and (fixed) Funding. Before, a movement that waited on a lock could be dated earlier than one that committed ahead of it, which would have skewed #37's Limit Window and #38's keyset paging.**
+- Who: Claude (found by the review).
+
+**I-14.6 Tests.**
+- Overdraft: 8 concurrent ₹10 Transfers from ₹50 → exactly 5 Completed, 3 Declined, ₹0, balance = sum of Postings. Fewer than S-12.11's 20-from-₹100: 8 stays under the connection pool (10), so nothing waits for a connection while others hold locks under the 2 s lock timeout. A warm-up Transfer runs first so a cold start doesn't push the queue past it.
+- Deadlock: `SendTransferLockOrderTest` spies `Ledger` so every lock is held 300 ms; opposite Transfers then always overlap. Checked against a broken `SendTransfer` that locks sender first in a separate call: it fails with `deadlock detected`. (I-13.12 had noted the old test couldn't tell.)
+- Idempotency: the same key in sequence and at once → one Transfer, one replay.
+- Notification fixtures are serialised from the `libs/contracts` records, so a renamed field breaks the test as it would break production. The dedupe check follows the duplicate with an event on the same Kafka key (same partition), so it can't pass before the duplicate was handled.
+- Who: Claude.
+
+**I-14.7 Review by three Sonnet subagents (concurrency and transactions; API, authz and Spring wiring; spec and tests). No high-severity bug. Fixed: I-14.4's surrogate and locale gaps, I-14.5's timestamp, the weak deadlock test, hand-written notification fixtures, a vacuous dedupe check, a test Handle that could collide, a wrong javadoc. Logged as open: 0.17, 0.18. Noted for later features:**
+- A freeze must lock the Wallet's Main Balance before changing its status; the checks rely on it (the comment in `SendTransfer`/`FundWallet`). Today nothing changes a status.
+- The recipient's Handle is looked up before the locks, so a Handle retired in those milliseconds still receives. Decide when the Handle change is built.
+- Pre-existing code still cites log ids (`S-11.x`, "see the decision log") in about 20 files on `main`'s M2 branches, against `CLAUDE.local.md`. Not touched in #36.
+- Who: Claude.
+
 ---
 
 ## Changelog
@@ -1006,3 +1043,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-11: #35 built on `m2/ledger` (stacked on `m2/idempotency`). Added I-13 and 0.15 (ADR-0006's single entry point, open). After the Sonnet review: I-13.12 and 0.16 (ADR-0012 code prefixes, open).
 - 2026-11-12: 0.15 and 0.16 resolved (ADR-0006 reworded; decline codes prefixed `WALLET_`). `Money` moved to `libs/money`. Added I-13.13; I-13.10 superseded; S-11.7 codes renamed.
 - 2026-11-12: #36 design session. Added S-12 (Transfer design); I-10.5 amended by S-12.6.
+- 2026-11-12: #36 built on `m2/transfer` (stacked on `m2/ledger`). Added I-14; 0.17 and 0.18 open.

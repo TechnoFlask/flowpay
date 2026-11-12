@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * Payload of {@code flowpay.wallet.FundingCompleted} v1, on topic {@code flowpay.wallet.wallet},
  * keyed by the Wallet id (also {@code ce_subject}), so a Wallet's events stay in order.
- * notification-service tells the owner the money arrived (S-11.13).
+ * notification-service tells the owner the money arrived.
  *
  * <p>It carries no balance: a balance is the Wallet's state at one instant, and a consumer showing
  * it later (or out of order with a Transfer) would show a wrong number.

@@ -11,7 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
-/** Reads {@code limit_tier}. wallet_app can only read it: migrations write it (S-11.9). */
+/** Reads {@code limit_tier}. wallet_app can only read it: migrations write it. */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class LimitTierRepository {

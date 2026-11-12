@@ -3,14 +3,11 @@ package io.github.technoflask.flowpay.wallet.wallet.persistence;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Handle.HANDLE;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
 
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -45,7 +42,7 @@ public class WalletRepository {
                         .set(WALLET.CUSTOMER_ID, wallet.customerId())
                         .set(WALLET.STATUS, wallet.status().name())
                         .set(WALLET.LIMIT_TIER, wallet.limitTier().value())
-                        .set(WALLET.PROVISIONED_AT, column(wallet.provisionedAt()))
+                        .set(WALLET.PROVISIONED_AT, Timestamps.toColumn(wallet.provisionedAt()))
                         .onConflict(WALLET.CUSTOMER_ID)
                         .doNothing()
                         .execute()
@@ -109,19 +106,15 @@ public class WalletRepository {
     /**
      * The Wallet's status as last committed. A money movement reads it after locking the Wallet's
      * Ledger Accounts, so it is at least as fresh as the locks.
+     *
+     * @throws IllegalStateException if the Wallet does not exist: the caller found it earlier in
+     *     the same transaction, and Wallets are never deleted
      */
-    public Optional<WalletStatus> findStatus(UUID walletId) {
+    public WalletStatus statusOf(UUID walletId) {
         return dsl.select(WALLET.STATUS)
                 .from(WALLET)
                 .where(WALLET.ID.eq(walletId))
-                .fetchOptional(row -> WalletStatus.valueOf(row.value1()));
-    }
-
-    private static OffsetDateTime column(Instant instant) {
-        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
-            throw new IllegalArgumentException(
-                    "Timestamps are stored to the microsecond; truncate before saving");
-        }
-        return instant.atOffset(ZoneOffset.UTC);
+                .fetchOptional(row -> WalletStatus.valueOf(row.value1()))
+                .orElseThrow(() -> new IllegalStateException("No Wallet " + walletId));
     }
 }

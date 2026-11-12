@@ -138,11 +138,16 @@ public class PlatformAutoConfiguration {
 
     @Bean
     PlatformExceptionHandler platformExceptionHandler(
-            ObjectProvider<Tracer> tracer, ObjectProvider<ConstraintRegistry> constraints) {
+            ObjectProvider<ConstraintRegistry> constraints) {
         // A service without a registry gets the ADR-0007 default: every violation is an
         // Invariant breach.
         return new PlatformExceptionHandler(
-                tracer, constraints.getIfAvailable(ConstraintRegistry::empty));
+                new DatabaseFailureAnswers(constraints.getIfAvailable(ConstraintRegistry::empty)));
+    }
+
+    @Bean
+    ProblemDetailStamper problemDetailStamper(ObjectProvider<Tracer> tracer) {
+        return new ProblemDetailStamper(tracer);
     }
 
     /**

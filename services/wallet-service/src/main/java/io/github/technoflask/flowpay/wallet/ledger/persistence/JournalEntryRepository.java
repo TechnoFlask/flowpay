@@ -3,14 +3,11 @@ package io.github.technoflask.flowpay.wallet.ledger.persistence;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.JournalEntry.JOURNAL_ENTRY;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Posting.POSTING;
 
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.PostingRecord;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.Posting;
 import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +29,7 @@ public class JournalEntryRepository {
     public void insert(JournalEntry entry) {
         dsl.insertInto(JOURNAL_ENTRY)
                 .set(JOURNAL_ENTRY.ID, entry.id())
-                .set(JOURNAL_ENTRY.POSTED_AT, column(entry.postedAt()))
+                .set(JOURNAL_ENTRY.POSTED_AT, Timestamps.toColumn(entry.postedAt()))
                 .execute();
         InsertValuesStep4<PostingRecord, UUID, UUID, BigDecimal, String> postings =
                 dsl.insertInto(
@@ -50,13 +47,5 @@ public class JournalEntryRepository {
                             posting.amount().currency().name());
         }
         postings.execute();
-    }
-
-    private static OffsetDateTime column(Instant instant) {
-        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
-            throw new IllegalArgumentException(
-                    "Timestamps are stored to the microsecond; truncate before saving");
-        }
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

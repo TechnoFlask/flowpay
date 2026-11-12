@@ -1,0 +1,72 @@
+package io.github.technoflask.flowpay.wallet.transfer.usecase;
+
+import io.github.technoflask.flowpay.contracts.wallet.TransferCompleted;
+import io.github.technoflask.flowpay.contracts.wallet.TransferDeclined;
+import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
+import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
+import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
+
+/**
+ * A recorded Transfer as the event other services read (ADR-0011). Its one job is the mapping from
+ * the domain to the published contract, kept out of {@link SendTransfer} so the use case reads as
+ * its decision only.
+ */
+final class TransferEvents {
+
+    /** Transfer events go on {@code flowpay.wallet.transfer}, keyed by the Transfer. */
+    static final String AGGREGATE_TYPE = "transfer";
+
+    private TransferEvents() {}
+
+    /** Both parties learn of it: the sender that it went, the recipient that it arrived. */
+    static OutboxEvent completed(Transfer transfer, Wallet sender, Wallet recipient) {
+        TransferCompleted payload =
+                new TransferCompleted(
+                        transfer.id(),
+                        sender.id(),
+                        sender.customerId(),
+                        transfer.senderHandle().value(),
+                        recipient.id(),
+                        recipient.customerId(),
+                        transfer.recipientHandle().value(),
+                        transfer.amount().toPlainString(),
+                        transfer.amount().currency().name(),
+                        noteText(transfer));
+        return new OutboxEvent(
+                AGGREGATE_TYPE,
+                transfer.id(),
+                TransferCompleted.TYPE,
+                TransferCompleted.VERSION,
+                payload);
+    }
+
+    /**
+     * Only the sender learns of it, and only the reason they may see: the event carries nothing
+     * about the recipient a sender could not be told.
+     */
+    static OutboxEvent declined(Transfer transfer, Wallet sender, SenderDecline shown) {
+        TransferDeclined payload =
+                new TransferDeclined(
+                        transfer.id(),
+                        sender.id(),
+                        sender.customerId(),
+                        transfer.recipientHandle().value(),
+                        transfer.amount().toPlainString(),
+                        transfer.amount().currency().name(),
+                        shown.reason().name());
+        return new OutboxEvent(
+                AGGREGATE_TYPE,
+                transfer.id(),
+                TransferDeclined.TYPE,
+                TransferDeclined.VERSION,
+                payload);
+    }
+
+    /** The note's text, or null: the contract carries no note as an absent field. */
+    private static String noteText(Transfer transfer) {
+        TransferNote note = transfer.note();
+        return note == null ? null : note.value();
+    }
+}

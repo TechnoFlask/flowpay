@@ -5,6 +5,7 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.jooq.tables.Wallet;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
@@ -12,10 +13,6 @@ import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -58,7 +55,7 @@ public class TransferRepository {
                         transfer.limitValue() == null ? null : transfer.limitValue().amount())
                 .set(TRANSFER.NOTE, transfer.note() == null ? null : transfer.note().value())
                 .set(TRANSFER.JOURNAL_ENTRY_ID, transfer.journalEntryId())
-                .set(TRANSFER.CREATED_AT, column(transfer.createdAt()))
+                .set(TRANSFER.CREATED_AT, Timestamps.toColumn(transfer.createdAt()))
                 .execute();
     }
 
@@ -106,13 +103,5 @@ public class TransferRepository {
                 note == null ? null : new TransferNote(note),
                 row.get(TRANSFER.JOURNAL_ENTRY_ID),
                 row.get(TRANSFER.CREATED_AT).toInstant());
-    }
-
-    private static OffsetDateTime column(Instant instant) {
-        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
-            throw new IllegalArgumentException(
-                    "Timestamps are stored to the microsecond; truncate before saving");
-        }
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The SHA-256 that tells a retry from a different request under the same key: the method, the path
- * (with any query string) and the body (S-11.10).
+ * (with any query string) and the body.
  *
  * <p>A JSON body is compared by meaning, not by bytes (as Stripe compares parameters): it is parsed
  * into a generic tree and written out canonically, with object keys sorted, no whitespace, strings

@@ -6,6 +6,7 @@ import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.EventHandler;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.persistence.LedgerAccountRepository;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
@@ -16,7 +17,6 @@ import io.github.technoflask.flowpay.wallet.wallet.persistence.LimitTierReposito
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
@@ -33,8 +33,7 @@ import org.springframework.stereotype.Service;
  * is regenerated, up to {@value #HANDLE_ATTEMPTS} attempts in all, in the same transaction.
  *
  * <p>The Wallet is OPEN, on the tier {@link LimitTierPolicy} picks, and gets its empty Main Balance
- * Ledger Account in the tier's currency in the same transaction (S-10.4), so no Wallet exists
- * without one.
+ * Ledger Account in the tier's currency in the same transaction, so no Wallet exists without one.
  */
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -75,31 +74,45 @@ public class ProvisionWallet implements EventHandler<KycVerified> {
      */
     public Result provision(KycVerified verified) {
         UUID customerId = verified.customerId();
-        // Postgres keeps microseconds: truncated, the returned Wallet equals the row.
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant now = Timestamps.now(clock);
         LimitTier tier = tier(tierPolicy.tierFor(verified));
         Wallet wallet = Wallet.provision(customerId, handles.get(), tier.name(), now);
         if (!wallets.insertIfNoneForCustomer(wallet)) {
             log.info("Customer {} already has a Wallet; nothing to provision", customerId);
             return new AlreadyProvisioned();
         }
+        wallet = claimAHandle(wallet);
+        ledgerAccounts.insert(LedgerAccount.openMainBalance(wallet.id(), tier.currency(), now));
+        outbox.append(provisionedEvent(wallet));
+        log.info("Provisioned Wallet {} for Customer {}", wallet.id(), customerId);
+        return new Provisioned(wallet);
+    }
+
+    /**
+     * Claims the Wallet's Handle, generating another while it is taken.
+     *
+     * @return the Wallet with the Handle it now owns
+     * @throws HandlesExhaustedException after {@value #HANDLE_ATTEMPTS} taken Handles
+     */
+    private Wallet claimAHandle(Wallet wallet) {
         for (int attempt = 1; !wallets.claimHandle(wallet); attempt++) {
             if (attempt == HANDLE_ATTEMPTS) {
                 throw new HandlesExhaustedException(HANDLE_ATTEMPTS);
             }
             wallet = wallet.withHandle(handles.get());
         }
-        ledgerAccounts.insert(LedgerAccount.openMainBalance(wallet.id(), tier.currency(), now));
-        outbox.append(
-                new OutboxEvent(
-                        AGGREGATE_TYPE,
-                        wallet.id(),
-                        WalletProvisioned.TYPE,
-                        WalletProvisioned.VERSION,
-                        new WalletProvisioned(
-                                wallet.id(), wallet.customerId(), wallet.handle().value())));
-        log.info("Provisioned Wallet {} for Customer {}", wallet.id(), customerId);
-        return new Provisioned(wallet);
+        return wallet;
+    }
+
+    private static OutboxEvent provisionedEvent(Wallet wallet) {
+        WalletProvisioned payload =
+                new WalletProvisioned(wallet.id(), wallet.customerId(), wallet.handle().value());
+        return new OutboxEvent(
+                AGGREGATE_TYPE,
+                wallet.id(),
+                WalletProvisioned.TYPE,
+                WalletProvisioned.VERSION,
+                payload);
     }
 
     private LimitTier tier(LimitTierName name) {

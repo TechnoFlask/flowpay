@@ -58,15 +58,18 @@ public record Transfer(
         if (!amount.isPositive()) {
             throw new IllegalArgumentException("A Transfer moves money; its amount is positive");
         }
-        // ck_transfer_outcome
         boolean completed = status == TransferStatus.COMPLETED;
-        if (completed != (journalEntryId != null) || completed == (declineReason != null)) {
+        boolean hasJournalEntry = journalEntryId != null;
+        boolean hasDeclineReason = declineReason != null;
+        boolean declinedByLimit = hasDeclineReason && declineReason.isLimit();
+        // ck_transfer_outcome
+        if (completed != hasJournalEntry || completed == hasDeclineReason) {
             throw new IllegalArgumentException(
                     "A Completed Transfer has a Journal Entry and no reason; a Declined one has a"
                             + " reason and no Journal Entry");
         }
         // ck_transfer_limit_value
-        if ((limitValue != null) != (declineReason != null && declineReason.isLimit())) {
+        if ((limitValue != null) != declinedByLimit) {
             throw new IllegalArgumentException(
                     "A Transfer has a limit value exactly when a Limit declined it");
         }
@@ -80,7 +83,7 @@ public record Transfer(
             Wallet sender,
             Wallet recipient,
             Money amount,
-            TransferNote note,
+            Optional<TransferNote> note,
             UUID journalEntryId,
             Instant now) {
         return new Transfer(
@@ -93,7 +96,7 @@ public record Transfer(
                 TransferStatus.COMPLETED,
                 null,
                 null,
-                note,
+                note.orElse(null),
                 Objects.requireNonNull(journalEntryId, "journalEntryId"),
                 now);
     }
@@ -103,8 +106,8 @@ public record Transfer(
             Wallet sender,
             Wallet recipient,
             Money amount,
-            TransferNote note,
-            TransferChecks.Decline decline,
+            Optional<TransferNote> note,
+            TransferDecline decline,
             Instant now) {
         return new Transfer(
                 UuidV7.generate(),
@@ -116,15 +119,24 @@ public record Transfer(
                 TransferStatus.DECLINED,
                 decline.reason(),
                 decline.limitValue(),
-                note,
+                note.orElse(null),
                 null,
                 now);
     }
 
-    /** The decline as the sender may see it; empty for a Completed Transfer. */
-    public Optional<SenderDecline> senderDecline() {
+    public boolean isCompleted() {
+        return status == TransferStatus.COMPLETED;
+    }
+
+    /** The precise decline; empty for a Completed Transfer. */
+    public Optional<TransferDecline> decline() {
         return declineReason == null
                 ? Optional.empty()
-                : Optional.of(SenderDecline.of(declineReason, limitValue));
+                : Optional.of(new TransferDecline(declineReason, limitValue));
+    }
+
+    /** The decline as the sender may see it; empty for a Completed Transfer. */
+    public Optional<SenderDecline> senderDecline() {
+        return decline().map(TransferDecline::shownToSender);
     }
 }

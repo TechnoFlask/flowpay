@@ -5,8 +5,8 @@ import java.math.BigDecimal;
 import java.util.Objects;
 
 /**
- * One row of {@code limit_tier}: the four Limits every Wallet on the tier shares (S-11.9). Read
- * only; migrations change it, and a change applies to every Wallet on the tier at once.
+ * One row of {@code limit_tier}: the four Limits every Wallet on the tier shares. Read only;
+ * migrations change it, and a change applies to every Wallet on the tier at once.
  *
  * <p>The database's CHECKs already guard these rows, so the constructor only refuses nulls.
  *

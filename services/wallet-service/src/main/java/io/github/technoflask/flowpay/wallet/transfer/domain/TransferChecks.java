@@ -24,22 +24,6 @@ public final class TransferChecks {
 
     private TransferChecks() {}
 
-    /** A failed check: the precise reason, and the broken Limit's value for a Limit reason. */
-    public record Decline(TransferDeclineReason reason, Money limitValue) {
-
-        public Decline {
-            Objects.requireNonNull(reason, "reason");
-            if ((limitValue != null) != reason.isLimit()) {
-                throw new IllegalArgumentException(
-                        "A Limit decline carries the Limit's value; no other does");
-            }
-        }
-
-        static Decline of(TransferDeclineReason reason) {
-            return new Decline(reason, null);
-        }
-    }
-
     /**
      * What the checks decide on, all read after both Main Balances were locked, so it stays true
      * until the Transfer commits.
@@ -61,19 +45,20 @@ public final class TransferChecks {
     }
 
     /** The first failing check, or empty if the Transfer may complete. */
-    public static Optional<Decline> firstFailure(UnderLocks facts) {
+    public static Optional<TransferDecline> firstFailure(UnderLocks facts) {
         // The sender's side: their own state, their own money, their own Limits.
         if (!facts.senderStatus().movesMoney()) {
-            return Optional.of(Decline.of(TransferDeclineReason.WALLET_SENDER_NOT_OPEN));
+            return Optional.of(TransferDecline.of(TransferDeclineReason.WALLET_SENDER_NOT_OPEN));
         }
         if (facts.senderMainBalance().compareTo(facts.amount()) < 0) {
-            return Optional.of(Decline.of(TransferDeclineReason.WALLET_INSUFFICIENT_MAIN_BALANCE));
+            return Optional.of(
+                    TransferDecline.of(TransferDeclineReason.WALLET_INSUFFICIENT_MAIN_BALANCE));
         }
         // #37: the Outflow Limit, over the Limit Window.
 
         // The recipient's side, only for a Transfer that would otherwise go through.
         if (!facts.recipientStatus().movesMoney()) {
-            return Optional.of(Decline.of(TransferDeclineReason.WALLET_RECIPIENT_NOT_OPEN));
+            return Optional.of(TransferDecline.of(TransferDeclineReason.WALLET_RECIPIENT_NOT_OPEN));
         }
         // #37: the Inflow Limit, over the Limit Window.
         // #37: the Balance Cap, over all the recipient's Customer Ledger Accounts.

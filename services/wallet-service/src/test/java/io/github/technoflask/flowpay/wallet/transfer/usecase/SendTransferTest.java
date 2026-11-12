@@ -94,8 +94,8 @@ class SendTransferTest {
         assertThat(transfer.status()).isEqualTo(TransferStatus.COMPLETED);
         assertThat(transfer.senderWalletId()).isEqualTo(asha.id());
         assertThat(transfer.recipientWalletId()).isEqualTo(ravi.id());
-        assertThat(ledger.mainBalance(asha.id())).contains(inr("379.50"));
-        assertThat(ledger.mainBalance(ravi.id())).contains(inr("120.50"));
+        assertThat(ledger.mainBalance(asha.id())).isEqualTo(inr("379.50"));
+        assertThat(ledger.mainBalance(ravi.id())).isEqualTo(inr("120.50"));
 
         TransferRecord row = dsl.fetchSingle(TRANSFER, TRANSFER.ID.eq(transfer.id()));
         assertThat(row.getStatus()).isEqualTo("COMPLETED");
@@ -105,8 +105,8 @@ class SendTransferTest {
         assertThat(row.getJournalEntryId()).isEqualTo(transfer.journalEntryId());
         assertThat(row.getCreatedAt().toInstant()).isEqualTo(transfer.createdAt());
 
-        UUID ashaMain = ledger.mainBalanceId(asha.id()).orElseThrow();
-        UUID raviMain = ledger.mainBalanceId(ravi.id()).orElseThrow();
+        UUID ashaMain = ledger.mainBalanceId(asha.id());
+        UUID raviMain = ledger.mainBalanceId(ravi.id());
         assertThat(
                         dsl.select(POSTING.LEDGER_ACCOUNT_ID, POSTING.AMOUNT)
                                 .from(POSTING)
@@ -152,8 +152,8 @@ class SendTransferTest {
                 .isEqualTo(TransferDeclineReason.WALLET_INSUFFICIENT_MAIN_BALANCE);
         assertThat(((SendTransfer.Declined) result).decline().reason())
                 .isEqualTo(SenderDecline.Reason.WALLET_INSUFFICIENT_MAIN_BALANCE);
-        assertThat(ledger.mainBalance(asha.id())).contains(inr("50"));
-        assertThat(ledger.mainBalance(ravi.id())).contains(inr("0"));
+        assertThat(ledger.mainBalance(asha.id())).isEqualTo(inr("50"));
+        assertThat(ledger.mainBalance(ravi.id())).isEqualTo(inr("0"));
 
         TransferRecord row = dsl.fetchSingle(TRANSFER, TRANSFER.ID.eq(result.transfer().id()));
         assertThat(row.getStatus()).isEqualTo("DECLINED");
@@ -173,7 +173,7 @@ class SendTransferTest {
 
         assertThat(result.transfer().declineReason())
                 .isEqualTo(TransferDeclineReason.WALLET_SENDER_NOT_OPEN);
-        assertThat(ledger.mainBalance(asha.id())).contains(inr("500"));
+        assertThat(ledger.mainBalance(asha.id())).isEqualTo(inr("500"));
     }
 
     /**
@@ -191,7 +191,7 @@ class SendTransferTest {
                 .isEqualTo(TransferDeclineReason.WALLET_RECIPIENT_NOT_OPEN);
         assertThat(((SendTransfer.Declined) result).decline().reason())
                 .isEqualTo(SenderDecline.Reason.WALLET_RECIPIENT_CANNOT_RECEIVE);
-        assertThat(ledger.mainBalance(asha.id())).contains(inr("500"));
+        assertThat(ledger.mainBalance(asha.id())).isEqualTo(inr("500"));
 
         OutboxRecord event = event(result.transfer().id());
         assertThat(event.getType()).isEqualTo(TransferDeclined.TYPE);
@@ -297,7 +297,7 @@ class SendTransferTest {
         assertThat(results)
                 .allSatisfy(r -> assertThat(r).isInstanceOf(SendTransfer.Completed.class));
         for (Wallet wallet : List.of(asha, ravi)) {
-            UUID main = ledger.mainBalanceId(wallet.id()).orElseThrow();
+            UUID main = ledger.mainBalanceId(wallet.id());
             assertThat(balance(main)).isEqualByComparingTo("100");
             assertThat(sumOfPostings(main)).isEqualByComparingTo("100");
         }
@@ -330,7 +330,7 @@ class SendTransferTest {
                                         .isEqualTo(
                                                 TransferDeclineReason
                                                         .WALLET_INSUFFICIENT_MAIN_BALANCE));
-        UUID main = ledger.mainBalanceId(asha.id()).orElseThrow();
+        UUID main = ledger.mainBalanceId(asha.id());
         assertThat(balance(main)).isEqualByComparingTo("0");
         assertThat(sumOfPostings(main)).isEqualByComparingTo("0");
     }

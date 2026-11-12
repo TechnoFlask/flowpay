@@ -7,9 +7,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Makes a money-moving POST idempotent (#34, S-11.10): the client must send an {@code
- * Idempotency-Key}, and a retry with the same key gets the first response back, with {@code
- * Idempotent-Replayed: true}, instead of running again.
+ * Makes a money-moving POST idempotent (#34): the client must send an {@code Idempotency-Key}, and
+ * a retry with the same key gets the first response back, with {@code Idempotent-Replayed: true},
+ * instead of running again.
  *
  * <pre>{@code
  * @Idempotent

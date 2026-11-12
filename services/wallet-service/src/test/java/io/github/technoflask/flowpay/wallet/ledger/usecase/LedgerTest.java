@@ -66,8 +66,8 @@ class LedgerTest {
     @BeforeEach
     void setUp() {
         clearing = ledger.systemAccountId(LedgerAccountKind.FUNDING_CLEARING, Currency.INR);
-        mainA = ledger.mainBalanceId(TestWallets.provision(provision, tx).id()).orElseThrow();
-        mainB = ledger.mainBalanceId(TestWallets.provision(provision, tx).id()).orElseThrow();
+        mainA = ledger.mainBalanceId(TestWallets.provision(provision, tx).id());
+        mainB = ledger.mainBalanceId(TestWallets.provision(provision, tx).id());
     }
 
     @Test

@@ -5,7 +5,6 @@ import io.github.technoflask.flowpay.platform.authz.Action;
 import io.github.technoflask.flowpay.platform.authz.TransferResource;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
-import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository.WithParties;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
@@ -84,7 +83,7 @@ public class GetTransfer {
                                     new TransferResource(
                                             found.senderCustomerId(),
                                             found.recipientCustomerId(),
-                                            transfer.status() == TransferStatus.COMPLETED));
+                                            transfer.isCompleted()));
                             return view(found, customerId);
                         });
     }

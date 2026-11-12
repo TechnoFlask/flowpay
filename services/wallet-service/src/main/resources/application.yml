@@ -20,7 +20,7 @@ flowpay:
     # then a re-drive from the DLT. The inbox must still remember it then.
     retention: 14d
   idempotency:
-    # S-11.10: a key is remembered this long for retries; past it, the same key is a new request.
+    # A key is remembered this long for retries; past it, the same key is a new request.
     # Also turns on the purge of expired keys.
     key-ttl: 24h
 

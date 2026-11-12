@@ -392,7 +392,7 @@ class TransferAcceptanceTest {
     }
 
     private String mainBalance(Wallet wallet) {
-        return ledger.mainBalance(wallet.id()).orElseThrow().toPlainString();
+        return ledger.mainBalance(wallet.id()).toPlainString();
     }
 
     /**

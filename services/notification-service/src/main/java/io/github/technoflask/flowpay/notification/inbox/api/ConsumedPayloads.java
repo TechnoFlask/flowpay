@@ -43,13 +43,23 @@ final class ConsumedPayloads {
 
     private ConsumedPayloads() {}
 
+    /** A payload with a money amount, read as the {@link Amount} a Notification shows. */
+    interface CarriesAmount {
+        String amount();
+
+        String currency();
+
+        default Amount shown() {
+            return new Amount(new BigDecimal(amount()), currency());
+        }
+    }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     record KycVerified(@NotNull UUID customerId) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record KycRejected(@NotNull UUID customerId) {}
 
-    /** The Handle's format is wallet-service's (issue #11). */
     @JsonIgnoreProperties(ignoreUnknown = true)
     record WalletProvisioned(
             @NotNull UUID customerId, @NotNull @Pattern(regexp = HANDLE) String handle) {}
@@ -58,12 +68,8 @@ final class ConsumedPayloads {
     record FundingCompleted(
             @NotNull UUID customerId,
             @NotNull @Pattern(regexp = AMOUNT) String amount,
-            @NotNull @Pattern(regexp = CURRENCY) String currency) {
-
-        Amount shown() {
-            return new Amount(new BigDecimal(amount), currency);
-        }
-    }
+            @NotNull @Pattern(regexp = CURRENCY) String currency)
+            implements CarriesAmount {}
 
     /** {@code reason} is free text here: an unknown one gets the generic message. */
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -71,12 +77,8 @@ final class ConsumedPayloads {
             @NotNull UUID customerId,
             @NotNull @Pattern(regexp = AMOUNT) String amount,
             @NotNull @Pattern(regexp = CURRENCY) String currency,
-            String reason) {
-
-        Amount shown() {
-            return new Amount(new BigDecimal(amount), currency);
-        }
-    }
+            String reason)
+            implements CarriesAmount {}
 
     /**
      * {@code note} is the sender's own text, shown as it came: wallet-service bounds it, and a
@@ -90,12 +92,8 @@ final class ConsumedPayloads {
             @NotNull @Pattern(regexp = HANDLE) String recipientHandle,
             @NotNull @Pattern(regexp = AMOUNT) String amount,
             @NotNull @Pattern(regexp = CURRENCY) String currency,
-            String note) {
-
-        Amount shown() {
-            return new Amount(new BigDecimal(amount), currency);
-        }
-    }
+            String note)
+            implements CarriesAmount {}
 
     /**
      * {@code reason} is free text here, already the one the sender may see: an unknown one gets the
@@ -107,10 +105,6 @@ final class ConsumedPayloads {
             @NotNull @Pattern(regexp = HANDLE) String recipientHandle,
             @NotNull @Pattern(regexp = AMOUNT) String amount,
             @NotNull @Pattern(regexp = CURRENCY) String currency,
-            String reason) {
-
-        Amount shown() {
-            return new Amount(new BigDecimal(amount), currency);
-        }
-    }
+            String reason)
+            implements CarriesAmount {}
 }

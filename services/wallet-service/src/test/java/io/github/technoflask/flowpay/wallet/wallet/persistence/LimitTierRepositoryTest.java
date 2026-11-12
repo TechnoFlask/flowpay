@@ -23,7 +23,7 @@ class LimitTierRepositoryTest {
 
     @Autowired private LimitTierRepository limitTiers;
 
-    /** The REGULAR amounts of S-11.9, as V3 seeds them. */
+    /** The REGULAR amounts, as V3 seeds them. */
     @Test
     void readsTheSeededRegularTier() {
         LimitTier regular = limitTiers.find(LimitTierName.REGULAR).orElseThrow();

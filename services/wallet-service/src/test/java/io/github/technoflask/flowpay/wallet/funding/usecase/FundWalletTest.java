@@ -88,7 +88,7 @@ class FundWalletTest {
         assertThat(funding.walletId()).isEqualTo(wallet.id());
         assertThat(funding.amount()).isEqualTo(inr("500.25"));
 
-        assertThat(ledger.mainBalance(wallet.id())).contains(inr("500.25"));
+        assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("500.25"));
         assertThat(balance(clearing))
                 .isEqualByComparingTo(clearingBefore.subtract(amount("500.25")));
 
@@ -100,7 +100,7 @@ class FundWalletTest {
         assertThat(row.getJournalEntryId()).isEqualTo(funding.journalEntryId());
         assertThat(row.getCreatedAt().toInstant()).isEqualTo(funding.createdAt());
 
-        UUID mainBalance = ledger.mainBalanceId(wallet.id()).orElseThrow();
+        UUID mainBalance = ledger.mainBalanceId(wallet.id());
         assertThat(
                         dsl.select(POSTING.LEDGER_ACCOUNT_ID, POSTING.AMOUNT)
                                 .from(POSTING)
@@ -143,7 +143,7 @@ class FundWalletTest {
         assertThat(result).isInstanceOf(FundWallet.Declined.class);
         Funding funding = result.funding();
         assertThat(funding.declineReason()).isEqualTo(FundingDeclineReason.WALLET_NOT_OPEN);
-        assertThat(ledger.mainBalance(wallet.id())).contains(inr("0"));
+        assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("0"));
         assertThat(balance(clearing)).isEqualByComparingTo(clearingBefore);
 
         FundingRecord row = dsl.fetchSingle(FUNDING, FUNDING.ID.eq(funding.id()));
@@ -227,7 +227,7 @@ class FundWalletTest {
                 .allSatisfy(f -> assertThat(f.get()).isInstanceOf(FundWallet.Completed.class));
         BigDecimal expected = amount("10.01").multiply(BigDecimal.valueOf(perWallet));
         for (Wallet target : List.of(wallet, other)) {
-            UUID main = ledger.mainBalanceId(target.id()).orElseThrow();
+            UUID main = ledger.mainBalanceId(target.id());
             assertThat(balance(main)).isEqualByComparingTo(expected);
             assertThat(sumOfPostings(main)).isEqualByComparingTo(expected);
         }

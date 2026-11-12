@@ -22,35 +22,31 @@ final class IdempotencyProblems {
      */
     static String requireValidKey(String key) {
         if (key == null || key.isEmpty()) {
-            throw new ErrorResponseException(
+            throw clientError(
                     HttpStatus.BAD_REQUEST,
-                    Problems.of(
-                            HttpStatus.BAD_REQUEST,
-                            "IDEMPOTENCY_KEY_MISSING",
-                            "This request needs an Idempotency-Key header."),
-                    null);
+                    "IDEMPOTENCY_KEY_MISSING",
+                    "This request needs an Idempotency-Key header.");
         }
         if (!KEY_FORMAT.matcher(key).matches()) {
-            throw new ErrorResponseException(
+            throw clientError(
                     HttpStatus.BAD_REQUEST,
-                    Problems.of(
-                            HttpStatus.BAD_REQUEST,
-                            "IDEMPOTENCY_KEY_INVALID",
-                            "The Idempotency-Key must be 1 to 255 printable ASCII characters"
-                                    + " without spaces, such as a UUID."),
-                    null);
+                    "IDEMPOTENCY_KEY_INVALID",
+                    "The Idempotency-Key must be 1 to 255 printable ASCII characters without"
+                            + " spaces, such as a UUID.");
         }
         return key;
     }
 
     /** 422: the key was used for another request; the client must not reuse keys. */
     static ErrorResponseException reused() {
-        return new ErrorResponseException(
+        return clientError(
                 HttpStatus.UNPROCESSABLE_CONTENT,
-                Problems.of(
-                        HttpStatus.UNPROCESSABLE_CONTENT,
-                        "IDEMPOTENCY_KEY_REUSED",
-                        "This Idempotency-Key was already used for a different request."),
-                null);
+                "IDEMPOTENCY_KEY_REUSED",
+                "This Idempotency-Key was already used for a different request.");
+    }
+
+    private static ErrorResponseException clientError(
+            HttpStatus status, String code, String detail) {
+        return new ErrorResponseException(status, Problems.of(status, code, detail), null);
     }
 }

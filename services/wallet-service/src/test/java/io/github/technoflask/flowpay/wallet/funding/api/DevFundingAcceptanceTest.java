@@ -198,7 +198,7 @@ class DevFundingAcceptanceTest {
      */
     @Test
     void aLockTimeoutIsA503AndTheRetryFunds() throws Exception {
-        UUID mainBalance = ledger.mainBalanceId(wallet.id()).orElseThrow();
+        UUID mainBalance = ledger.mainBalanceId(wallet.id());
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         CompletableFuture<Void> holder =

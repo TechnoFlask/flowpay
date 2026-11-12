@@ -49,7 +49,7 @@ class IdempotentEndpointCheckTest {
             throws NoSuchMethodException {
         Method method = Controller.class.getMethod(methodName);
         RequestMappingInfo mapping = RequestMappingInfo.paths("/x").methods(methods).build();
-        return IdempotencyAutoConfiguration.check(
+        return IdempotentEndpointCheck.problemsWith(
                 new StaticApplicationContext(), mapping, new HandlerMethod(bean, method), ttl);
     }
 

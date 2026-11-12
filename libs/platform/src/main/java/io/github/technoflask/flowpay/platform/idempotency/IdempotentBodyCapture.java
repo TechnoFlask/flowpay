@@ -25,6 +25,14 @@ class IdempotentBodyCapture extends RequestBodyAdviceAdapter {
 
     static final String BODY_ATTRIBUTE = IdempotentBodyCapture.class.getName() + ".body";
 
+    /** The body this request's {@link #beforeBodyRead} kept, or an empty one if MVC skipped it. */
+    static byte[] capturedBody() {
+        Object body =
+                RequestContextHolder.currentRequestAttributes()
+                        .getAttribute(BODY_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+        return body instanceof byte[] bytes ? bytes : new byte[0];
+    }
+
     @Override
     public boolean supports(
             MethodParameter methodParameter,

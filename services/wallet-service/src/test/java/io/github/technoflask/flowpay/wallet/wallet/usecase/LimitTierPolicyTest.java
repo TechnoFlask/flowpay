@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 class LimitTierPolicyTest {
 
-    /** S-11.9: KycVerified carries no tier yet. */
+    /** KycVerified carries no tier yet. */
     @Test
     void everyVerifiedCustomerIsRegularInM2() {
         assertThat(new LimitTierPolicy().tierFor(new KycVerified(UUID.randomUUID(), Instant.now())))

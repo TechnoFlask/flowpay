@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.ledger.domain;
 
+import io.github.technoflask.flowpay.money.Currency;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -30,6 +31,28 @@ public final class LockedLedgerAccounts {
     }
 
     /**
+     * Checks that every locked account holds this currency: a movement in one currency only touches
+     * accounts in it. The API validates the currency first, so a failure here is a bug.
+     *
+     * @throws IllegalArgumentException naming the first account in another currency
+     */
+    public void requireCurrency(Currency currency) {
+        for (LedgerAccount account : accounts.values()) {
+            if (account.currency() != currency) {
+                throw new IllegalArgumentException(
+                        "Ledger Account "
+                                + account.id()
+                                + " holds "
+                                + account.currency()
+                                + ", not "
+                                + currency);
+            }
+        }
+    }
+
+    /**
+     * The account as it was read under its lock.
+     *
      * @throws IllegalArgumentException if the account was not locked
      */
     public LedgerAccount get(UUID id) {

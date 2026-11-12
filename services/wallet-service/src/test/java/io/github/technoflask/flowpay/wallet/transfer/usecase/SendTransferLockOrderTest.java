@@ -75,8 +75,8 @@ class SendTransferLockOrderTest {
 
         assertThat(List.of(ashaToRavi.get(), raviToAsha.get()))
                 .allSatisfy(r -> assertThat(r).isInstanceOf(SendTransfer.Completed.class));
-        assertThat(ledger.mainBalance(asha.id())).contains(inr("100"));
-        assertThat(ledger.mainBalance(ravi.id())).contains(inr("100"));
+        assertThat(ledger.mainBalance(asha.id())).isEqualTo(inr("100"));
+        assertThat(ledger.mainBalance(ravi.id())).isEqualTo(inr("100"));
     }
 
     private SendTransfer.Result sendAfter(CyclicBarrier start, Wallet from, Wallet to) {

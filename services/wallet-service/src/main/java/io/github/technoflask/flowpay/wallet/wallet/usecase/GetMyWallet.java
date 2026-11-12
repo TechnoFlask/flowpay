@@ -28,19 +28,11 @@ public class GetMyWallet {
 
     /** Empty until KYC is Verified and the Wallet has been provisioned. */
     @Transactional(readOnly = true)
-    public Optional<MyWallet> handle(UUID customerId) {
-        return wallets.findByCustomer(customerId)
-                .map(
-                        wallet ->
-                                new MyWallet(
-                                        wallet,
-                                        ledger.mainBalance(wallet.id())
-                                                .orElseThrow(
-                                                        () ->
-                                                                new IllegalStateException(
-                                                                        "Wallet "
-                                                                                + wallet.id()
-                                                                                + " has no Main"
-                                                                                + " Balance"))));
+    public Optional<MyWallet> forCustomer(UUID customerId) {
+        return wallets.findByCustomer(customerId).map(this::withMainBalance);
+    }
+
+    private MyWallet withMainBalance(Wallet wallet) {
+        return new MyWallet(wallet, ledger.mainBalance(wallet.id()));
     }
 }

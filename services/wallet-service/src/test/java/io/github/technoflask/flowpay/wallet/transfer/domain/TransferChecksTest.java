@@ -33,14 +33,14 @@ class TransferChecksTest {
             names = {"FROZEN", "CLOSED"})
     void aSenderNotOpenIsDeclined(WalletStatus status) {
         assertThat(TransferChecks.firstFailure(facts(status, "500", OPEN, "1")))
-                .map(TransferChecks.Decline::reason)
+                .map(TransferDecline::reason)
                 .contains(WALLET_SENDER_NOT_OPEN);
     }
 
     @Test
     void lessMainBalanceThanTheAmountIsDeclined() {
         assertThat(TransferChecks.firstFailure(facts(OPEN, "99.99", OPEN, "100")))
-                .map(TransferChecks.Decline::reason)
+                .map(TransferDecline::reason)
                 .contains(WALLET_INSUFFICIENT_MAIN_BALANCE);
     }
 
@@ -50,7 +50,7 @@ class TransferChecksTest {
             names = {"FROZEN", "CLOSED"})
     void aRecipientNotOpenIsDeclined(WalletStatus status) {
         assertThat(TransferChecks.firstFailure(facts(OPEN, "500", status, "1")))
-                .map(TransferChecks.Decline::reason)
+                .map(TransferDecline::reason)
                 .contains(WALLET_RECIPIENT_NOT_OPEN);
     }
 
@@ -58,14 +58,14 @@ class TransferChecksTest {
     @Test
     void anEmptySenderLearnsNothingAboutAFrozenRecipient() {
         assertThat(TransferChecks.firstFailure(facts(OPEN, "0", FROZEN, "1")))
-                .map(TransferChecks.Decline::reason)
+                .map(TransferDecline::reason)
                 .contains(WALLET_INSUFFICIENT_MAIN_BALANCE);
     }
 
     @Test
     void theSendersOwnStatusComesBeforeEverything() {
         assertThat(TransferChecks.firstFailure(facts(FROZEN, "0", CLOSED, "1")))
-                .map(TransferChecks.Decline::reason)
+                .map(TransferDecline::reason)
                 .contains(WALLET_SENDER_NOT_OPEN);
     }
 

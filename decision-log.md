@@ -46,6 +46,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.16 | ADR-0012: "Services add domain codes, prefixed by their context (`KYC_COOLDOWN`)" | S-11.7's decline codes double as problem codes, and some carry no context prefix: `BALANCE_CAP_EXCEEDED`, `INSUFFICIENT_MAIN_BALANCE`, `TRANSFER_MAXIMUM_EXCEEDED`, `OUTFLOW_LIMIT_EXCEEDED`, `INFLOW_LIMIT_EXCEEDED` (`WALLET_NOT_OPEN` happens to have one). #35 returns `WALLET_NOT_OPEN` as a code; #36/#37 will return the rest | **Resolved 2026-11-12** (you: "prefix them with their context"): all take `WALLET_` (I-13.13), in the schema, enums, events and API alike. |
 | 0.17 | ADR-0010: 403 is for "status gates on the caller's own resources (frozen Wallet, KYC not verified)", a policy | S-11.7 made a non-OPEN sender a Declined Transfer (`WALLET_SENDER_NOT_OPEN`, a committed row, 422), and #35's Funding does the same with `WALLET_NOT_OPEN`. POST /v1/transfers has no `Action`. Found by the #36 review | **Fixed** (S-12.12, 2026-11-12): you chose the recorded decline; ADR-0010 amended on `m2/transfer`. |
 | 0.18 | S-12.7's reason for not resolving a retired Handle: "people change a Handle to get away from someone" | S-11.14 shows the counterparty's **current** Handle in Activity, and S-12.4 in `GET /v1/transfers/{id}`. After Ravi changes his Handle, Asha reads his new one off an old Transfer and can send to it. Latent: nothing changes a Handle yet. Found by the #36 review | **Fixed** (S-12.13, 2026-11-12): each Transfer stores both Handles as they were; S-11.14's "current Handle" part is superseded for Transfers. |
+| 0.19 | One fact, one answer: a caller without a Wallet | `POST /v1/dev/fundings` answers 404 `NOT_FOUND` (`WalletNotFoundException`), `POST /v1/transfers` 409 `WALLET_NOT_PROVISIONED` (`WalletNotProvisionedException`), `GET /v1/wallets/me` 404. Found by the M2 structure review (I-14.9) | **Open**: pick one status and code, then merge the two exceptions into one in `wallet.usecase`. |
 
 ---
 
@@ -1043,6 +1044,48 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Claude had copied #35's single-file controller shape without questioning it.
 - `GetTransfer.View.forSender` / `forRecipient` hold the "which side am I" rule once; the POST's 201 uses `forSender`, so it equals what the sender's GET returns.
 - Who: you (advices, modularity); Claude (the split, scoping and order).
+
+**I-14.9 Structure review of all M2 code (the user: "review everything. Write modularly … if you write good modular code from start … isn't it easy for you as an agent too to extend the code properly?"). Three Sonnet reviewers checked structure and readability, not bugs: platform/idempotency/authz; ledger/funding/wallet; transfer/notification. Fixed on `m2/transfer` in `26d7278` (code) and `f9b21ee` (tests). 617 tests still green.**
+- **Rule:** the code holds one job per class, and a long method is split into named steps. Readable code is preferred over short code. The user wants this as a standing rule, also saved to Claude's memory.
+- **SendTransfer and FundWallet** now read as named steps:
+  - SendTransfer: `findParties` → `lockMainBalances` → `factsUnderLocks` → `complete`/`decline`.
+  - FundWallet: `lockAccounts` → status → `complete`/`decline`.
+  - #37's checks each slot in as one more step.
+  - Event payload mapping moved to `TransferEvents` and `FundingEvents`.
+- **Shared helpers replace copies:**
+  - `platform.time.Timestamps` (`now(clock)` truncated to µs; `toColumn`) replaces 5 copied `column()` methods and 3 truncations. kyc-service's copy is left for the M1 review.
+  - `Ledger.mainBalanceId` / `mainBalance` now throw instead of returning Optional; every caller already threw on empty.
+  - `WalletRepository.statusOf` throws in the same way.
+  - `LockedLedgerAccounts.requireCurrency` gives one currency check for both movements.
+- **Decline types:**
+  - `TransferChecks.Decline` became top-level `TransferDecline`, with a javadoc map of the three decline types (precise, shown, result).
+  - `SendTransfer.Declined(transfer)` derives `decline()` from the Transfer, so the two can't disagree.
+  - `Transfer` keeps `declineReason` and `limitValue` as two fields that mirror the columns. Merging them into one `TransferDecline` field was rejected for now: the churn across tests and the repository costs more than it saves.
+- **Platform:**
+  - The 300-line `IdempotencyInterceptor` was split: `IdempotentRequest` reads the request, `StoredResponseCodec` stores and replays, and `IdempotentEndpointCheck` validates at startup. The interceptor keeps only claim-or-replay.
+  - `PlatformExceptionHandler` was split into `DatabaseFailureAnswers` (constraint, lock and database failures), `ValidationViolations`, `PlatformProblems`, and `ProblemDetailStamper` (a separate `ResponseBodyAdvice` bean for the traceId).
+  - The READ COMMITTED `TransactionTemplate` stays a private factory, not a bean, because a bean would flip `@ConditionalOnBean(TransactionTemplate)` in the events auto-configuration.
+- **Smaller fixes:**
+  - `WalletResponse` moved out of `WalletController`.
+  - `GetMyWallet.handle` was renamed `forCustomer`.
+  - `ProvisionWallet` gained `claimAHandle` and `provisionedEvent`.
+  - `Ledger.post` gained `writeBalance`.
+  - `NotificationEventListener` now has one `on…` method per event.
+  - `ConsumedPayloads.CarriesAmount` reads the amount once.
+- **Log ids:** decision-log ids and the phrase "decision log" were removed from main's files (25 files, including ADR-0008, build-logic and notification's `NotificationResponse`). Comments now state the rule itself. This closes I-14.7's third note.
+- **Tests:**
+  - `TestHttp` (`Response`, `read`, `newKey`) and `TestBarriers` replace 3 and 5 copies.
+  - `SendTransferConcurrencyTest` was split out of `SendTransferTest`.
+  - `IdempotencyTestEndpoints` and `MutableClock` moved out of the 700-line `IdempotencyTest`.
+- **Left for later:**
+  - Splitting notification's `Events.java` and listener test.
+  - `IdempotencyTest`'s copy-pasted slow-request scenario.
+  - `RetentionPurge`'s positional `(table, column)` arguments.
+  - `EventDispatcher`'s header parsing.
+  - The JWT-subject-to-UUID helper, which exists in 3 places.
+  - The last items are M1 code; they go with the M1 review.
+- **Open: "no Wallet" has two exceptions and two answers.** Funding throws `WalletNotFoundException` → 404 `NOT_FOUND`; Transfer throws `WalletNotProvisionedException` → 409 `WALLET_NOT_PROVISIONED`; `GET /me` answers 404. Unifying the class is easy, but the status is a contract choice, so it goes to you (0.19).
+- Who: you (the standard, the scope); Claude (the review and the changes).
 
 ---
 

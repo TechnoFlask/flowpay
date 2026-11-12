@@ -187,7 +187,7 @@ class NotificationEventListenerTest extends ServiceTest {
                         Events.now(),
                         customer,
                         "250000.00",
-                        "BALANCE_CAP_EXCEEDED"));
+                        "WALLET_BALANCE_CAP_EXCEEDED"));
         awaitNotifications(customer, 2);
 
         MvcTestResult inbox = inbox(customer);

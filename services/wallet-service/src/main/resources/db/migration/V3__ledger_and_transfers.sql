@@ -192,13 +192,14 @@ CREATE TABLE funding (
         WHEN 'INR' THEN scale(amount) <= 2 AND scale(limit_value) <= 2 ELSE false END),
     CONSTRAINT ck_funding_status CHECK (status IN ('COMPLETED', 'DECLINED')),
     CONSTRAINT ck_funding_decline_reason
-        CHECK (decline_reason IN ('BALANCE_CAP_EXCEEDED', 'WALLET_NOT_OPEN')),
+        CHECK (decline_reason IN ('WALLET_BALANCE_CAP_EXCEEDED', 'WALLET_NOT_OPEN')),
     -- Completed ⇔ has a Journal Entry and no reason; Declined ⇔ the reverse.
     CONSTRAINT ck_funding_outcome CHECK (
         (status = 'COMPLETED' AND journal_entry_id IS NOT NULL AND decline_reason IS NULL) OR
         (status = 'DECLINED'  AND journal_entry_id IS NULL     AND decline_reason IS NOT NULL)),
     CONSTRAINT ck_funding_limit_value CHECK (
-        (limit_value IS NOT NULL) = (decline_reason IS NOT DISTINCT FROM 'BALANCE_CAP_EXCEEDED')),
+        (limit_value IS NOT NULL) =
+        (decline_reason IS NOT DISTINCT FROM 'WALLET_BALANCE_CAP_EXCEEDED')),
     CONSTRAINT uq_funding_journal_entry UNIQUE (journal_entry_id),
     CONSTRAINT fk_funding_wallet FOREIGN KEY (wallet_id) REFERENCES wallet (id),
     CONSTRAINT fk_funding_journal_entry FOREIGN KEY (journal_entry_id) REFERENCES journal_entry (id)
@@ -208,8 +209,8 @@ CREATE TABLE funding (
 CREATE INDEX ix_funding_wallet ON funding (wallet_id, created_at, id);
 
 -- A movement of money from one Customer's Main Balance to another's. decline_reason is the precise
--- reason; the sender sees RECIPIENT_CANNOT_RECEIVE for the three recipient-side ones (the API and
--- TransferDeclined map it), so a sender never learns another Customer's state or Limits.
+-- reason; the sender sees WALLET_RECIPIENT_CANNOT_RECEIVE for the three recipient-side ones (the
+-- API and TransferDeclined map it), so a sender never learns another Customer's state or Limits.
 CREATE TABLE transfer (
     id                  uuid        NOT NULL DEFAULT uuidv7(),
     sender_wallet_id    uuid        NOT NULL,
@@ -231,15 +232,15 @@ CREATE TABLE transfer (
         WHEN 'INR' THEN scale(amount) <= 2 AND scale(limit_value) <= 2 ELSE false END),
     CONSTRAINT ck_transfer_status CHECK (status IN ('COMPLETED', 'DECLINED')),
     CONSTRAINT ck_transfer_decline_reason CHECK (decline_reason IN (
-        'INSUFFICIENT_MAIN_BALANCE', 'TRANSFER_MAXIMUM_EXCEEDED', 'OUTFLOW_LIMIT_EXCEEDED',
-        'INFLOW_LIMIT_EXCEEDED', 'BALANCE_CAP_EXCEEDED',
-        'SENDER_WALLET_NOT_OPEN', 'RECIPIENT_WALLET_NOT_OPEN')),
+        'WALLET_INSUFFICIENT_MAIN_BALANCE', 'WALLET_TRANSFER_MAXIMUM_EXCEEDED',
+        'WALLET_OUTFLOW_LIMIT_EXCEEDED', 'WALLET_INFLOW_LIMIT_EXCEEDED',
+        'WALLET_BALANCE_CAP_EXCEEDED', 'WALLET_SENDER_NOT_OPEN', 'WALLET_RECIPIENT_NOT_OPEN')),
     CONSTRAINT ck_transfer_outcome CHECK (
         (status = 'COMPLETED' AND journal_entry_id IS NOT NULL AND decline_reason IS NULL) OR
         (status = 'DECLINED'  AND journal_entry_id IS NULL     AND decline_reason IS NOT NULL)),
     CONSTRAINT ck_transfer_limit_value CHECK ((limit_value IS NOT NULL) = coalesce(decline_reason IN (
-        'TRANSFER_MAXIMUM_EXCEEDED', 'OUTFLOW_LIMIT_EXCEEDED',
-        'INFLOW_LIMIT_EXCEEDED', 'BALANCE_CAP_EXCEEDED'), false)),
+        'WALLET_TRANSFER_MAXIMUM_EXCEEDED', 'WALLET_OUTFLOW_LIMIT_EXCEEDED',
+        'WALLET_INFLOW_LIMIT_EXCEEDED', 'WALLET_BALANCE_CAP_EXCEEDED'), false)),
     CONSTRAINT uq_transfer_journal_entry UNIQUE (journal_entry_id),
     CONSTRAINT fk_transfer_sender_wallet FOREIGN KEY (sender_wallet_id) REFERENCES wallet (id),
     CONSTRAINT fk_transfer_recipient_wallet FOREIGN KEY (recipient_wallet_id) REFERENCES wallet (id),

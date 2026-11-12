@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -47,7 +47,7 @@ class FundingTest {
                         Funding.declined(
                                         WALLET,
                                         inr("500"),
-                                        FundingDeclineReason.BALANCE_CAP_EXCEEDED,
+                                        FundingDeclineReason.WALLET_BALANCE_CAP_EXCEEDED,
                                         inr("200000"),
                                         NOW)
                                 .limitValue())
@@ -58,7 +58,7 @@ class FundingTest {
                                 Funding.declined(
                                         WALLET,
                                         inr("500"),
-                                        FundingDeclineReason.BALANCE_CAP_EXCEEDED,
+                                        FundingDeclineReason.WALLET_BALANCE_CAP_EXCEEDED,
                                         null,
                                         NOW));
         assertThatIllegalArgumentException()

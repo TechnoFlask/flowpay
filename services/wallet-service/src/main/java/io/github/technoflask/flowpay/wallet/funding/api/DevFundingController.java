@@ -1,13 +1,13 @@
 package io.github.technoflask.flowpay.wallet.funding.api;
 
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.platform.idempotency.Idempotent;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.funding.usecase.WalletNotFoundException;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
 import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -108,8 +108,9 @@ class DevFundingController {
     /**
      * 201 with the Funding when Completed. A Declined Funding is committed and answered with a 422
      * problem whose {@code code} is the reason ({@code WALLET_NOT_OPEN}; {@code
-     * BALANCE_CAP_EXCEEDED} from #37) and whose {@code fundingId} names the recorded Funding. No
-     * {@code Location}: a Funding has no resource of its own; it appears in Activity (#38).
+     * WALLET_BALANCE_CAP_EXCEEDED} from #37) and whose {@code fundingId} names the recorded
+     * Funding. No {@code Location}: a Funding has no resource of its own; it appears in Activity
+     * (#38).
      */
     @Idempotent
     @PostMapping
@@ -142,7 +143,7 @@ class DevFundingController {
     private static String detail(Funding funding) {
         return switch (funding.declineReason()) {
             case WALLET_NOT_OPEN -> "Your Wallet is not open, so money cannot be added to it.";
-            case BALANCE_CAP_EXCEEDED ->
+            case WALLET_BALANCE_CAP_EXCEEDED ->
                     "Your Wallet would hold more than its Balance Cap of "
                             + funding.limitValue().toPlainString()
                             + " "

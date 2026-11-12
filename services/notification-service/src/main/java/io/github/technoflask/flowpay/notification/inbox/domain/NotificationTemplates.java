@@ -56,7 +56,7 @@ final class NotificationTemplates {
         String because =
                 switch (reason) {
                     case "WALLET_NOT_OPEN" -> ": your Wallet is not open.";
-                    case "BALANCE_CAP_EXCEEDED" ->
+                    case "WALLET_BALANCE_CAP_EXCEEDED" ->
                             ": it would take your Wallet over its Balance Cap.";
                     case null, default -> ".";
                 };

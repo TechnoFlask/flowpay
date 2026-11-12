@@ -8,14 +8,14 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.math.BigDecimal;
 import java.sql.SQLException;

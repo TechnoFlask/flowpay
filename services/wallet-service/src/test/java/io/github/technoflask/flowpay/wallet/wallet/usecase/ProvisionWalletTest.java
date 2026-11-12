@@ -10,13 +10,13 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
 import io.github.technoflask.flowpay.contracts.wallet.WalletProvisioned;
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
 import io.github.technoflask.flowpay.wallet.ledger.persistence.LedgerAccountRepository;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;

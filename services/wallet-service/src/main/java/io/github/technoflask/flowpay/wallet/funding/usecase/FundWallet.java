@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.wallet.funding.usecase;
 
 import io.github.technoflask.flowpay.contracts.wallet.FundingCompleted;
 import io.github.technoflask.flowpay.contracts.wallet.FundingDeclined;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
@@ -11,7 +12,6 @@ import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;

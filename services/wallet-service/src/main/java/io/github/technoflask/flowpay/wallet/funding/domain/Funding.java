@@ -1,7 +1,7 @@
 package io.github.technoflask.flowpay.wallet.funding.domain;
 
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -15,7 +15,8 @@ import java.util.UUID;
  *
  * @param declineReason set exactly when Declined
  * @param limitValue the broken Limit's value at the time, set exactly for {@code
- *     BALANCE_CAP_EXCEEDED}, so a later change to the Limit does not make the decline look wrong
+ *     WALLET_BALANCE_CAP_EXCEEDED}, so a later change to the Limit does not make the decline look
+ *     wrong
  * @param journalEntryId set exactly when Completed
  */
 public record Funding(
@@ -46,7 +47,8 @@ public record Funding(
                             + " reason and no Journal Entry");
         }
         // ck_funding_limit_value
-        if ((limitValue != null) != (declineReason == FundingDeclineReason.BALANCE_CAP_EXCEEDED)) {
+        if ((limitValue != null)
+                != (declineReason == FundingDeclineReason.WALLET_BALANCE_CAP_EXCEEDED)) {
             throw new IllegalArgumentException(
                     "A Funding has a limit value exactly when the Balance Cap declined it");
         }
@@ -71,7 +73,7 @@ public record Funding(
     /**
      * A Funding refused for the reason; no money moved.
      *
-     * @param limitValue the Balance Cap's value for {@code BALANCE_CAP_EXCEEDED}, else null
+     * @param limitValue the Balance Cap's value for {@code WALLET_BALANCE_CAP_EXCEEDED}, else null
      */
     public static Funding declined(
             UUID walletId,

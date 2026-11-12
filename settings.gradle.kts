@@ -18,6 +18,7 @@ rootProject.name = "flowpay"
 include(
     "libs:architecture",
     "libs:contracts",
+    "libs:money",
     "libs:platform",
     "services:kyc-service",
     "services:wallet-service",

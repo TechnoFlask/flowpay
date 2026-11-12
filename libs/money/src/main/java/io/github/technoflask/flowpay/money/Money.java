@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.ledger.domain;
+package io.github.technoflask.flowpay.money;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -11,8 +11,8 @@ import java.util.Objects;
  * {@code equals} is safe: {@code 100.5} and {@code 100.50} INR are the same Money.
  *
  * <p>A value object, not an entity: it has no identity, and two Moneys with the same amount and
- * currency are interchangeable. It may be negative or zero; a Posting's sign is its direction, and
- * the rules that need a positive amount (a Funding, a Transfer) check it themselves.
+ * currency are interchangeable. It may be negative or zero (a ledger posting's sign is its
+ * direction); a rule that needs a positive amount checks it where the rule lives.
  */
 public record Money(BigDecimal amount, Currency currency) implements Comparable<Money> {
 

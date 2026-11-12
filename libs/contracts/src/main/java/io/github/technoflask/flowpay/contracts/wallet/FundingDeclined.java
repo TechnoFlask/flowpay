@@ -9,8 +9,8 @@ import java.util.UUID;
  *
  * @param amount a plain decimal string in the currency's scale, e.g. {@code "500.00"} (ADR-0004)
  * @param currency ISO 4217, e.g. {@code INR}
- * @param reason {@code BALANCE_CAP_EXCEEDED} or {@code WALLET_NOT_OPEN}; the owner may see it, a
- *     Funding has no counterparty. Consumers treat an unknown reason as a generic decline.
+ * @param reason {@code WALLET_BALANCE_CAP_EXCEEDED} or {@code WALLET_NOT_OPEN}; the owner may see
+ *     it, a Funding has no counterparty. Consumers treat an unknown reason as a generic decline.
  */
 public record FundingDeclined(
         UUID fundingId,

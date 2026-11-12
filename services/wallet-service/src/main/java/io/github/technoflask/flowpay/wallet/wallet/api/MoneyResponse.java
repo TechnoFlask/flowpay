@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet.wallet.api;
 
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
+import io.github.technoflask.flowpay.money.Money;
 
 /**
  * An amount as the API shows it (ADR-0004): a plain decimal string in the currency's scale, never a

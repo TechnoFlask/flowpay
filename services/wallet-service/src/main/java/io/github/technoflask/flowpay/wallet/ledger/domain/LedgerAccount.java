@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.wallet.ledger.domain;
 
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import java.time.Instant;
 import java.util.Objects;

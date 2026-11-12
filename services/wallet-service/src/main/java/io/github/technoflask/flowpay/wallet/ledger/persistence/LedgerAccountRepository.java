@@ -2,11 +2,11 @@ package io.github.technoflask.flowpay.wallet.ledger.persistence;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.LedgerAccountRecord;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;

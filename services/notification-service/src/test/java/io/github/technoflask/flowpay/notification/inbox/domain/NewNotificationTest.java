@@ -73,7 +73,7 @@ class NewNotificationTest {
             delimiter = '|',
             value = {
                 "WALLET_NOT_OPEN | We couldn't add ₹500.00 to your Wallet: your Wallet is not open.",
-                "BALANCE_CAP_EXCEEDED | We couldn't add ₹500.00 to your Wallet: it would take your"
+                "WALLET_BALANCE_CAP_EXCEEDED | We couldn't add ₹500.00 to your Wallet: it would take your"
                         + " Wallet over its Balance Cap.",
                 "SOMETHING_NEW | We couldn't add ₹500.00 to your Wallet."
             })

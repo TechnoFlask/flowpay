@@ -6,7 +6,7 @@ package io.github.technoflask.flowpay.wallet.funding.domain;
  */
 public enum FundingDeclineReason {
     /** The Wallet would hold more than its Balance Cap (#37). */
-    BALANCE_CAP_EXCEEDED,
+    WALLET_BALANCE_CAP_EXCEEDED,
     /** The Wallet is FROZEN or CLOSED (S-11.6). */
     WALLET_NOT_OPEN
 }

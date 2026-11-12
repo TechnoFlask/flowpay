@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet.wallet.usecase;
 
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;

@@ -1,11 +1,11 @@
 package io.github.technoflask.flowpay.wallet.ledger.usecase;
 
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
 import io.github.technoflask.flowpay.wallet.ledger.domain.Posting;
 import io.github.technoflask.flowpay.wallet.ledger.persistence.JournalEntryRepository;
 import io.github.technoflask.flowpay.wallet.ledger.persistence.LedgerAccountRepository;

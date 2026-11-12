@@ -5,5 +5,5 @@ Storing amounts as `BIGINT` minor units is the common alternative. We chose `NUM
 ## Consequences
 
 - Columns are not declared `NUMERIC(p,s)`, because Postgres silently rounds to the declared scale before CHECK constraints run. A constraint rejects any amount whose scale exceeds its currency's minor units instead.
-- The Java `Money` value object sets scale with `RoundingMode.UNNECESSARY` (it throws instead of rounding), compares with `compareTo` rather than `equals`, and is never built from a `double`.
+- The Java `Money` value object (`libs/money`, plain Java, shared by the services that compute with amounts) sets scale with `RoundingMode.UNNECESSARY` (it throws instead of rounding), compares with `compareTo` rather than `equals`, and is never built from a `double`.
 - Amounts travel as JSON strings in APIs and events.

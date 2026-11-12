@@ -10,6 +10,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.technoflask.flowpay.contracts.wallet.FundingCompleted;
 import io.github.technoflask.flowpay.contracts.wallet.FundingDeclined;
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
@@ -17,9 +19,7 @@ import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.FundingRecord;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Money;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;

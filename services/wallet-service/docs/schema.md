@@ -67,7 +67,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 
 **Posting (#35).** The `Ledger` service is the only writer of balances. A movement locks every account it touches in one `SELECT … ORDER BY id FOR UPDATE` (ascending id, so movements queue rather than deadlock), checks its business rules against the locked balances, then inserts the Journal Entry and Postings and updates each balance relatively (`balance = balance + amount … RETURNING`), checking the result against what it computed. Without a `lock_timeout` from the caller it sets 2 s for the transaction. Every Funding locks the single Funding Clearing row, so Fundings queue on it.
 
-**Privacy of decline reasons.** `transfer.decline_reason` is precise. The sender sees `RECIPIENT_CANNOT_RECEIVE` in place of `RECIPIENT_WALLET_NOT_OPEN`, `INFLOW_LIMIT_EXCEEDED` and `BALANCE_CAP_EXCEEDED`, in the API and in `TransferDeclined`. The recipient is never told about a declined incoming Transfer.
+**Privacy of decline reasons.** `transfer.decline_reason` is precise. The sender sees `WALLET_RECIPIENT_CANNOT_RECEIVE` in place of `WALLET_RECIPIENT_NOT_OPEN`, `WALLET_INFLOW_LIMIT_EXCEEDED` and `WALLET_BALANCE_CAP_EXCEEDED`, in the API and in `TransferDeclined`. The recipient is never told about a declined incoming Transfer.
 
 ### Constraint registry (ADR-0007)
 

@@ -44,8 +44,8 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.14 | ADR-0012: "The platform owns the generic codes: `UNAUTHENTICATED`, `ACCESS_DENIED`, `NOT_FOUND`, `VALIDATION_FAILED` and `INTERNAL_ERROR`" | #34 added four more platform codes, unprefixed: `IDEMPOTENCY_KEY_MISSING`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED` (I-12.1) and `TEMPORARILY_UNAVAILABLE` (I-12.7) | **Resolved** (user, 2026-11-11): ADR-0012 amended on `m2/idempotency` to list all four. They are platform codes, as the ADR intends, and the list is the contract. |
 | 0.15 | ADR-0006: the Ledger is "a domain service with a single entry point that posts a Journal Entry. It locks the affected Ledger Accounts … checks balance and limit invariants under those locks, and writes the Postings" | #35 split it into `lock` then `post`, with the business checks (limits, insufficient Main Balance) in the calling feature, under the ledger's locks (I-13.1). Posting is still the single entry point | **Resolved 2026-11-12** (you: "amend the ADR's wording according to the newer decisions"): ADR-0006 now describes lock then post, who checks what, the rejected single-call option, and the ArchUnit guard. |
 | 0.16 | ADR-0012: "Services add domain codes, prefixed by their context (`KYC_COOLDOWN`)" | S-11.7's decline codes double as problem codes, and some carry no context prefix: `BALANCE_CAP_EXCEEDED`, `INSUFFICIENT_MAIN_BALANCE`, `TRANSFER_MAXIMUM_EXCEEDED`, `OUTFLOW_LIMIT_EXCEEDED`, `INFLOW_LIMIT_EXCEEDED` (`WALLET_NOT_OPEN` happens to have one). #35 returns `WALLET_NOT_OPEN` as a code; #36/#37 will return the rest | **Resolved 2026-11-12** (you: "prefix them with their context"): all take `WALLET_` (I-13.13), in the schema, enums, events and API alike. |
-| 0.17 | ADR-0010: 403 is for "status gates on the caller's own resources (frozen Wallet, KYC not verified)", a policy | S-11.7 made a non-OPEN sender a Declined Transfer (`WALLET_SENDER_NOT_OPEN`, a committed row, 422), and #35's Funding does the same with `WALLET_NOT_OPEN`. POST /v1/transfers has no `Action`. Found by the #36 review | **Open, for you**: either amend ADR-0010 (a frozen Wallet's money movement is a recorded business decline, not an authz gate, because it belongs in Activity and replays), or move it to a policy. |
-| 0.18 | S-12.7's reason for not resolving a retired Handle: "people change a Handle to get away from someone" | S-11.14 shows the counterparty's **current** Handle in Activity, and S-12.4 in `GET /v1/transfers/{id}`. After Ravi changes his Handle, Asha reads his new one off an old Transfer and can send to it. Latent: nothing changes a Handle yet. Found by the #36 review | **Open, for you**, before the Handle change is built: keep current Handles (and drop S-12.7's escape reason), or store each party's Handle on the Transfer (S-11.14's rejected option) and show that. |
+| 0.17 | ADR-0010: 403 is for "status gates on the caller's own resources (frozen Wallet, KYC not verified)", a policy | S-11.7 made a non-OPEN sender a Declined Transfer (`WALLET_SENDER_NOT_OPEN`, a committed row, 422), and #35's Funding does the same with `WALLET_NOT_OPEN`. POST /v1/transfers has no `Action`. Found by the #36 review | **Fixed** (S-12.12, 2026-11-12): you chose the recorded decline; ADR-0010 amended on `m2/transfer`. |
+| 0.18 | S-12.7's reason for not resolving a retired Handle: "people change a Handle to get away from someone" | S-11.14 shows the counterparty's **current** Handle in Activity, and S-12.4 in `GET /v1/transfers/{id}`. After Ravi changes his Handle, Asha reads his new one off an old Transfer and can send to it. Latent: nothing changes a Handle yet. Found by the #36 review | **Fixed** (S-12.13, 2026-11-12): each Transfer stores both Handles as they were; S-11.14's "current Handle" part is superseded for Transfers. |
 
 ---
 
@@ -427,7 +427,7 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - Notification types are per Notification, not per event: `TRANSFER_SENT`, `TRANSFER_RECEIVED`, `TRANSFER_DECLINED`, `FUNDING_COMPLETED`, `FUNDING_DECLINED` (Claude: five, not four).
 - Who: you (recipients, vagueness); Claude (fields, the five types).
 
-**S-11.14 Activity reads `transfer` and `funding` directly (`UNION ALL`), with keyset pagination on `(created_at, id)`. It shows the counterparty's current Handle; Transfers don't store the Handle used.**
+**S-11.14 (Handle part superseded by S-12.13: Transfers store both Handles, and that is what is shown) Activity reads `transfer` and `funding` directly (`UNION ALL`), with keyset pagination on `(created_at, id)`. It shows the counterparty's current Handle; Transfers don't store the Handle used.**
 - Why: a read model means a projection, lag and a rebuild story, which only pays off at a scale we don't have. The Handle is for people; the system identifies Wallets by id.
 - Cost: after a Handle change, old Activity shows the new Handle, while old Notifications keep the Handle from when they were sent.
 - Who: you (cursor pagination, no stored Handle); Claude (direct queries).
@@ -456,7 +456,7 @@ From the #36 design session (2026-11-12). Built on `m2/transfer`; code details i
 - Notifications are a separate, asynchronous channel (S-11.13), not part of the HTTP answer.
 - Who: agreed (the user first mixed the response with Notifications; Claude separated them).
 
-**S-12.4 A Transfer is shown from the caller's side: `direction` (`SENT` or `RECEIVED`) and `counterpartyHandle` (the other party's current Handle, S-11.14), plus the amount, note, status and time. The precise decline reason is mapped to the sender-facing one in one place, used by POST, GET and `TransferDeclined`.**
+**S-12.4 A Transfer is shown from the caller's side: `direction` (`SENT` or `RECEIVED`) and `counterpartyHandle` (the other party's Handle when the Transfer was made, S-12.13; first decided as the current one), plus the amount, note, status and time. The precise decline reason is mapped to the sender-facing one in one place, used by POST, GET and `TransferDeclined`.**
 - Why one mapping: three copies would drift, and a GET a week later returning `WALLET_RECIPIENT_NOT_OPEN` would leak S-11.7 through the back door.
 - Who: you (same view, direction from the caller); Claude (the single mapping).
 
@@ -496,6 +496,19 @@ From the #36 design session (2026-11-12). Built on `m2/transfer`; code details i
 
 **S-12.11 The acceptance criteria are tested against a real Postgres: many opposite-direction Transfers at once all finish with no deadlock and money conserved; 20 concurrent ₹10 Transfers from ₹100 give exactly 10 Completed, 10 Declined, ₹0 left; a key sent twice (in sequence and at once) gives one Transfer and one Journal Entry; the Notifications go to the right Customers with the sender-facing reason.**
 - Who: Claude (the user delegated it).
+
+**S-12.12 A frozen or closed Wallet's own money movement is a recorded Decline (422, a row, in Activity), not an ADR-0010 authorization gate (403). Resolves 0.17; ADR-0010's "frozen Wallet" example is replaced.**
+- Why (the user): it should show in Activity for an investigator. Attempts to move money after a freeze are themselves AML evidence: when, how much, to whom. A 403 rolls back and records nothing.
+- ADR-0010's own test agrees: a frozen Customer may send in general, just "not in this state", which the ADR calls a domain rule. Only its example was wrong.
+- Cost: every attempt while frozen writes a row; a frozen account hammering the endpoint grows `transfer`. A rate-limit problem for the gateway (M4).
+- Who: you (the decline, the reason); Claude (the ADR's own test, the cost).
+
+**S-12.13 A Transfer stores both parties' Handles as they were when it was made (`sender_handle`, `recipient_handle`, each a foreign key to `handle`), and that is what each party is shown of the other, in GET and in Activity. Resolves 0.18.**
+- Why: with the current Handle shown, a Customer who changed Handle to get away from someone would have the new one read off any old Transfer, which undoes S-12.7. It is also how statements work: a record shows what was true then.
+- Rejected: current Handles (S-11.14's choice; "the Handle is for people", but people include the one being avoided).
+- Bonus: the GET no longer joins the current `handle` rows, so a Wallet briefly without a current Handle during a future change can't make its Transfers vanish (a review finding). Notifications and Activity now agree.
+- Cost: two text columns per Transfer.
+- Who: you (as it was); Claude (the columns and foreign keys).
 
 ---
 
@@ -1025,6 +1038,12 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Pre-existing code still cites log ids (`S-11.x`, "see the decision log") in about 20 files on `main`'s M2 branches, against `CLAUDE.local.md`. Not touched in #36.
 - Who: Claude.
 
+**I-14.8 Controllers hold endpoints only (the user: "shouldn't we make dedicated controller advices? … I see that you don't write much modular code"). Per feature: `XRequest` / `XResponse` records (with their conversions: `money()`, `handle()`), `XDeclinedProblem` (the 422 and its detail texts), and `XExceptionHandler`, a `@RestControllerAdvice(assignableTypes = XController.class)` at `HIGHEST_PRECEDENCE`. Applied to Transfer and to #35's dev Funding.**
+- Why scoped: an unscoped advice applies to every controller in the service; `HandleNotFoundException` means nothing to Funding. Why the order: the platform's advice catches `Exception` at the lowest precedence, so the feature's must come first.
+- Claude had copied #35's single-file controller shape without questioning it.
+- `GetTransfer.View.forSender` / `forRecipient` hold the "which side am I" rule once; the POST's 201 uses `forSender`, so it equals what the sender's GET returns.
+- Who: you (advices, modularity); Claude (the split, scoping and order).
+
 ---
 
 ## Changelog
@@ -1044,3 +1063,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-12: 0.15 and 0.16 resolved (ADR-0006 reworded; decline codes prefixed `WALLET_`). `Money` moved to `libs/money`. Added I-13.13; I-13.10 superseded; S-11.7 codes renamed.
 - 2026-11-12: #36 design session. Added S-12 (Transfer design); I-10.5 amended by S-12.6.
 - 2026-11-12: #36 built on `m2/transfer` (stacked on `m2/ledger`). Added I-14; 0.17 and 0.18 open.
+- 2026-11-12: 0.17 and 0.18 resolved as S-12.12 (ADR-0010 amended) and S-12.13 (Handles stored on the Transfer; S-11.14 and S-12.4 amended). Controllers split (I-14.8).

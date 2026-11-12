@@ -434,6 +434,67 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - Why: it's throwaway local data; a two-way door.
 - Who: you.
 
+## S-12. Transfer design (#36)
+
+From the #36 design session (2026-11-12). Built on `m2/transfer`; code details in I-14.
+
+**S-12.1 `POST /v1/transfers` sends a Transfer; `GET /v1/transfers/{id}` reads one. A Transfer is its own resource, not a sub-resource of a Wallet. Activity, a list of every money movement, will live under the Wallet (`/v1/wallets/me/…`, named in #38).**
+- Why: a Transfer has two parties, so it belongs to neither Wallet's URL. Stripe and most payment APIs do the same. Activity is "my Wallet's history" and holds more than Transfers (Fundings, later Pot movements), so it can't be called `…/transfers`.
+- The GET ships with #36, so the 201's `Location` points at something real.
+- Rejected: `/v1/wallets/transfers` (the user's first idea): it reads as "the Transfers of all Wallets".
+- Who: you (the split, GET in #36); Claude (the Activity naming fix).
+
+**S-12.2 The request is `{recipientHandle, amount, currency, note?}`. `currency` is required (ADR-0004), and `amount` is a decimal string.**
+- Note: optional, at most 100 Unicode code points (an emoji counts as 1), trimmed, blank stored as none, no control characters or line breaks (a 422 otherwise). It travels in `TransferCompleted`, so the recipient's notification can show it.
+- Why 100: UPI's ~50 is often too short for a sentence; several hundred doesn't fit a notification line.
+- Cost: notification-service keeps its own copy of Customer-written text; deleting a note means both services.
+- Who: you (currency, a note with a limit, the note in events); Claude (100, the text rules).
+
+**S-12.3 A Completed Transfer answers 201 with the Transfer and a `Location`. A Declined one answers a 422 problem whose `code` is the sender-facing reason and whose `transferId` names the row (S-11.12, same as Funding). The response carries data, never a message: the app writes the wording.**
+- Notifications are a separate, asynchronous channel (S-11.13), not part of the HTTP answer.
+- Who: agreed (the user first mixed the response with Notifications; Claude separated them).
+
+**S-12.4 A Transfer is shown from the caller's side: `direction` (`SENT` or `RECEIVED`) and `counterpartyHandle` (the other party's current Handle, S-11.14), plus the amount, note, status and time. The precise decline reason is mapped to the sender-facing one in one place, used by POST, GET and `TransferDeclined`.**
+- Why one mapping: three copies would drift, and a GET a week later returning `WALLET_RECIPIENT_NOT_OPEN` would leak S-11.7 through the back door.
+- Who: you (same view, direction from the caller); Claude (the single mapping).
+
+**S-12.5 Only the sender, or the recipient of a Completed Transfer, can read it. Everyone else gets 404, never 403. The rule is in the query (`sender = me OR (recipient = me AND status = 'COMPLETED')`), so no row means 404 in every case.**
+- Why 404: a 403 confirms the Transfer exists. The recipient of a Declined Transfer gets the same 404 as a stranger, so they can't tell "declined to me" from "doesn't exist" (S-11.7).
+- Why in the query: a check in Java can be forgotten on the next read path. This is object-level authorization; OWASP lists its absence (BOLA) as the #1 API risk.
+- Who: you (sender or recipient, not the recipient of a Declined one); Claude (404, the rule in the query).
+- Interview: *"How do you stop one user reading another's transfer?"* → the rule in the query, and 404 for anything the caller may not see.
+
+**S-12.6 Every check on the sender's side runs before any check on the recipient's side: Transfer Maximum (before the locks) → lock → sender not OPEN → insufficient Main Balance → Outflow → recipient not OPEN → Inflow → Balance Cap. The first failure is recorded. Amends I-10.5, which didn't place the status checks and put Outflow next to the recipient's checks.**
+- Why: if any recipient-side check comes before a sender-side one, a sender can probe a recipient for free. With ₹0 (or an exhausted Outflow Limit), sending ₹1 answers either "insufficient" or "cannot receive", nothing moves, and it repeats against any Handle. In this order a recipient-side answer reaches only a sender whose Transfer would otherwise have gone through: they must hold the money and the Outflow room, and if the recipient is fine the money really moves, is recorded and counts against their Outflow.
+- Why statuses after the locks: a status read before them could be stale when we post (as in Funding, I-13.7).
+- Within the recipient group the order only picks the stored (audit) reason; the sender sees `WALLET_RECIPIENT_CANNOT_RECEIVE` either way. Status first, as the most serious fact.
+- Rejected: the user's first order, status checks for both Wallets first, then the balance (leaks a frozen recipient to a ₹0 sender); the second, recipient not OPEN before Outflow (leaks to a sender with an exhausted Outflow Limit).
+- Who: agreed (the user: after the locks, earliest failure wins; Claude: the two leaks and the grouping).
+- Interview: *"Does check order matter if the error is generic?"* → yes: order decides whether the sender learns the recipient can't receive at all.
+
+**S-12.7 Cases that are not a Transfer (no row, nothing stored under the idempotency key, I-12.3):**
+- The caller has no Wallet: `409 WALLET_NOT_PROVISIONED`. The request is fine; the caller's state doesn't allow it yet, and it clears once KYC verifies them.
+- Unknown Handle: `404 WALLET_HANDLE_NOT_FOUND`. Sending to yourself: `422 WALLET_SELF_TRANSFER`. The app tells cases apart by `code`, not status.
+- A retired Handle doesn't resolve; it's the same 404. People change a Handle to get away from someone (harassment, a leaked Handle); forwarding would undo that. A Handle is never reassigned, so refusing it can't misdirect money. Only `wallet.handle` is looked up, never the `handle` history.
+- Input is lowercased and trimmed before lookup (`Lucky.Comet.04217@FlowPay` works, like UPI addresses); a Handle without `@flowpay` is a 422, so the domain part keeps its meaning if other address domains ever arrive.
+- Rejected: 404 for a missing sender Wallet (Funding's answer under `/wallets/me`; under `/v1/transfers` it reads as "no such Transfer").
+- Who: Claude (the user delegated all four).
+
+**S-12.8 Handle enumeration is an accepted cost in M2. Any Customer can learn whether a Handle exists (404 or not), and Handles are guessable (adjective.noun.5 digits). A Handle exists to be shared, and wallet-service holds no name or PII, so existence is all that leaks. Bulk guessing is a rate problem: per-Customer rate limits go to the API gateway (M4).**
+- Who: Claude (the user delegated it).
+
+**S-12.9 Transfer events go on their own topic, `flowpay.wallet.transfer`, keyed by the Transfer's id (ADR-0011: one topic per aggregate type, keyed by its id). notification-service subscribes to it.**
+- What the key gives up: nothing within a Transfer (it is decided once, so each key carries exactly one event). Across one Wallet, a Funding on `flowpay.wallet.wallet` and a Transfer on this topic can arrive in either order. Acceptable because events carry no balance (I-13.8): "you sent ₹300" is true in either order.
+- Rejected: keying by the sender's Wallet on `flowpay.wallet.wallet` (orders the sender's events, not the recipient's); one event per Wallet (two contracts and two dedupes for no consumer that needs it).
+- Revisit when: a consumer needs one Wallet's full history in order (a balance projection, statements).
+- Who: you (topic, Transfer id as key); Claude (what it gives up).
+
+**S-12.10 #36 builds the Transfer's checks as one ordered chain in one place. It fills in the statuses and the balance and marks the exact spots for Transfer Maximum, Outflow, Inflow and Balance Cap; #37 adds those four without moving anything.**
+- Who: Claude (the user delegated it).
+
+**S-12.11 The acceptance criteria are tested against a real Postgres: many opposite-direction Transfers at once all finish with no deadlock and money conserved; 20 concurrent ₹10 Transfers from ₹100 give exactly 10 Completed, 10 Declined, ₹0 left; a key sent twice (in sequence and at once) gives one Transfer and one Journal Entry; the Notifications go to the right Customers with the sender-facing reason.**
+- Who: Claude (the user delegated it).
+
 ---
 
 # Part I: Implementation
@@ -745,7 +806,7 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - Rejected: a covering index on `limit_tier` (the user's first idea): one row, and its primary key already serves the lookup.
 - Who: agreed (the user proposed the covering idea; Claude moved it to `transfer`).
 
-**I-10.5 The Transfer transaction's order:** idempotency key insert → resolve the Handle → refuse self → Transfer Maximum (no lock needed) → lock both Ledger Accounts in ascending id → insufficient Main Balance → Outflow → Inflow → Balance Cap → write the Transfer, Journal Entry, Postings and balances → outbox event. The response is written to the key row at the end of the same transaction.
+**I-10.5 (amended by S-12.6: the status checks are placed, and all sender-side checks come before all recipient-side ones) The Transfer transaction's order:** idempotency key insert → resolve the Handle → refuse self → Transfer Maximum (no lock needed) → lock both Ledger Accounts in ascending id → insufficient Main Balance → Outflow → Inflow → Balance Cap → write the Transfer, Journal Entry, Postings and balances → outbox event. The response is written to the key row at the end of the same transaction.
 - Who: agreed.
 
 **I-10.6 Small schema choices.** `wallet.status` and `wallet.limit_tier` have no defaults, so a forgotten value fails rather than quietly becoming OPEN or REGULAR; this breaks M1 provisioning until #35. `ck_*_outcome` ties Completed ⇔ Journal Entry ⇔ no reason. `ledger_discrepancy` has three kinds (account balance, unbalanced Journal Entry, whole ledger not zero) and one open row per subject (`uq_ledger_discrepancy_open`, so the hourly job doesn't duplicate). `wallet_app` gets `UPDATE (balance)` only, which is also what `SELECT … FOR UPDATE` needs.
@@ -944,3 +1005,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-11: 0.14 resolved, ADR-0012's platform code list amended with the four #34 codes.
 - 2026-11-11: #35 built on `m2/ledger` (stacked on `m2/idempotency`). Added I-13 and 0.15 (ADR-0006's single entry point, open). After the Sonnet review: I-13.12 and 0.16 (ADR-0012 code prefixes, open).
 - 2026-11-12: 0.15 and 0.16 resolved (ADR-0006 reworded; decline codes prefixed `WALLET_`). `Money` moved to `libs/money`. Added I-13.13; I-13.10 superseded; S-11.7 codes renamed.
+- 2026-11-12: #36 design session. Added S-12 (Transfer design); I-10.5 amended by S-12.6.

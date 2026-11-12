@@ -6,12 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.github.technoflask.flowpay.wallet.TestHttp;
+import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -264,12 +265,7 @@ class DevFundingAcceptanceTest {
         if (key != null) {
             request.header("Idempotency-Key", key);
         }
-        return request.exchange(
-                (req, res) ->
-                        new Response(
-                                res.getStatusCode().value(),
-                                res.getHeaders(),
-                                new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+        return request.exchange(TestHttp::read);
     }
 
     private String mainBalance(UUID customer) {
@@ -287,6 +283,4 @@ class DevFundingAcceptanceTest {
     private static String key() {
         return UUID.randomUUID().toString();
     }
-
-    record Response(int status, HttpHeaders headers, String body) {}
 }

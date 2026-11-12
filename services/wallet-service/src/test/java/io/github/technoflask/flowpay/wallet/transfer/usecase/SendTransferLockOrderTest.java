@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doAnswer;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
@@ -80,11 +81,7 @@ class SendTransferLockOrderTest {
     }
 
     private SendTransfer.Result sendAfter(CyclicBarrier start, Wallet from, Wallet to) {
-        try {
-            start.await(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
+        TestBarriers.awaitAll(start);
         return sendTransfer.send(from.customerId(), to.handle(), inr("10"), Optional.empty());
     }
 

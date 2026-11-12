@@ -13,6 +13,7 @@ import io.github.technoflask.flowpay.contracts.wallet.FundingDeclined;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
@@ -210,7 +211,7 @@ class FundWalletTest {
                 fundings.add(
                         CompletableFuture.supplyAsync(
                                 () -> {
-                                    await(start);
+                                    TestBarriers.awaitAll(start);
                                     return fundWallet.fund(target.customerId(), inr("10.01"));
                                 },
                                 threads));
@@ -257,14 +258,6 @@ class FundWalletTest {
                 .where(POSTING.LEDGER_ACCOUNT_ID.eq(account))
                 .fetchSingle()
                 .value1();
-    }
-
-    private static void await(CyclicBarrier barrier) {
-        try {
-            barrier.await(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static Money inr(String amount) {

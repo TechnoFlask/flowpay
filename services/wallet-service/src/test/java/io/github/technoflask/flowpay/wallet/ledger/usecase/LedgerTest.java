@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
@@ -246,7 +247,7 @@ class LedgerTest {
     private void lockAndHold(List<UUID> ids, CyclicBarrier start) {
         tx.executeWithoutResult(
                 status -> {
-                    await(start);
+                    TestBarriers.awaitAll(start);
                     ledger.lock(ids);
                     sleep(Duration.ofMillis(300));
                 });
@@ -289,14 +290,6 @@ class LedgerTest {
             }
         }
         return null;
-    }
-
-    private static void await(CyclicBarrier barrier) {
-        try {
-            barrier.await(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static void sleep(Duration duration) {

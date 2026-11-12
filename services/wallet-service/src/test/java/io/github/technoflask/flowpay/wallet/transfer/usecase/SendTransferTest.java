@@ -1,6 +1,5 @@
 package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
-import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Posting.POSTING;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Transfer.TRANSFER;
@@ -27,21 +26,11 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
-import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 import org.jooq.DSLContext;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,8 +44,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * #36's Transfer against the wallet database: one Journal Entry between the two Main Balances, the
- * Declines in their order, the cases that are not a Transfer, and the two concurrency criteria (no
- * deadlock in opposite directions, no overdraft from one Wallet).
+ * Declines in their order, the cases that are not a Transfer. The concurrency criteria are in
+ * {@link SendTransferConcurrencyTest}.
  */
 @SpringBootTest
 class SendTransferTest {
@@ -276,104 +265,6 @@ class SendTransferTest {
                 .isThrownBy(() -> send(asha, ravi.handle(), "-5", null));
     }
 
-    /**
-     * Opposite directions between the same two Wallets at once: the locks are taken in id order, so
-     * they queue instead of deadlocking, and no money is created or lost.
-     */
-    @Test
-    void oppositeTransfersBetweenTwoWalletsDoNotDeadlock() throws Exception {
-        fund(asha, "100");
-        fund(ravi, "100");
-        warmUp();
-        List<Supplier<SendTransfer.Result>> sends = new ArrayList<>();
-        // 8 at once: under the connection pool (10), so each holds a connection while it waits.
-        for (int i = 0; i < 4; i++) {
-            sends.add(() -> send(asha, ravi.handle(), "10", null));
-            sends.add(() -> send(ravi, asha.handle(), "10", null));
-        }
-
-        List<SendTransfer.Result> results = runAtOnce(sends);
-
-        assertThat(results)
-                .allSatisfy(r -> assertThat(r).isInstanceOf(SendTransfer.Completed.class));
-        for (Wallet wallet : List.of(asha, ravi)) {
-            UUID main = ledger.mainBalanceId(wallet.id());
-            assertThat(balance(main)).isEqualByComparingTo("100");
-            assertThat(sumOfPostings(main)).isEqualByComparingTo("100");
-        }
-    }
-
-    /**
-     * Many Transfers from one Wallet at once never overdraw it: each checks the balance under the
-     * lock the posting uses, so exactly as many complete as the money covers.
-     */
-    @Test
-    void concurrentTransfersFromOneWalletNeverOverdrawIt() throws Exception {
-        Wallet third = TestWallets.provision(provision, tx);
-        fund(asha, "50");
-        warmUp();
-        List<Supplier<SendTransfer.Result>> sends = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
-            Wallet to = i % 2 == 0 ? ravi : third;
-            sends.add(() -> send(asha, to.handle(), "10", null));
-        }
-
-        List<SendTransfer.Result> results = runAtOnce(sends);
-
-        assertThat(results).filteredOn(SendTransfer.Completed.class::isInstance).hasSize(5);
-        assertThat(results)
-                .filteredOn(SendTransfer.Declined.class::isInstance)
-                .hasSize(3)
-                .allSatisfy(
-                        r ->
-                                assertThat(r.transfer().declineReason())
-                                        .isEqualTo(
-                                                TransferDeclineReason
-                                                        .WALLET_INSUFFICIENT_MAIN_BALANCE));
-        UUID main = ledger.mainBalanceId(asha.id());
-        assertThat(balance(main)).isEqualByComparingTo("0");
-        assertThat(sumOfPostings(main)).isEqualByComparingTo("0");
-    }
-
-    /**
-     * One Transfer between two other Wallets before the threads start, so the first concurrent one
-     * doesn't pay for cold connections and query rendering while the others queue on its lock.
-     */
-    private void warmUp() {
-        Wallet from = TestWallets.provision(provision, tx);
-        Wallet to = TestWallets.provision(provision, tx);
-        fund(from, "1");
-        assertThat(send(from, to.handle(), "1", null)).isInstanceOf(SendTransfer.Completed.class);
-    }
-
-    private List<SendTransfer.Result> runAtOnce(List<Supplier<SendTransfer.Result>> sends)
-            throws Exception {
-        CyclicBarrier start = new CyclicBarrier(sends.size());
-        // One thread each: the barrier needs every party running at once.
-        ExecutorService threads = Executors.newFixedThreadPool(sends.size());
-        List<CompletableFuture<SendTransfer.Result>> futures = new ArrayList<>();
-        for (Supplier<SendTransfer.Result> send : sends) {
-            futures.add(
-                    CompletableFuture.supplyAsync(
-                            () -> {
-                                await(start);
-                                return send.get();
-                            },
-                            threads));
-        }
-        try {
-            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
-                    .get(60, TimeUnit.SECONDS);
-        } finally {
-            threads.shutdownNow();
-        }
-        List<SendTransfer.Result> results = new ArrayList<>();
-        for (CompletableFuture<SendTransfer.Result> future : futures) {
-            results.add(future.get());
-        }
-        return results;
-    }
-
     private SendTransfer.Result send(Wallet from, Handle to, String amount, String note) {
         return sendTransfer.send(from.customerId(), to, inr(amount), TransferNote.fromInput(note));
     }
@@ -385,29 +276,6 @@ class SendTransferTest {
 
     private OutboxRecord event(UUID transferId) {
         return dsl.selectFrom(OUTBOX).where(OUTBOX.AGGREGATE_ID.eq(transferId)).fetchSingle();
-    }
-
-    private BigDecimal balance(UUID account) {
-        return dsl.select(LEDGER_ACCOUNT.BALANCE)
-                .from(LEDGER_ACCOUNT)
-                .where(LEDGER_ACCOUNT.ID.eq(account))
-                .fetchSingle(LEDGER_ACCOUNT.BALANCE);
-    }
-
-    private BigDecimal sumOfPostings(UUID account) {
-        return dsl.select(DSL.sum(POSTING.AMOUNT))
-                .from(POSTING)
-                .where(POSTING.LEDGER_ACCOUNT_ID.eq(account))
-                .fetchSingle()
-                .value1();
-    }
-
-    private static void await(CyclicBarrier barrier) {
-        try {
-            barrier.await(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static Money inr(String amount) {

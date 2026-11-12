@@ -8,13 +8,15 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.github.technoflask.flowpay.wallet.TestBarriers;
+import io.github.technoflask.flowpay.wallet.TestHttp;
+import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -334,11 +336,7 @@ class TransferAcceptanceTest {
     }
 
     private Response sendAfter(CyclicBarrier start, String key, String request) {
-        try {
-            start.await(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
+        TestBarriers.awaitAll(start);
         return send(asha, key, request);
     }
 
@@ -353,24 +351,14 @@ class TransferAcceptanceTest {
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(request)
-                .exchange(TransferAcceptanceTest::response);
+                .exchange(TestHttp::read);
     }
 
     private Response get(Wallet caller, UUID id) {
         return http.get()
                 .uri(TRANSFERS + "/" + id)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(caller.customerId()))
-                .exchange(TransferAcceptanceTest::response);
-    }
-
-    private static Response response(
-            org.springframework.http.HttpRequest request,
-            RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response)
-            throws java.io.IOException {
-        return new Response(
-                response.getStatusCode().value(),
-                response.getHeaders(),
-                new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8));
+                .exchange(TestHttp::read);
     }
 
     private UUID idOf(Response response) {
@@ -411,6 +399,4 @@ class TransferAcceptanceTest {
     private static String key() {
         return UUID.randomUUID().toString();
     }
-
-    record Response(int status, HttpHeaders headers, String body) {}
 }

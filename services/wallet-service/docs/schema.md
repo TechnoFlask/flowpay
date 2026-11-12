@@ -59,7 +59,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 | `journal_entry` | One atomic, immutable money movement: just an id and `posted_at`. |
 | `posting` | A signed amount on one Ledger Account in one Journal Entry. Its `currency` is tied to the account's by a composite foreign key. |
 | `funding` | Money entering a Wallet. Completed (with its Journal Entry) or Declined (with a reason). |
-| `transfer` | Main Balance → Main Balance. Completed (one Journal Entry) or Declined (precise reason, and the broken Limit's value). Carries the sender's optional `note` (≤ 100 characters). |
+| `transfer` | Main Balance → Main Balance. Completed (one Journal Entry) or Declined (precise reason, and the broken Limit's value). Carries the sender's optional `note` (≤ 100 characters) and both parties' Handles as they were then, which is what each party is shown of the other, never a later Handle. |
 | `idempotency_key` | #34's stored responses, per Customer, kept 24 hours: the request's hash, then the status, body and replayed headers (`Content-Type`, `Location`) written at the end of the same transaction (`ck_idempotency_key_response`). |
 | `ledger_discrepancy` | Evidence from the reconciliation job, resolved by hand. |
 

@@ -104,6 +104,26 @@ class TransferAcceptanceTest {
         assertThat(mainBalance(ravi)).isEqualTo("250.00");
     }
 
+    /**
+     * Each party is shown the other's Handle as it was when the Transfer was made: a Customer who
+     * changed their Handle to get away from someone doesn't have the new one shown on old
+     * Transfers.
+     */
+    @Test
+    void anOldTransferKeepsTheHandlesItWasMadeWith() {
+        String raviOld = ravi.handle().value();
+        String ashaOld = asha.handle().value();
+        UUID id = idOf(send(asha, key(), body(raviOld, "10", null)));
+        String suffix = UUID.randomUUID().toString().substring(24);
+        TestWallets.changeHandle(ravi.id(), "ravi.new." + suffix + "@flowpay");
+        TestWallets.changeHandle(asha.id(), "asha.new." + suffix + "@flowpay");
+
+        assertThat(json.readTree(get(asha, id).body()).get("counterpartyHandle").asString())
+                .isEqualTo(raviOld);
+        assertThat(json.readTree(get(ravi, id).body()).get("counterpartyHandle").asString())
+                .isEqualTo(ashaOld);
+    }
+
     /** A Transfer is visible to its two parties only, and 404 is all a stranger learns. */
     @Test
     void aStrangerCannotTellATransferFromOneThatDoesNotExist() {

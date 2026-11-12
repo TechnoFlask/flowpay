@@ -1,17 +1,16 @@
 package io.github.technoflask.flowpay.wallet.transfer.persistence;
 
-import static io.github.technoflask.flowpay.wallet.jooq.tables.Handle.HANDLE;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Transfer.TRANSFER;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
-import io.github.technoflask.flowpay.wallet.jooq.tables.Handle;
 import io.github.technoflask.flowpay.wallet.jooq.tables.Wallet;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -36,21 +35,18 @@ public class TransferRepository {
     private final DSLContext dsl;
 
     /**
-     * A Transfer with both parties as they are now: their Customers (whom a policy decides on) and
-     * their current Handles (what a Customer is shown).
+     * A Transfer with its two parties' Customers, whom the policy decides on. The Handles each
+     * party is shown are the Transfer's own, from when it was made.
      */
-    public record WithParties(
-            Transfer transfer,
-            UUID senderCustomerId,
-            String senderHandle,
-            UUID recipientCustomerId,
-            String recipientHandle) {}
+    public record WithParties(Transfer transfer, UUID senderCustomerId, UUID recipientCustomerId) {}
 
     public void insert(Transfer transfer) {
         dsl.insertInto(TRANSFER)
                 .set(TRANSFER.ID, transfer.id())
                 .set(TRANSFER.SENDER_WALLET_ID, transfer.senderWalletId())
                 .set(TRANSFER.RECIPIENT_WALLET_ID, transfer.recipientWalletId())
+                .set(TRANSFER.SENDER_HANDLE, transfer.senderHandle().value())
+                .set(TRANSFER.RECIPIENT_HANDLE, transfer.recipientHandle().value())
                 .set(TRANSFER.AMOUNT, transfer.amount().amount())
                 .set(TRANSFER.CURRENCY, transfer.amount().currency().name())
                 .set(TRANSFER.STATUS, transfer.status().name())
@@ -75,25 +71,13 @@ public class TransferRepository {
     public Optional<WithParties> findForParty(UUID transferId, UUID customerId) {
         Wallet sender = WALLET.as("sender");
         Wallet recipient = WALLET.as("recipient");
-        Handle senderHandle = HANDLE.as("sender_handle");
-        Handle recipientHandle = HANDLE.as("recipient_handle");
         return dsl.select(TRANSFER.asterisk())
-                .select(
-                        sender.CUSTOMER_ID,
-                        senderHandle.HANDLE_,
-                        recipient.CUSTOMER_ID,
-                        recipientHandle.HANDLE_)
+                .select(sender.CUSTOMER_ID, recipient.CUSTOMER_ID)
                 .from(TRANSFER)
                 .join(sender)
                 .on(sender.ID.eq(TRANSFER.SENDER_WALLET_ID))
                 .join(recipient)
                 .on(recipient.ID.eq(TRANSFER.RECIPIENT_WALLET_ID))
-                .join(senderHandle)
-                .on(senderHandle.WALLET_ID.eq(sender.ID))
-                .and(senderHandle.RETIRED_AT.isNull())
-                .join(recipientHandle)
-                .on(recipientHandle.WALLET_ID.eq(recipient.ID))
-                .and(recipientHandle.RETIRED_AT.isNull())
                 .where(TRANSFER.ID.eq(transferId))
                 .and(sender.CUSTOMER_ID.eq(customerId).or(recipient.CUSTOMER_ID.eq(customerId)))
                 .fetchOptional(
@@ -101,9 +85,7 @@ public class TransferRepository {
                                 new WithParties(
                                         transfer(row),
                                         row.get(sender.CUSTOMER_ID),
-                                        row.get(senderHandle.HANDLE_),
-                                        row.get(recipient.CUSTOMER_ID),
-                                        row.get(recipientHandle.HANDLE_)));
+                                        row.get(recipient.CUSTOMER_ID)));
     }
 
     private static Transfer transfer(Record row) {
@@ -115,6 +97,8 @@ public class TransferRepository {
                 row.get(TRANSFER.ID),
                 row.get(TRANSFER.SENDER_WALLET_ID),
                 row.get(TRANSFER.RECIPIENT_WALLET_ID),
+                new Handle(row.get(TRANSFER.SENDER_HANDLE)),
+                new Handle(row.get(TRANSFER.RECIPIENT_HANDLE)),
                 new Money(row.get(TRANSFER.AMOUNT), currency),
                 TransferStatus.valueOf(row.get(TRANSFER.STATUS)),
                 reason == null ? null : TransferDeclineReason.valueOf(reason),

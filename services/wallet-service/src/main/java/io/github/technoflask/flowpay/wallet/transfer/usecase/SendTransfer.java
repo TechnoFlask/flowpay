@@ -69,20 +69,15 @@ public class SendTransfer {
         Transfer transfer();
     }
 
-    /**
-     * The money is in the recipient's Main Balance.
-     *
-     * @param recipientHandle the Handle it was sent to, the recipient's current one
-     */
-    public record Completed(Transfer transfer, Handle recipientHandle) implements Result {}
+    /** The money is in the recipient's Main Balance. */
+    public record Completed(Transfer transfer) implements Result {}
 
     /**
      * Nothing moved; the Transfer is recorded with its reason.
      *
      * @param decline what the sender may be told
      */
-    public record Declined(Transfer transfer, Handle recipientHandle, SenderDecline decline)
-            implements Result {}
+    public record Declined(Transfer transfer, SenderDecline decline) implements Result {}
 
     /**
      * @param amount positive; the API validates it first
@@ -138,8 +133,7 @@ public class SendTransfer {
 
         JournalEntry entry = JournalEntry.move(amount, senderMain, recipientMain, now);
         ledger.post(locked, entry);
-        Transfer transfer =
-                Transfer.completed(sender.id(), recipient.id(), amount, theNote, entry.id(), now);
+        Transfer transfer = Transfer.completed(sender, recipient, amount, theNote, entry.id(), now);
         transfers.insert(transfer);
         outbox.append(
                 new OutboxEvent(
@@ -151,10 +145,10 @@ public class SendTransfer {
                                 transfer.id(),
                                 sender.id(),
                                 sender.customerId(),
-                                sender.handle().value(),
+                                transfer.senderHandle().value(),
                                 recipient.id(),
                                 recipient.customerId(),
-                                recipient.handle().value(),
+                                transfer.recipientHandle().value(),
                                 amount.toPlainString(),
                                 amount.currency().name(),
                                 theNote == null ? null : theNote.value())));
@@ -164,7 +158,7 @@ public class SendTransfer {
                 amount,
                 sender.id(),
                 recipient.id());
-        return new Completed(transfer, recipient.handle());
+        return new Completed(transfer);
     }
 
     private Declined decline(
@@ -174,8 +168,7 @@ public class SendTransfer {
             TransferNote note,
             TransferChecks.Decline decline,
             Instant now) {
-        Transfer transfer =
-                Transfer.declined(sender.id(), recipient.id(), amount, note, decline, now);
+        Transfer transfer = Transfer.declined(sender, recipient, amount, note, decline, now);
         transfers.insert(transfer);
         SenderDecline shown = transfer.senderDecline().orElseThrow();
         outbox.append(
@@ -188,7 +181,7 @@ public class SendTransfer {
                                 transfer.id(),
                                 sender.id(),
                                 sender.customerId(),
-                                recipient.handle().value(),
+                                transfer.recipientHandle().value(),
                                 amount.toPlainString(),
                                 amount.currency().name(),
                                 shown.reason().name())));
@@ -199,7 +192,7 @@ public class SendTransfer {
                 sender.id(),
                 recipient.id(),
                 decline.reason());
-        return new Declined(transfer, recipient.handle(), shown);
+        return new Declined(transfer, shown);
     }
 
     private UUID mainBalanceId(Wallet wallet) {

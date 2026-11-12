@@ -92,6 +92,8 @@ public class WalletConstraints {
                     entry("uq_transfer_journal_entry", INVARIANT_BREACH),
                     entry("fk_transfer_sender_wallet", INVARIANT_BREACH),
                     entry("fk_transfer_recipient_wallet", INVARIANT_BREACH),
+                    entry("fk_transfer_sender_handle", INVARIANT_BREACH),
+                    entry("fk_transfer_recipient_handle", INVARIANT_BREACH),
                     entry("fk_transfer_journal_entry", INVARIANT_BREACH),
                     entry("ck_idempotency_key_request_hash", INVARIANT_BREACH),
                     entry("ck_idempotency_key_response_status", INVARIANT_BREACH),

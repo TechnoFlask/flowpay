@@ -8,6 +8,7 @@ import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository.WithParties;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,14 +36,14 @@ public class GetTransfer {
     }
 
     /**
-     * @param counterpartyHandle the other party's current Handle
+     * @param counterpartyHandle the other party's Handle when the Transfer was made
      * @param decline what the sender may be told, for a Declined Transfer; only its sender ever
      *     sees one
      */
     public record View(
             Transfer transfer,
             Direction direction,
-            String counterpartyHandle,
+            Handle counterpartyHandle,
             Optional<SenderDecline> decline) {
 
         public View {
@@ -50,6 +51,18 @@ public class GetTransfer {
             Objects.requireNonNull(direction, "direction");
             Objects.requireNonNull(counterpartyHandle, "counterpartyHandle");
             Objects.requireNonNull(decline, "decline");
+        }
+
+        /** As its sender sees it: the recipient's Handle, and the decline they may be told. */
+        public static View forSender(Transfer transfer) {
+            return new View(
+                    transfer, Direction.SENT, transfer.recipientHandle(), transfer.senderDecline());
+        }
+
+        /** As its recipient sees it: the sender's Handle, and never a decline. */
+        public static View forRecipient(Transfer transfer) {
+            return new View(
+                    transfer, Direction.RECEIVED, transfer.senderHandle(), Optional.empty());
         }
     }
 
@@ -77,11 +90,8 @@ public class GetTransfer {
     }
 
     private static View view(WithParties found, UUID customerId) {
-        boolean sent = found.senderCustomerId().equals(customerId);
-        return new View(
-                found.transfer(),
-                sent ? Direction.SENT : Direction.RECEIVED,
-                sent ? found.recipientHandle() : found.senderHandle(),
-                sent ? found.transfer().senderDecline() : Optional.empty());
+        return found.senderCustomerId().equals(customerId)
+                ? View.forSender(found.transfer())
+                : View.forRecipient(found.transfer());
     }
 }

@@ -215,6 +215,11 @@ CREATE TABLE transfer (
     id                  uuid        NOT NULL DEFAULT uuidv7(),
     sender_wallet_id    uuid        NOT NULL,
     recipient_wallet_id uuid        NOT NULL,
+    -- Each party's Handle when the Transfer was made: what the other party is shown, then and later.
+    -- Never the current one: a Customer who changed their Handle to get away from someone must not
+    -- have the new one shown on an old Transfer.
+    sender_handle       text        NOT NULL,
+    recipient_handle    text        NOT NULL,
     amount              numeric     NOT NULL,
     currency            text        NOT NULL,
     status              text        NOT NULL,
@@ -252,6 +257,9 @@ CREATE TABLE transfer (
     CONSTRAINT uq_transfer_journal_entry UNIQUE (journal_entry_id),
     CONSTRAINT fk_transfer_sender_wallet FOREIGN KEY (sender_wallet_id) REFERENCES wallet (id),
     CONSTRAINT fk_transfer_recipient_wallet FOREIGN KEY (recipient_wallet_id) REFERENCES wallet (id),
+    -- A Handle is never deleted or reassigned, so it identifies its Wallet for ever.
+    CONSTRAINT fk_transfer_sender_handle FOREIGN KEY (sender_handle) REFERENCES handle (handle),
+    CONSTRAINT fk_transfer_recipient_handle FOREIGN KEY (recipient_handle) REFERENCES handle (handle),
     CONSTRAINT fk_transfer_journal_entry FOREIGN KEY (journal_entry_id) REFERENCES journal_entry (id)
 );
 

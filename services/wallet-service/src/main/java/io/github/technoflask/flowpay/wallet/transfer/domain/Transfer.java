@@ -2,6 +2,8 @@ package io.github.technoflask.flowpay.wallet.transfer.domain;
 
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -11,7 +13,8 @@ import java.util.UUID;
  * Money moved from one Customer's Main Balance to another's: Completed, with the one Journal Entry
  * that moved it, or Declined, with its precise reason and no Journal Entry. Decided in one
  * transaction; there is no Pending. It names Wallets, never Ledger Accounts: a Transfer is Main
- * Balance to Main Balance by definition.
+ * Balance to Main Balance by definition. Each party is shown the other's Handle as it was then,
+ * never a later one.
  *
  * <p>The constructor holds the rules of {@code transfer}'s CHECKs.
  *
@@ -19,6 +22,8 @@ import java.util.UUID;
  *     {@link #senderDecline()})
  * @param limitValue the broken Limit's value at the time, set exactly for a Limit reason, so a
  *     later change to the Limit does not make the decline look wrong
+ * @param senderHandle the sender's Handle when the Transfer was made
+ * @param recipientHandle the recipient's Handle when the Transfer was made, the one it was sent to
  * @param note the sender's note, or null
  * @param journalEntryId set exactly when Completed
  */
@@ -26,6 +31,8 @@ public record Transfer(
         UUID id,
         UUID senderWalletId,
         UUID recipientWalletId,
+        Handle senderHandle,
+        Handle recipientHandle,
         Money amount,
         TransferStatus status,
         TransferDeclineReason declineReason,
@@ -38,6 +45,8 @@ public record Transfer(
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(senderWalletId, "senderWalletId");
         Objects.requireNonNull(recipientWalletId, "recipientWalletId");
+        Objects.requireNonNull(senderHandle, "senderHandle");
+        Objects.requireNonNull(recipientHandle, "recipientHandle");
         Objects.requireNonNull(amount, "amount");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(createdAt, "createdAt");
@@ -68,16 +77,18 @@ public record Transfer(
 
     /** A Transfer whose Journal Entry has been posted; it has its identity before it is saved. */
     public static Transfer completed(
-            UUID senderWalletId,
-            UUID recipientWalletId,
+            Wallet sender,
+            Wallet recipient,
             Money amount,
             TransferNote note,
             UUID journalEntryId,
             Instant now) {
         return new Transfer(
                 UuidV7.generate(),
-                senderWalletId,
-                recipientWalletId,
+                sender.id(),
+                recipient.id(),
+                sender.handle(),
+                recipient.handle(),
                 amount,
                 TransferStatus.COMPLETED,
                 null,
@@ -89,16 +100,18 @@ public record Transfer(
 
     /** A Transfer refused for the decline's reason; no money moved. */
     public static Transfer declined(
-            UUID senderWalletId,
-            UUID recipientWalletId,
+            Wallet sender,
+            Wallet recipient,
             Money amount,
             TransferNote note,
             TransferChecks.Decline decline,
             Instant now) {
         return new Transfer(
                 UuidV7.generate(),
-                senderWalletId,
-                recipientWalletId,
+                sender.id(),
+                recipient.id(),
+                sender.handle(),
+                recipient.handle(),
                 amount,
                 TransferStatus.DECLINED,
                 decline.reason(),

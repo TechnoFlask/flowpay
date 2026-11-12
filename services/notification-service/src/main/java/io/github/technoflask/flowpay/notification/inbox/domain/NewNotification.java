@@ -83,4 +83,56 @@ public record NewNotification(
                 NotificationTemplates.fundingDeclined(amount, reason),
                 occurredAt);
     }
+
+    public static NewNotification transferSent(
+            UUID sourceEventId,
+            OffsetDateTime occurredAt,
+            UUID senderCustomerId,
+            Amount amount,
+            String recipientHandle,
+            String note) {
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(recipientHandle, "recipientHandle");
+        return new NewNotification(
+                senderCustomerId,
+                sourceEventId,
+                NotificationType.TRANSFER_SENT,
+                NotificationTemplates.transferSent(amount, recipientHandle, note),
+                occurredAt);
+    }
+
+    public static NewNotification transferReceived(
+            UUID sourceEventId,
+            OffsetDateTime occurredAt,
+            UUID recipientCustomerId,
+            Amount amount,
+            String senderHandle,
+            String note) {
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(senderHandle, "senderHandle");
+        return new NewNotification(
+                recipientCustomerId,
+                sourceEventId,
+                NotificationType.TRANSFER_RECEIVED,
+                NotificationTemplates.transferReceived(amount, senderHandle, note),
+                occurredAt);
+    }
+
+    /** Only ever to the sender: the recipient is never told about a declined incoming Transfer. */
+    public static NewNotification transferDeclined(
+            UUID sourceEventId,
+            OffsetDateTime occurredAt,
+            UUID senderCustomerId,
+            Amount amount,
+            String recipientHandle,
+            String reason) {
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(recipientHandle, "recipientHandle");
+        return new NewNotification(
+                senderCustomerId,
+                sourceEventId,
+                NotificationType.TRANSFER_DECLINED,
+                NotificationTemplates.transferDeclined(amount, recipientHandle, reason),
+                occurredAt);
+    }
 }

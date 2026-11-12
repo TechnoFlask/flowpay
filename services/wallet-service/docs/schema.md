@@ -59,7 +59,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 | `journal_entry` | One atomic, immutable money movement: just an id and `posted_at`. |
 | `posting` | A signed amount on one Ledger Account in one Journal Entry. Its `currency` is tied to the account's by a composite foreign key. |
 | `funding` | Money entering a Wallet. Completed (with its Journal Entry) or Declined (with a reason). |
-| `transfer` | Main Balance → Main Balance. Completed (one Journal Entry) or Declined (precise reason, and the broken Limit's value). |
+| `transfer` | Main Balance → Main Balance. Completed (one Journal Entry) or Declined (precise reason, and the broken Limit's value). Carries the sender's optional `note` (≤ 100 characters). |
 | `idempotency_key` | #34's stored responses, per Customer, kept 24 hours: the request's hash, then the status, body and replayed headers (`Content-Type`, `Location`) written at the end of the same transaction (`ck_idempotency_key_response`). |
 | `ledger_discrepancy` | Evidence from the reconciliation job, resolved by hand. |
 
@@ -81,6 +81,7 @@ Amounts, currencies and Handles are validated in Java before they reach these ta
 | `ck_transfer_amount_scale`, `ck_funding_amount_scale`, `ck_posting_amount_scale` | Validation gap | More decimals than the currency allows | 422 |
 | `ck_transfer_currency`, `ck_funding_currency` | Validation gap | A currency other than INR | 422 |
 | `ck_transfer_not_self` | Validation gap | Sending to your own Wallet got past validation | 422 |
+| `ck_transfer_note` | Validation gap | A note that is blank, untrimmed, over 100 characters or has control characters got past validation | 422 |
 | `ck_idempotency_key_length` | Validation gap | An empty or over-long `Idempotency-Key` got past Java's check (which answers 400 first) | 422 |
 | `pk_ledger_account`, `pk_journal_entry`, `pk_transfer`, `pk_funding`, `pk_ledger_discrepancy` | Invariant breach | The app reused an id | 500, alert |
 | `pk_posting` | Invariant breach | Two Postings on one account in one Journal Entry | 500, alert |

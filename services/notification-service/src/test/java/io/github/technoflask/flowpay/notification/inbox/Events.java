@@ -2,6 +2,8 @@ package io.github.technoflask.flowpay.notification.inbox;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import io.github.technoflask.flowpay.contracts.wallet.TransferCompleted;
+import io.github.technoflask.flowpay.contracts.wallet.TransferDeclined;
 import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -24,6 +26,7 @@ import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.util.function.SingletonSupplier;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Publishes events the way Debezium's Outbox Event Router does: a plain producer, the aggregate ID
@@ -33,6 +36,7 @@ public final class Events {
 
     public static final String KYC_TOPIC = "flowpay.kyc.application";
     public static final String WALLET_TOPIC = "flowpay.wallet.wallet";
+    public static final String TRANSFER_TOPIC = "flowpay.wallet.transfer";
 
     private static final Supplier<KafkaProducer<String, String>> PRODUCER =
             SingletonSupplier.of(
@@ -138,6 +142,69 @@ public final class Events {
                  "currency": "INR", "reason": "%s"}
                 """
                         .formatted(UUID.randomUUID(), walletId, customerId, amount, reason));
+    }
+
+    /**
+     * The Transfer events are built from wallet's own contract records, not written by hand, so a
+     * renamed field breaks this test as it would break production.
+     */
+    private static final JsonMapper CONTRACTS = JsonMapper.builder().build();
+
+    /** A Completed Transfer from one Customer to another, keyed by the Transfer. */
+    public static ProducerRecord<String, String> transferCompleted(
+            UUID transferId,
+            UUID id,
+            OffsetDateTime time,
+            UUID senderCustomerId,
+            String senderHandle,
+            UUID recipientCustomerId,
+            String recipientHandle,
+            String amount,
+            String note) {
+        return event(
+                TRANSFER_TOPIC,
+                transferId,
+                id,
+                TransferCompleted.TYPE,
+                time,
+                CONTRACTS.writeValueAsString(
+                        new TransferCompleted(
+                                transferId,
+                                UUID.randomUUID(),
+                                senderCustomerId,
+                                senderHandle,
+                                UUID.randomUUID(),
+                                recipientCustomerId,
+                                recipientHandle,
+                                amount,
+                                "INR",
+                                note)));
+    }
+
+    /** A Declined Transfer, with the reason as the sender may see it. */
+    public static ProducerRecord<String, String> transferDeclined(
+            UUID transferId,
+            UUID id,
+            OffsetDateTime time,
+            UUID senderCustomerId,
+            String recipientHandle,
+            String amount,
+            String reason) {
+        return event(
+                TRANSFER_TOPIC,
+                transferId,
+                id,
+                TransferDeclined.TYPE,
+                time,
+                CONTRACTS.writeValueAsString(
+                        new TransferDeclined(
+                                transferId,
+                                UUID.randomUUID(),
+                                senderCustomerId,
+                                recipientHandle,
+                                amount,
+                                "INR",
+                                reason)));
     }
 
     /** Now, at the database's precision. */

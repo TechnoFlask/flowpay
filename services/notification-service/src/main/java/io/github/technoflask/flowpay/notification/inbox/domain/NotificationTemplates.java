@@ -4,7 +4,9 @@ package io.github.technoflask.flowpay.notification.inbox.domain;
  * One text-block template per event type. A body is rendered once, when its event is processed, and
  * stored: changing a template here never rewrites what a Customer was already told.
  *
- * <p>Templates never take PII. Events carry none, and the generated Handle is not PII.
+ * <p>Templates never take PII from FlowPay's side. Events carry none, and the generated Handle is
+ * not PII. A Transfer's note is the exception in kind: it is what the sender chose to write to the
+ * recipient, shown to both as written.
  */
 final class NotificationTemplates {
 
@@ -29,6 +31,18 @@ final class NotificationTemplates {
     private static final String FUNDING_DECLINED =
             """
             We couldn't add %s to your Wallet%s""";
+
+    private static final String TRANSFER_SENT =
+            """
+            You sent %s to %s.%s""";
+
+    private static final String TRANSFER_RECEIVED =
+            """
+            %s sent you %s.%s""";
+
+    private static final String TRANSFER_DECLINED =
+            """
+            We couldn't send %s to %s%s""";
 
     private NotificationTemplates() {}
 
@@ -61,5 +75,37 @@ final class NotificationTemplates {
                     case null, default -> ".";
                 };
         return FUNDING_DECLINED.formatted(amount.display(), because);
+    }
+
+    static String transferSent(Amount amount, String recipientHandle, String note) {
+        return TRANSFER_SENT.formatted(amount.display(), recipientHandle, noteSuffix(note));
+    }
+
+    static String transferReceived(Amount amount, String senderHandle, String note) {
+        return TRANSFER_RECEIVED.formatted(senderHandle, amount.display(), noteSuffix(note));
+    }
+
+    /**
+     * @param reason the sender-facing reason from {@code TransferDeclined}, never a precise
+     *     recipient-side one; one this version does not know gets the message without a reason
+     */
+    static String transferDeclined(Amount amount, String recipientHandle, String reason) {
+        String because =
+                switch (reason) {
+                    case "WALLET_INSUFFICIENT_MAIN_BALANCE" ->
+                            ": your Main Balance is less than the amount.";
+                    case "WALLET_TRANSFER_MAXIMUM_EXCEEDED" ->
+                            ": it is more than a single Transfer may carry.";
+                    case "WALLET_OUTFLOW_LIMIT_EXCEEDED" ->
+                            ": it would take you over your Outflow Limit.";
+                    case "WALLET_SENDER_NOT_OPEN" -> ": your Wallet is not open.";
+                    case "WALLET_RECIPIENT_CANNOT_RECEIVE" -> ": the recipient can't receive it.";
+                    case null, default -> ".";
+                };
+        return TRANSFER_DECLINED.formatted(amount.display(), recipientHandle, because);
+    }
+
+    private static String noteSuffix(String note) {
+        return note == null || note.isBlank() ? "" : " Note: \"" + note + "\"";
     }
 }

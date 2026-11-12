@@ -49,6 +49,7 @@ public class WalletConstraints {
                     entry("ck_transfer_currency", VALIDATION_GAP),
                     entry("ck_funding_currency", VALIDATION_GAP),
                     entry("ck_transfer_not_self", VALIDATION_GAP),
+                    entry("ck_transfer_note", VALIDATION_GAP),
                     entry("ck_idempotency_key_length", VALIDATION_GAP),
                     entry("ck_wallet_status", INVARIANT_BREACH),
                     entry("fk_wallet_limit_tier", INVARIANT_BREACH),

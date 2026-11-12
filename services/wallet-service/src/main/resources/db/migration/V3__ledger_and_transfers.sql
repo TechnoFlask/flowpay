@@ -222,9 +222,17 @@ CREATE TABLE transfer (
     -- The broken Limit's value at the time, so a later change doesn't make the decline look wrong.
     limit_value         numeric,
     journal_entry_id    uuid,
+    -- The sender's optional note to the recipient: trimmed, absent rather than blank.
+    note                text,
     -- When the Transfer was decided (Completed or Declined); one transaction, one instant.
     created_at          timestamptz NOT NULL,
     CONSTRAINT pk_transfer PRIMARY KEY (id),
+    -- char_length counts characters (code points), as Java's validation does, not bytes. The control
+    -- characters are spelled out (Unicode Cc, as Java's check), not [[:cntrl:]], whose meaning
+    -- depends on the database's locale.
+    CONSTRAINT ck_transfer_note CHECK (
+        char_length(note) BETWEEN 1 AND 100 AND note = btrim(note)
+        AND note !~ '[\x01-\x1f\x7f-\x9f]'),
     CONSTRAINT ck_transfer_not_self CHECK (sender_wallet_id <> recipient_wallet_id),
     CONSTRAINT ck_transfer_amount_positive CHECK (amount > 0),
     CONSTRAINT ck_transfer_currency CHECK (currency IN ('INR')),

@@ -84,8 +84,6 @@ public class FundWallet {
         }
         Wallet wallet =
                 wallets.findByCustomer(customerId).orElseThrow(WalletNotFoundException::new);
-        // Postgres keeps microseconds: truncated, the returned Funding equals the row.
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
         UUID mainBalanceId =
                 ledger.mainBalanceId(wallet.id())
@@ -96,6 +94,10 @@ public class FundWallet {
         UUID clearingId =
                 ledger.systemAccountId(LedgerAccountKind.FUNDING_CLEARING, amount.currency());
         LockedLedgerAccounts locked = ledger.lock(List.of(clearingId, mainBalanceId));
+        // Taken once the locks are held, so it is the instant of the decision, never earlier than
+        // a movement that committed ahead of it. Postgres keeps microseconds: truncated, the
+        // returned Funding equals the row.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         LedgerAccount mainBalance = locked.get(mainBalanceId);
         if (mainBalance.currency() != amount.currency()) {
             throw new IllegalArgumentException(

@@ -49,6 +49,10 @@ A Transfer whose money moved. It always has exactly one Journal Entry.
 A Transfer refused for a business reason (insufficient Main Balance, a limit, or the recipient's state). It is recorded with its reason and has no Journal Entry.
 _Avoid_: Failed transfer (reserved for technical failure)
 
+**Note**:
+The sender's optional short message to the recipient on a Transfer (at most 100 characters, one line). Both Customers see it.
+_Avoid_: Description, memo, remark
+
 **Funding**:
 Money entering a Wallet from outside FlowPay.
 _Avoid_: Top-up (reserved for the future bank-backed Funding source), deposit, injection

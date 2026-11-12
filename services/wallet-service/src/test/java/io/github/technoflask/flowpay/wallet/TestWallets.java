@@ -25,6 +25,29 @@ public final class TestWallets {
     }
 
     /**
+     * Retires the Wallet's current Handle and gives it a new one, as {@code wallet_migrator}: the
+     * one-time Handle change is not built yet, so {@code wallet_app} cannot do it.
+     */
+    public static void changeHandle(UUID walletId, String newHandle) {
+        try (CloseableDSLContext migrator =
+                DSL.using(
+                        ServicePostgres.jdbcUrl("wallet"), "wallet_migrator", "wallet_migrator")) {
+            migrator.transaction(
+                    config -> {
+                        DSL.using(config)
+                                .execute(
+                                        "UPDATE handle SET retired_at = now() WHERE wallet_id = {0}"
+                                                + " AND retired_at IS NULL",
+                                        DSL.val(walletId));
+                        DSL.using(config)
+                                .execute(
+                                        "INSERT INTO handle (handle, wallet_id) VALUES ({0}, {1})",
+                                        DSL.val(newHandle), DSL.val(walletId));
+                    });
+        }
+    }
+
+    /**
      * Sets the status as {@code wallet_migrator}: nothing in M2 changes it, so {@code wallet_app}
      * has no UPDATE on {@code wallet}.
      */

@@ -36,6 +36,24 @@ class HandleTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new Handle(value));
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "lucky.comet.04217@flowpay",
+                "Lucky.Comet.04217@FlowPay",
+                "  lucky.comet.04217@flowpay\t",
+                "LUCKY.COMET.04217@FLOWPAY"
+            })
+    void typedInputIgnoresCaseAndSurroundingSpace(String input) {
+        assertThat(Handle.fromInput(input)).isEqualTo(new Handle("lucky.comet.04217@flowpay"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"lucky.comet.04217", "lucky comet@flowpay", "@flowpay", ""})
+    void typedInputStillNeedsTheWholeHandle(String input) {
+        assertThatIllegalArgumentException().isThrownBy(() -> Handle.fromInput(input));
+    }
+
     @Test
     void acceptsTheLongestFormat() {
         assertThat(new Handle("abcdefghijklmnopqrstuvwxyz123456@flowpay").value()).hasSize(40);

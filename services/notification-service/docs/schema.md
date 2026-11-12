@@ -37,7 +37,7 @@ No client input reaches these tables: Notifications come from events, and markin
 
 ## Events consumed
 
-One listener, consumer group `notification-service.notify-customer`, on `flowpay.kyc.application` and `flowpay.wallet.wallet`. Other types on those topics are skipped ([ADR-0011](../../../docs/adr/0011-event-visibility-and-skipping-unhandled-types.md)). The recipient is the payload's `customerId`, and `occurred_at` is `ce_time`. An event without a valid `ce_time` goes to the DLT.
+One listener, consumer group `notification-service.notify-customer`, on `flowpay.kyc.application`, `flowpay.wallet.wallet` and `flowpay.wallet.transfer`. Other types on those topics are skipped ([ADR-0011](../../../docs/adr/0011-event-visibility-and-skipping-unhandled-types.md)). The recipient is the payload's `customerId`, and `occurred_at` is `ce_time`. An event without a valid `ce_time` goes to the DLT.
 
 | Event | `type` | Body (one text-block template each) |
 |---|---|---|
@@ -47,12 +47,12 @@ One listener, consumer group `notification-service.notify-customer`, on `flowpay
 
 ### M2 (added by [V2](../src/main/resources/db/migration/V2__m2_notification_types.sql), #33)
 
-`type` is per Notification, not per event: `TransferCompleted` notifies two Customers with different messages. The Funding events are wired (#35); the Transfer events arrive with #36. All of them come on `flowpay.wallet.wallet`, keyed by the Wallet. Amounts are shown the Indian way (`₹1,50,000.00`); an unknown `FundingDeclined` reason gets the message without a reason.
+`type` is per Notification, not per event: `TransferCompleted` notifies two Customers with different messages. The Funding events (#35) come on `flowpay.wallet.wallet`, keyed by the Wallet; the Transfer events (#36) on `flowpay.wallet.transfer`, keyed by the Transfer, so the two may arrive in either order (no event carries a balance, so no message is wrong for it). `TransferCompleted` adds both Notifications in its one inbox transaction. A Transfer's note, when there is one, is shown to both Customers as the sender wrote it. Amounts are shown the Indian way (`₹1,50,000.00`); an unknown `FundingDeclined` reason gets the message without a reason.
 
 | Event | Recipient (`customerId` field) | `type` | Body |
 |---|---|---|---|
-| `TransferCompleted` v1 | `senderCustomerId` | `TRANSFER_SENT` | ₹… sent to the recipient's Handle |
-| `TransferCompleted` v1 | `recipientCustomerId` | `TRANSFER_RECEIVED` | ₹… received from the sender's Handle |
+| `TransferCompleted` v1 | `senderCustomerId` | `TRANSFER_SENT` | ₹… sent to the recipient's Handle, with the note |
+| `TransferCompleted` v1 | `recipientCustomerId` | `TRANSFER_RECEIVED` | ₹… received from the sender's Handle, with the note |
 | `TransferDeclined` v1 | `senderCustomerId` | `TRANSFER_DECLINED` | ₹… to the Handle was declined, with the sender-facing reason. The recipient is never notified |
 | `FundingCompleted` v1 | `customerId` | `FUNDING_COMPLETED` | ₹… added to your Wallet |
 | `FundingDeclined` v1 | `customerId` | `FUNDING_DECLINED` | ₹… could not be added, with the reason |

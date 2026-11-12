@@ -8,6 +8,7 @@ import io.github.technoflask.flowpay.platform.idempotency.Idempotent;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.funding.usecase.WalletNotFoundException;
+import io.github.technoflask.flowpay.wallet.wallet.api.AmountInput;
 import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -24,11 +25,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.core.JsonParser;
-import tools.jackson.core.JsonToken;
-import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.annotation.JsonDeserialize;
-import tools.jackson.databind.deser.std.StdDeserializer;
 
 /**
  * Funds the caller's own Wallet from nowhere, for development (#35): M2 has no payment gateway, and
@@ -48,13 +45,6 @@ import tools.jackson.databind.deser.std.StdDeserializer;
 @RequiredArgsConstructor
 class DevFundingController {
 
-    /**
-     * A positive amount with at most two decimals (INR, the only currency) and at most twelve
-     * integer digits, without leading zeros or an exponent: {@code "500"}, {@code "0.50"}, {@code
-     * "1500.75"}. A currency with another scale would need this to follow the currency.
-     */
-    static final String AMOUNT = "^(?!0+(?:\\.0+)?$)(?:0|[1-9][0-9]{0,11})(?:\\.[0-9]{1,2})?$";
-
     private final FundWallet fundWallet;
 
     /**
@@ -63,35 +53,11 @@ class DevFundingController {
      */
     record FundingRequest(
             @NotNull
-                    @JsonDeserialize(using = JsonStringOnly.class)
-                    @Pattern(
-                            regexp = AMOUNT,
-                            message =
-                                    "must be a positive decimal string with at most 2 decimals"
-                                            + " and 12 digits before the point, no leading"
-                                            + " zeros")
+                    @JsonDeserialize(using = AmountInput.JsonStringOnly.class)
+                    @Pattern(regexp = AmountInput.PATTERN, message = AmountInput.MESSAGE)
                     String amount,
-            @NotNull @Pattern(regexp = "^INR$", message = "must be INR") String currency) {}
-
-    /**
-     * Refuses a JSON number where an amount string belongs (ADR-0004): Jackson would otherwise
-     * coerce {@code 100.5} into {@code "100.5"}, and clients would come to rely on it. Refused as
-     * unreadable, a 400, before validation.
-     */
-    static final class JsonStringOnly extends StdDeserializer<String> {
-
-        JsonStringOnly() {
-            super(String.class);
-        }
-
-        @Override
-        public String deserialize(JsonParser parser, DeserializationContext context) {
-            if (parser.currentToken() != JsonToken.VALUE_STRING) {
-                return (String) context.handleUnexpectedToken(String.class, parser);
-            }
-            return parser.getString();
-        }
-    }
+            @NotNull @Pattern(regexp = AmountInput.CURRENCY_PATTERN, message = "must be INR")
+                    String currency) {}
 
     /** {@code status} is always {@code COMPLETED}: a Declined Funding is a 422 problem. */
     record FundingResponse(UUID id, String status, MoneyResponse amount, Instant createdAt) {

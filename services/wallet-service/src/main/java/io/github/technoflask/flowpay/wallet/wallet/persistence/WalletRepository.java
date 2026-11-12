@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -69,6 +70,19 @@ public class WalletRepository {
 
     /** The Customer's Wallet with its current Handle. */
     public Optional<Wallet> findByCustomer(UUID customerId) {
+        return findCurrent(WALLET.CUSTOMER_ID.eq(customerId));
+    }
+
+    /**
+     * The Wallet whose current Handle this is. A retired Handle finds nothing: a Customer who
+     * changed their Handle to get away from someone must not stay reachable by the old one, and
+     * since a Handle is never reassigned, refusing it cannot send money to the wrong Wallet.
+     */
+    public Optional<Wallet> findByCurrentHandle(Handle handle) {
+        return findCurrent(HANDLE.HANDLE_.eq(handle.value()));
+    }
+
+    private Optional<Wallet> findCurrent(Condition condition) {
         return dsl.select(
                         WALLET.ID,
                         WALLET.CUSTOMER_ID,
@@ -80,7 +94,7 @@ public class WalletRepository {
                 .join(HANDLE)
                 .on(HANDLE.WALLET_ID.eq(WALLET.ID))
                 .and(HANDLE.RETIRED_AT.isNull())
-                .where(WALLET.CUSTOMER_ID.eq(customerId))
+                .where(condition)
                 .fetchOptional(
                         row ->
                                 new Wallet(

@@ -25,6 +25,10 @@ final class ConsumedPayloads {
             io.github.technoflask.flowpay.contracts.wallet.FundingCompleted.TYPE;
     static final String FUNDING_DECLINED =
             io.github.technoflask.flowpay.contracts.wallet.FundingDeclined.TYPE;
+    static final String TRANSFER_COMPLETED =
+            io.github.technoflask.flowpay.contracts.wallet.TransferCompleted.TYPE;
+    static final String TRANSFER_DECLINED =
+            io.github.technoflask.flowpay.contracts.wallet.TransferDeclined.TYPE;
 
     /**
      * A plain non-negative decimal with no exponent, at most 12 integer digits, as wallet-service
@@ -33,6 +37,9 @@ final class ConsumedPayloads {
     static final String AMOUNT = "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,4})?$";
 
     static final String CURRENCY = "^[A-Z]{3}$";
+
+    /** The Handle's format is wallet-service's (issue #11). */
+    static final String HANDLE = "^[a-z0-9.]{3,32}@flowpay$";
 
     private ConsumedPayloads() {}
 
@@ -45,8 +52,7 @@ final class ConsumedPayloads {
     /** The Handle's format is wallet-service's (issue #11). */
     @JsonIgnoreProperties(ignoreUnknown = true)
     record WalletProvisioned(
-            @NotNull UUID customerId,
-            @NotNull @Pattern(regexp = "^[a-z0-9.]{3,32}@flowpay$") String handle) {}
+            @NotNull UUID customerId, @NotNull @Pattern(regexp = HANDLE) String handle) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record FundingCompleted(
@@ -63,6 +69,42 @@ final class ConsumedPayloads {
     @JsonIgnoreProperties(ignoreUnknown = true)
     record FundingDeclined(
             @NotNull UUID customerId,
+            @NotNull @Pattern(regexp = AMOUNT) String amount,
+            @NotNull @Pattern(regexp = CURRENCY) String currency,
+            String reason) {
+
+        Amount shown() {
+            return new Amount(new BigDecimal(amount), currency);
+        }
+    }
+
+    /**
+     * {@code note} is the sender's own text, shown as it came: wallet-service bounds it, and a
+     * reader that refused a longer one would send a valid Transfer to the DLT.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record TransferCompleted(
+            @NotNull UUID senderCustomerId,
+            @NotNull @Pattern(regexp = HANDLE) String senderHandle,
+            @NotNull UUID recipientCustomerId,
+            @NotNull @Pattern(regexp = HANDLE) String recipientHandle,
+            @NotNull @Pattern(regexp = AMOUNT) String amount,
+            @NotNull @Pattern(regexp = CURRENCY) String currency,
+            String note) {
+
+        Amount shown() {
+            return new Amount(new BigDecimal(amount), currency);
+        }
+    }
+
+    /**
+     * {@code reason} is free text here, already the one the sender may see: an unknown one gets the
+     * generic message.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record TransferDeclined(
+            @NotNull UUID senderCustomerId,
+            @NotNull @Pattern(regexp = HANDLE) String recipientHandle,
             @NotNull @Pattern(regexp = AMOUNT) String amount,
             @NotNull @Pattern(regexp = CURRENCY) String currency,
             String reason) {

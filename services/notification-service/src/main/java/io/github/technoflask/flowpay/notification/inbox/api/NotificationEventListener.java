@@ -4,6 +4,8 @@ import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.Fun
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.FundingDeclined;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.KycRejected;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.KycVerified;
+import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.TransferCompleted;
+import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.TransferDeclined;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.WalletProvisioned;
 import io.github.technoflask.flowpay.notification.inbox.domain.NewNotification;
 import io.github.technoflask.flowpay.notification.inbox.usecase.NotifyCustomer;
@@ -17,9 +19,9 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Turns KYC and Wallet events (onboarding, Funding) into Notifications, through the platform's
- * inbox: a redelivered event is skipped by {@code pk_inbox}, and other event types on these topics
- * are skipped (ADR-0011).
+ * Turns KYC and Wallet events (onboarding, Funding, Transfers) into Notifications, through the
+ * platform's inbox: a redelivered event is skipped by {@code pk_inbox}, and other event types on
+ * these topics are skipped (ADR-0011).
  *
  * <p>Failures are retried in place, then sent to the DLT, by the platform's error handler. Ordering
  * does not matter here, so {@code @RetryableTopic} would also do; staying on the platform's handler
@@ -90,11 +92,53 @@ public class NotificationEventListener {
                                                         event.payload().customerId(),
                                                         event.payload().shown(),
                                                         event.payload().reason())))
+                        // One event, two Notifications in the event's one inbox transaction. Each
+                        // is keyed by event and recipient, so a replay adds neither twice.
+                        .on(
+                                ConsumedPayloads.TRANSFER_COMPLETED,
+                                1,
+                                TransferCompleted.class,
+                                event -> {
+                                    TransferCompleted transfer = event.payload();
+                                    notifyCustomer.notify(
+                                            NewNotification.transferSent(
+                                                    event.id(),
+                                                    occurredAt(event),
+                                                    transfer.senderCustomerId(),
+                                                    transfer.shown(),
+                                                    transfer.recipientHandle(),
+                                                    transfer.note()));
+                                    notifyCustomer.notify(
+                                            NewNotification.transferReceived(
+                                                    event.id(),
+                                                    occurredAt(event),
+                                                    transfer.recipientCustomerId(),
+                                                    transfer.shown(),
+                                                    transfer.senderHandle(),
+                                                    transfer.note()));
+                                })
+                        .on(
+                                ConsumedPayloads.TRANSFER_DECLINED,
+                                1,
+                                TransferDeclined.class,
+                                event ->
+                                        notifyCustomer.notify(
+                                                NewNotification.transferDeclined(
+                                                        event.id(),
+                                                        occurredAt(event),
+                                                        event.payload().senderCustomerId(),
+                                                        event.payload().shown(),
+                                                        event.payload().recipientHandle(),
+                                                        event.payload().reason())))
                         .build();
     }
 
     @KafkaListener(
-            topics = {"flowpay.kyc.application", "flowpay.wallet.wallet"},
+            topics = {
+                "flowpay.kyc.application",
+                "flowpay.wallet.wallet",
+                "flowpay.wallet.transfer"
+            },
             groupId = CONSUMER_GROUP)
     public void onEvent(ConsumerRecord<String, String> record) {
         dispatcher.dispatch(record);

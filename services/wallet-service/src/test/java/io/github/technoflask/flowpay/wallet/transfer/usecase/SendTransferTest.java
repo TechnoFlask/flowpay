@@ -26,6 +26,7 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;

@@ -1,11 +1,10 @@
 package io.github.technoflask.flowpay.wallet.funding.api;
 
-import io.github.technoflask.flowpay.platform.Problems;
-import io.github.technoflask.flowpay.wallet.funding.usecase.WalletNotFoundException;
+import io.github.technoflask.flowpay.wallet.wallet.api.WalletProblems;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -21,8 +20,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 class FundingExceptionHandler {
 
     /** Thrown, so it rolls back and is not stored: a retry once the Wallet exists funds it. */
-    @ExceptionHandler(WalletNotFoundException.class)
+    @ExceptionHandler(WalletNotProvisionedException.class)
     ResponseEntity<ProblemDetail> noWallet() {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Problems.notFound());
+        return WalletProblems.notProvisioned();
     }
 }

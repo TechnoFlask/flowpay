@@ -3,7 +3,8 @@ package io.github.technoflask.flowpay.wallet.transfer.api;
 import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.HandleNotFoundException;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SelfTransferException;
-import io.github.technoflask.flowpay.wallet.transfer.usecase.WalletNotProvisionedException;
+import io.github.technoflask.flowpay.wallet.wallet.api.WalletProblems;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -25,10 +26,7 @@ class TransferExceptionHandler {
     /** The caller's KYC is not Verified yet; it clears once their Wallet exists. */
     @ExceptionHandler(WalletNotProvisionedException.class)
     ResponseEntity<ProblemDetail> noWallet() {
-        return problem(
-                HttpStatus.CONFLICT,
-                "WALLET_NOT_PROVISIONED",
-                "You don't have a Wallet yet. It is set up once your identity is verified.");
+        return WalletProblems.notProvisioned();
     }
 
     /** A Handle that never existed and a retired one answer the same. */

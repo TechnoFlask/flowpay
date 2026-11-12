@@ -12,6 +12,7 @@ import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -70,7 +71,7 @@ public class FundWallet {
 
     /**
      * @param amount positive, in the Wallet's currency
-     * @throws WalletNotFoundException if the Customer has no Wallet; nothing is written
+     * @throws WalletNotProvisionedException if the Customer has no Wallet; nothing is written
      * @throws IllegalArgumentException if the amount is not positive or not in the Wallet's
      *     currency (the API validates both first)
      */
@@ -78,7 +79,7 @@ public class FundWallet {
     public Result fund(UUID customerId, Money amount) {
         requirePositive(amount);
         Wallet wallet =
-                wallets.findByCustomer(customerId).orElseThrow(WalletNotFoundException::new);
+                wallets.findByCustomer(customerId).orElseThrow(WalletNotProvisionedException::new);
         LockedAccounts accounts = lockAccounts(wallet, amount);
         // Taken once the locks are held, so it is the instant of the decision, never earlier than
         // a movement that committed ahead of it.

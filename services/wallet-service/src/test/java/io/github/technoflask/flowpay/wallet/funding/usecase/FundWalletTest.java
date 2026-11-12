@@ -25,6 +25,7 @@ import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -177,7 +178,7 @@ class FundWalletTest {
         int fundings = dsl.fetchCount(FUNDING);
 
         assertThatThrownBy(() -> fundWallet.fund(UUID.randomUUID(), inr("100")))
-                .isInstanceOf(WalletNotFoundException.class);
+                .isInstanceOf(WalletNotProvisionedException.class);
 
         assertThat(dsl.fetchCount(FUNDING)).isEqualTo(fundings);
     }

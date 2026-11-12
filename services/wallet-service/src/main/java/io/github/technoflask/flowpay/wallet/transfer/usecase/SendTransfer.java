@@ -15,6 +15,7 @@ import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferReposit
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;

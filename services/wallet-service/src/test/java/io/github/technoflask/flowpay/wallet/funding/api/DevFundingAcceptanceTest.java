@@ -144,13 +144,14 @@ class DevFundingAcceptanceTest {
 
     /** Thrown, so nothing is stored: a retry once the Wallet exists runs afresh. */
     @Test
-    void aCustomerWithoutAWalletGetsANotFoundThatIsNotStored() {
+    void aCustomerWithoutAWalletGetsAConflictThatIsNotStored() {
         UUID stranger = UUID.randomUUID();
 
         Response response = fund(stranger, key(), "{\"amount\":\"100\",\"currency\":\"INR\"}");
 
-        assertThat(response.status()).isEqualTo(404);
-        assertThat(json.readTree(response.body()).get("code").asString()).isEqualTo("NOT_FOUND");
+        assertThat(response.status()).isEqualTo(409);
+        assertThat(json.readTree(response.body()).get("code").asString())
+                .isEqualTo("WALLET_NOT_PROVISIONED");
         assertThat(dsl.fetchCount(IDEMPOTENCY_KEY, IDEMPOTENCY_KEY.CUSTOMER_ID.eq(stranger)))
                 .isZero();
     }

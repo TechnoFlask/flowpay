@@ -42,8 +42,8 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.12 | Issue #34: "A duplicate while the first request is still in flight → 409" | #33 chose blocking: the duplicate waits on the uncommitted key row, then replays the stored response (S-11.10) | **Fixed**: #34's text amended (2026-11-10). |
 | 0.13 | `wallet-service/docs/schema.md` (M1): the ledger hangs off `wallet` via `wallet.ledger_account_id` | #33 chose `ledger_account.wallet_id` (S-10.3, S-11.2) | **Fixed**: schema.md updated on `m2/schema`. |
 | 0.14 | ADR-0012: "The platform owns the generic codes: `UNAUTHENTICATED`, `ACCESS_DENIED`, `NOT_FOUND`, `VALIDATION_FAILED` and `INTERNAL_ERROR`" | #34 added four more platform codes, unprefixed: `IDEMPOTENCY_KEY_MISSING`, `IDEMPOTENCY_KEY_INVALID`, `IDEMPOTENCY_KEY_REUSED` (I-12.1) and `TEMPORARILY_UNAVAILABLE` (I-12.7) | **Resolved** (user, 2026-11-11): ADR-0012 amended on `m2/idempotency` to list all four. They are platform codes, as the ADR intends, and the list is the contract. |
-| 0.15 | ADR-0006: the Ledger is "a domain service with a single entry point that posts a Journal Entry. It locks the affected Ledger Accounts … checks balance and limit invariants under those locks, and writes the Postings" | #35 split it into `lock` then `post`, with the business checks (limits, insufficient Main Balance) in the calling feature, under the ledger's locks (I-13.1). Posting is still the single entry point | **Open**: amend ADR-0006's wording to say who checks what, or keep it as the intent. Your call. |
-| 0.16 | ADR-0012: "Services add domain codes, prefixed by their context (`KYC_COOLDOWN`)" | S-11.7's decline codes double as problem codes, and some carry no context prefix: `BALANCE_CAP_EXCEEDED`, `INSUFFICIENT_MAIN_BALANCE`, `TRANSFER_MAXIMUM_EXCEEDED`, `OUTFLOW_LIMIT_EXCEEDED`, `INFLOW_LIMIT_EXCEEDED` (`WALLET_NOT_OPEN` happens to have one). #35 returns `WALLET_NOT_OPEN` as a code; #36/#37 will return the rest | **Open**: prefix them (`WALLET_BALANCE_CAP_EXCEEDED`, …) before #36/#37 publish them, or amend ADR-0012 to allow established domain terms unprefixed. Your call. |
+| 0.15 | ADR-0006: the Ledger is "a domain service with a single entry point that posts a Journal Entry. It locks the affected Ledger Accounts … checks balance and limit invariants under those locks, and writes the Postings" | #35 split it into `lock` then `post`, with the business checks (limits, insufficient Main Balance) in the calling feature, under the ledger's locks (I-13.1). Posting is still the single entry point | **Resolved 2026-11-12** (you: "amend the ADR's wording according to the newer decisions"): ADR-0006 now describes lock then post, who checks what, the rejected single-call option, and the ArchUnit guard. |
+| 0.16 | ADR-0012: "Services add domain codes, prefixed by their context (`KYC_COOLDOWN`)" | S-11.7's decline codes double as problem codes, and some carry no context prefix: `BALANCE_CAP_EXCEEDED`, `INSUFFICIENT_MAIN_BALANCE`, `TRANSFER_MAXIMUM_EXCEEDED`, `OUTFLOW_LIMIT_EXCEEDED`, `INFLOW_LIMIT_EXCEEDED` (`WALLET_NOT_OPEN` happens to have one). #35 returns `WALLET_NOT_OPEN` as a code; #36/#37 will return the rest | **Resolved 2026-11-12** (you: "prefix them with their context"): all take `WALLET_` (I-13.13), in the schema, enums, events and API alike. |
 
 ---
 
@@ -384,8 +384,9 @@ From the #33 grilling session (2026-11-10). The schema is `V3__ledger_and_transf
 - Deferred: who changes the status, the transitions, and closing a Wallet that still holds money (an AML case: money moved to a System account for seized funds under a legal process). "Close only when empty" spans tables, so it will be Java under a lock.
 - Who: you (the states); Claude (deferring the lifecycle).
 
-**S-11.7 Decline codes are a fixed list. The database stores the precise reason; the sender sees their own reasons and one generic `RECIPIENT_CANNOT_RECEIVE` for any recipient-side reason. The recipient is never told about a declined incoming Transfer.**
-- Transfer codes: `INSUFFICIENT_MAIN_BALANCE`, `TRANSFER_MAXIMUM_EXCEEDED`, `OUTFLOW_LIMIT_EXCEEDED`, `INFLOW_LIMIT_EXCEEDED`, `BALANCE_CAP_EXCEEDED`, `SENDER_WALLET_NOT_OPEN`, `RECIPIENT_WALLET_NOT_OPEN`. Funding: `BALANCE_CAP_EXCEEDED`, `WALLET_NOT_OPEN`.
+**S-11.7 Decline codes are a fixed list. The database stores the precise reason; the sender sees their own reasons and one generic `WALLET_RECIPIENT_CANNOT_RECEIVE` for any recipient-side reason. The recipient is never told about a declined incoming Transfer.**
+- Transfer codes: `WALLET_INSUFFICIENT_MAIN_BALANCE`, `WALLET_TRANSFER_MAXIMUM_EXCEEDED`, `WALLET_OUTFLOW_LIMIT_EXCEEDED`, `WALLET_INFLOW_LIMIT_EXCEEDED`, `WALLET_BALANCE_CAP_EXCEEDED`, `WALLET_SENDER_NOT_OPEN`, `WALLET_RECIPIENT_NOT_OPEN`. Funding: `WALLET_BALANCE_CAP_EXCEEDED`, `WALLET_NOT_OPEN`.
+- Renamed 2026-11-12 with the `WALLET_` context prefix (0.16, I-13.13); first decided without it.
 - Not a Declined Transfer at all (no row): unknown Handle (404), sending to yourself (422), a malformed amount (422).
 - Why the generic code: a launderer who learns "the recipient is full" or "frozen" just switches to another mule. Telling the recipient would tip off an accomplice ("tipping off" is the AML term).
 - Who: you (privacy, with the AML reasoning); Claude (the code list, at your request).
@@ -894,7 +895,7 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - The balance is read without a lock: it's for display, never for a check.
 - Who: Claude (the user delegated it).
 
-**I-13.10 `Money` is a value object in `wallet.ledger.domain`, not in a shared lib. It fixes the amount to its currency's scale with `RoundingMode.UNNECESSARY`, so `equals` is safe (`100.5` = `100.50`), and combining two currencies throws.**
+**I-13.10 (superseded by I-13.13: `Money` is now in `libs/money`) `Money` is a value object in `wallet.ledger.domain`, not in a shared lib. It fixes the amount to its currency's scale with `RoundingMode.UNNECESSARY`, so `equals` is safe (`100.5` = `100.50`), and combining two currencies throws.**
 - The user's reason, refined: a lib would couple services by a domain type. Contexts share event contracts only, and those carry strings. (It's a value object, not an entity: it has no identity. The conclusion is the same.)
 - `LedgerAccount.balance` is now a `Money`, so the currency lives in one place.
 - notification-service has its own small `Amount` for display only.
@@ -913,6 +914,19 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Not fixed: the opposite-order deadlock test proves "no deadlock for these two", not "ordered by id". With UUIDv7 ids, insertion order and id order coincide, so a missing `ORDER BY` would likely still pass. The ordering rests on the query (`ORDER BY id FOR UPDATE`) and its javadoc.
 - Who: Claude.
 
+**I-13.13 Follow-ups after #35's hand-over (19a5788): `Money` moves to a shared lib, decline codes take the `WALLET_` prefix, ADR-0006 is reworded.**
+- `Money` and `Currency` are in a new `libs/money` (`io.github.technoflask.flowpay.money`), plain Java with no dependencies. Your reason: it is a value type, not an entity, so sharing it shares no domain model. It holds arithmetic and scale, no business rule, like `BigDecimal`. ADR-0004 now names its home.
+  - Rejected: putting it in `libs/platform`. That lib pulls in Spring, and the domain must stay plain Java (ADR-0005).
+  - Kept: notification-service's own `Amount`. Amounts still travel as strings, and a reader that parsed them with the producer's `Currency` list would break if wallet-service started holding a new currency before notification-service was redeployed (tolerant reader). `Amount` accepts any ISO code; it only formats.
+  - Cost: one more module; wallet-service depends on it. A change to `Money` now rebuilds every user of it, which is the point.
+- Decline codes, as the context is the service (`KYC_` for kyc-service): `WALLET_BALANCE_CAP_EXCEEDED`, `WALLET_INSUFFICIENT_MAIN_BALANCE`, `WALLET_TRANSFER_MAXIMUM_EXCEEDED`, `WALLET_OUTFLOW_LIMIT_EXCEEDED`, `WALLET_INFLOW_LIMIT_EXCEEDED`, `WALLET_RECIPIENT_CANNOT_RECEIVE`; `WALLET_NOT_OPEN` keeps its name. `SENDER_WALLET_NOT_OPEN` and `RECIPIENT_WALLET_NOT_OPEN` became `WALLET_SENDER_NOT_OPEN` and `WALLET_RECIPIENT_NOT_OPEN`, not `WALLET_SENDER_WALLET_NOT_OPEN`.
+  - One name everywhere (schema CHECKs, enum constants, `FundingDeclined.reason`, problem `code`), per ADR-0012's "a code reads the same in the API, the events and the code". Rejected: prefixing only at the API with a mapping, which gives each reason two names.
+  - Rejected: `FUNDING_`/`TRANSFER_` prefixes. ADR-0012's context is the bounded context (the service), and Funding and Transfer live in the Wallet context (ADR-0001).
+  - `V3__ledger_and_transfers.sql` is edited in place, not altered by a V4: M2 is unreleased and no shared environment ran V3. A local database that did fails Flyway's checksum and needs `docker compose down -v`.
+  - Issues #36 and #37 still list the old names; their code will use the new ones.
+- ADR-0006: lock then post, the business checks in the caller under the locks, the Ledger's own invariants, the rejected single-call design, the ArchUnit guard, and the Ledger's default `lock_timeout`.
+- Who: you (share `Money`, prefix the codes, amend the ADR); Claude (the lib's shape, the exact names, editing V3).
+
 ---
 
 ## Changelog
@@ -929,3 +943,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-11: #34 design discussion and build on `m2/idempotency` (stacked on `m2/schema`). Added I-12 and 0.14 (ADR-0012's code list, open).
 - 2026-11-11: 0.14 resolved, ADR-0012's platform code list amended with the four #34 codes.
 - 2026-11-11: #35 built on `m2/ledger` (stacked on `m2/idempotency`). Added I-13 and 0.15 (ADR-0006's single entry point, open). After the Sonnet review: I-13.12 and 0.16 (ADR-0012 code prefixes, open).
+- 2026-11-12: 0.15 and 0.16 resolved (ADR-0006 reworded; decline codes prefixed `WALLET_`). `Money` moved to `libs/money`. Added I-13.13; I-13.10 superseded; S-11.7 codes renamed.

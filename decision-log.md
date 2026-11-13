@@ -566,6 +566,39 @@ Already decided and not reopened: values in `limit_tier`, REGULAR amounts (S-11.
 - Who: Claude (the user delegated it).
 - Interview: *"Your locks serialize it, so why test concurrency?"* → the test proves the locks cover the read; a post-lock SUM sees fresh rows only because READ COMMITTED snapshots each statement.
 
+## S-14. Activity design (#38)
+
+Already decided and not reopened: Activity's meaning and what it includes (CONTEXT.md, #38 scope); Handles stored on the Transfer (S-12.13); a recipient never sees a Declined Transfer (S-12.12, ADR-0010); what a sender is told of a decline (`SenderDecline`, S-11.7); a feature reads others only through a narrow method (I-15.9, the user's rule).
+
+**S-14.1 Activity reads no other feature's tables. It owns a port, `activity.domain.ActivitySource` (`page(walletId, before, limit)`), and each feature that owns movements implements it: Transfer twice (sent; received), Funding once, Pots in M3. ADR-0005's "read-only views query straight into response records" is amended: views still skip the domain model, but reach other features only through such ports.**
+- Why: the user's rule from 0.21 applies to views too. jOOQ makes direct reads easy, but they tie Activity to Transfer's columns, statuses and visibility rules, the same coupling just removed from Limit.
+- Why Activity owns the interface (option a), not Transfer/Funding publishing read methods that Activity calls (option b): the user's pick. Both were legal (no cycle forced it, unlike Limit). (a) keeps Activity unchanged when Pots join; the cost is that every money feature knows Activity exists. ADR-0005 allows the interface: more than one implementation is real.
+- Who: you (no direct access; option a); Claude (the port's shape).
+
+**S-14.2 Built from the business records (`transfer`, `funding`), not the ledger and not a read model. The list endpoint is `GET /v1/wallets/me/activity`; the detail is each movement's own endpoint, found by `id` + `kind` (`GET /v1/transfers/{id}` exists). `GET /v1/fundings/{id}` waits for M3, when Funding becomes a real Customer feature.**
+- Why not the ledger: a Declined movement posts nothing, and the ledger holds no Handles, notes or reasons. The ledger says what balances are; the business records say what happened, which is what Activity shows.
+- Why not a read model: worth it at many sources or heavy listing; there are two.
+- Why `id` + `kind`, no `href`: the API has no links anywhere else.
+- Who: you (list + detail split; business tables); Claude (the user delegated: Funding detail in M3, `id` + `kind`).
+
+**S-14.3 Keyset (cursor) pagination for infinite scroll: 10 items by default, `limit` 1–50. Order `(occurred_at DESC, id DESC)`; the cursor is that pair, opaque (base64url), and the response is `{items, nextCursor}` with `nextCursor` null on the last page.**
+- Why keyset: the user's UI is infinite scroll. Offset also drifts (a new movement at the top shifts page 2, so an item shows twice, which in a money history looks like a double charge), needs a `COUNT` for page numbers, and across two sources must fetch offset+N from each.
+- Why `id` in the order: two movements can share a `created_at`; IDs are unique across both tables, so the order is total (acceptance criterion 1).
+- Cost: no "jump to page N" or total count.
+- Who: you (infinite scroll, keyset, ~10 per page); Claude (max 50, the cursor's content and encoding).
+- Interview: *"Why not OFFSET?"* → drift under inserts at the top, and a merged multi-source feed makes deep offsets cost offset+N per source.
+
+**S-14.4 Each item: `id`, `kind` (`TRANSFER` | `FUNDING`), `direction` (`IN` | `OUT`), `amount` (unsigned `Money`), `status`, `declineReason`, `counterpartyHandle` (Transfers only, as stored), `occurredAt`. The note and `limitValue` are detail-only.**
+- Why kind + direction: easy to consume, and they grow apart (M3 adds a kind, not every combination).
+- Why unsigned: matches `Money` everywhere else in the API; `direction` gives the sign.
+- Why the stored Handle: a used Handle is never reassigned, so it can't point at someone else, and showing the current one would link a Customer's old and new Handles.
+- Who: you.
+
+**S-14.5 No Postgres RLS. "A Customer never sees another Customer's Declined Transfers" is held by structure and a test: the received-side source filters `status = 'COMPLETED'` (on the partial index that holds no Declined row), and the acceptance test checks a Declined A→B Transfer is in A's Activity and not in B's.**
+- Why not RLS: `SendTransfer` runs as the sender but must read the recipient's Transfers for the Inflow Limit, and the Ledger locks two Wallets' accounts; a per-Wallet policy blocks both, so writers would need a bypass and RLS would guard only Activity. RLS earns its keep when less-trusted code shares the database; wallet-service is its only client. Also the pooling trap: `SET` without `LOCAL` leaks to the next request.
+- Who: you proposed WHERE + RLS; agreed after Claude explained the clash.
+- Interview: *"Would you use RLS?"* → as defence in depth when every transaction is scoped to one tenant; here writers legitimately read across Wallets.
+
 ---
 
 # Part I: Implementation
@@ -1202,6 +1235,21 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Amends I-15.1 (no `WindowTotalsRepository` in `limit`) and I-15.3 (the query lives in `TransferWindowTotals`).
 - Who: you (the principle and the port); agreed (Limit owns the interface, plain parameters: Claude recommended when you asked, you accepted); Claude (default methods, names).
 
+## I-16. Activity in code (#38, branch `m2/activity`, c09eb9b)
+
+**I-16.1 `activity` package: `domain` (`ActivitySource`, `ActivityItem`, `ActivityPosition`, `ActivityPage`), `usecase.ReadActivity`, `api` (`ActivityController`, `ActivityResponse`, `ValidCursor`, `ActivityExceptionHandler`). Sources: `transfer.persistence.SentTransfersActivity`, `ReceivedTransfersActivity`, `funding.persistence.FundingActivity`. 299 wallet tests green.**
+- Merge: each source is asked for `limit + 1` items after the cursor; `ActivityPage.merge` sorts and keeps `limit`, and the extra one says whether a next page exists (the notification Inbox's trick, without a count). Exact, because the newest `limit + 1` overall are among each source's newest `limit + 1`.
+- `ReadActivity` is `REPEATABLE READ`, read-only: all sources read one snapshot, so a movement committing between two queries can't appear in one and be missing from another. Read-only transactions never fail to serialize.
+- UUID order: Java's `UUID.compareTo` compares signed halves, Postgres compares unsigned bytes; they disagree when a half's top bit is set. `ActivityPosition.UUID_ORDER` compares unsigned so the in-memory merge matches each source's `ORDER BY id` (found while writing the test, not by a failure; UUIDv7 IDs happened to be safe).
+- The cursor accepts only the exact form it writes (canonical instant and UUID, whole microseconds); a bad one is the platform's 422 `VALIDATION_FAILED` naming `cursor`, via a Bean Validation constraint, like `limit`. No wallet: 409 `WALLET_NOT_PROVISIONED`.
+- Decline reason for sent Transfers goes through `SenderDecline.of`, the same mapping as the Transfer endpoint and the event; Funding's reason is shown as recorded (the Customer's own).
+- `TransferConditions` holds the inlined `COMPLETED` (moved from `TransferWindowTotals`) and the row comparison `(created_at, id) < (?, ?)`, so the `(wallet, created_at, id)` indexes serve each page.
+- ArchUnit `activityKnowsNoMoneyFeature`: `activity` may use `wallet` (to find the caller's Wallet, as Transfer and Funding do, and `Handle`) but not `funding`, `transfer`, `ledger`, `limit` or the generated jOOQ classes.
+- ADR-0005 amended (S-14.1). Repository javadocs no longer say "Activity reads it directly".
+- Tests: HTTP acceptance (every kind newest first with fields; a recipient never sees a Declined Transfer; paging through movements of one instant with no gaps or repeats, under a frozen `MutableClock`; a movement arriving mid-scroll doesn't shift the next page; default 10; bad cursor/limit 422; no wallet 409), unit tests for the position, page merge and item invariants.
+- Not done: Bruno requests (the collection has no Transfer requests either); EXPLAIN of the page queries.
+- Who: Claude (implementation within S-14).
+
 ---
 
 ## Changelog
@@ -1226,3 +1274,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-13: #37 built on `m2/limits` (stacked on `m2/transfer`, b787a32). Added I-15; 0.20 open (second Customer Ledger Account in the database).
 - 2026-11-13: #37 reviewed by three Sonnet reviewers; fixes 0db53c8 on `m2/limits`. Added I-15.8; amended S-13.1, S-13.5, S-13.6; 0.20 updated; 0.21 and 0.22 open; two M3 items in S-9.
 - 2026-11-13: 0.20 deferred to M3; 0.21 fixed by the `WindowTotals` port (I-15.9; I-15.1 and I-15.3 amended); 0.22 fixed, ADR-0006 reworded (b7950b3 on `m2/limits`).
+- 2026-11-13: #38 design session (S-14) and build on `m2/activity` (stacked on `m2/limits`, c09eb9b). Added I-16; ADR-0005 amended for views.

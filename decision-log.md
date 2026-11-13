@@ -555,9 +555,9 @@ Already decided and not reopened: values in `limit_tier`, REGULAR amounts (S-11.
 - Inflow: the mirror: 20 senders at once to one recipient with ₹10,000 of Inflow room; the sender sees `WALLET_RECIPIENT_CANNOT_RECEIVE`, the row stores `WALLET_INFLOW_LIMIT_EXCEEDED`.
 - Balance Cap: a test gives a Wallet a second Customer Ledger Account holding money and shows the cap counts it, for Transfer and Funding.
 - The window: a Completed Transfer older than the window no longer counts; one exactly at the edge doesn't count either.
-- Why the concurrency tests matter even with correct locking (the user: "locking makes it sequential, so no worry"): the test is what proves the locking is correct. The bugs it catches are a SUM read before the lock, a decision time read before the lock (I-14.5), the cap locking only the Main Balance, or a change of isolation level. Under REPEATABLE READ the snapshot is taken at the transaction's first statement (the idempotency key insert), so a SUM after the lock would miss Transfers committed while waiting and both would pass. The idempotency template pins READ COMMITTED (`IdempotencyAutoConfiguration`); this test guards it.
+- Why the concurrency tests matter even with correct locking (the user: "locking makes it sequential, so no worry"): the test is what proves the locking is correct. The bugs it catches are a SUM read before the lock, a decision time read before the lock (I-14.5), the cap locking only the Main Balance, or a change of isolation level. The post-lock SUM sees Transfers committed while it waited only because each statement takes a fresh snapshot under READ COMMITTED, which the idempotency template pins (`IdempotencyAutoConfiguration`). Under REPEATABLE READ the snapshot is taken at the first statement (the key insert), and the lock on a just-updated account fails with a serialization error instead: correct, but every contended Transfer would need a retry. The test guards both.
 - Who: Claude (the user delegated it).
-- Interview: *"Your locks serialize it, so why test concurrency?"* → the test proves the locks cover the read; under REPEATABLE READ a post-lock SUM still sees an old snapshot.
+- Interview: *"Your locks serialize it, so why test concurrency?"* → the test proves the locks cover the read; a post-lock SUM sees fresh rows only because READ COMMITTED snapshots each statement.
 
 ---
 

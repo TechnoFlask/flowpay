@@ -601,6 +601,35 @@ Already decided and not reopened: Activity's meaning and what it includes (CONTE
 - Who: you proposed WHERE + RLS; agreed after Claude explained the clash.
 - Interview: *"Would you use RLS?"* → as defence in depth when every transaction is scoped to one tenant; here writers legitimately read across Wallets.
 
+## S-15. M2 end to end (#39)
+
+Scope from #39: a Bruno Money flow for two Customers, a README demo next to M1's, and one trace for a Transfer spanning wallet-service → notification-service, with its logs in Loki.
+
+**S-15.1 Bruno tests every Transfer outcome that can be rerun against a live stack: the happy path (balances move by the amount, both Activities show it, "sent"/"received" Notifications), an idempotent replay, Transfer Maximum, Insufficient Main Balance, unknown Handle, send to yourself, bad input (amount, scale, currency, missing `Idempotency-Key`), and who may read a Transfer.**
+- Why: the user asked for "every kind of transfer and limit logic" in Bruno, framed by Claude.
+- Not in Bruno: `WALLET_SENDER_NOT_OPEN`, `WALLET_RECIPIENT_NOT_OPEN`, `WALLET_RECIPIENT_CANNOT_RECEIVE`. M2 cannot freeze or close a Wallet, so nothing can reach them; the integration tests cover them.
+- Who: you (scope); Claude (the case list).
+
+**S-15.2 Balance Cap is tested in Bruno on a third Customer, C: fund C up to the cap (skipped once full), then a ₹0.01 Funding and a ₹1 A→C Transfer are both declined `WALLET_BALANCE_CAP_EXCEEDED`. Outflow and Inflow Limits are left to the integration tests.**
+- Why C, not B: a full B could never receive again, so the happy path would fail on every later run. Being full is a stable state, so C's checks rerun forever. C is also the stranger for "a third Customer can't read A's Transfer".
+- Why the A→C Transfer reaches the cap: Fundings don't count toward the Inflow Limit (`FundWallet`), so C's inflow window is empty.
+- Why not Outflow/Inflow: tripping a 24-hour window on real time locks that Customer for a day. The reason is time, not that the rules are "too secure to test". Security-critical rules need the most tests; #37's integration tests control time with an injected `Clock`.
+- Who: you (Balance Cap yes, Outflow/Inflow no); Claude (C, and the corrected reason).
+
+**S-15.3 The trace is proved at two layers: one test per hop for the Transfer path in CI (the producer puts `traceparent` on the outbox row; the consumer continues it), and a live check in Bruno that finds the Transfer's trace in Tempo, asserts spans from both wallet-service and notification-service, and finds that `traceId`'s logs in Loki.**
+- Why both: per-hop tests are fast and deterministic and catch the common break (context lost on a new thread); only a live check catches Debezium config, the collector or a missing exporter.
+- Who: you ("automated is better", no experience); Claude (the two layers).
+- Interview: *"How do you know tracing works across services?"* → each hop's propagation is a unit/integration test; one synthetic check against the real stack proves the wiring.
+
+**S-15.4 Success responses do not carry a `traceId`. The live check finds the Transfer's trace in Tempo by a span attribute, `flowpay.transfer.id`, which wallet-service adds when it handles a Transfer.**
+- Why: a Customer has no use for a trace ID on a success, and the `transferId` already identifies what happened. Rule: errors carry a `traceId` (support's only handle; ADR-0012), successes carry a business ID.
+- Rejected: a W3C `traceresponse` header on every response, which exposes internals for a test's convenience.
+- Cost: a small code change (the span attribute). Business IDs go on traces and logs, never on metric labels: each new label value is a new time series.
+- Who: you (Tempo by `transferId`, no `traceId` to Customers); Claude (attribute name, the metrics caveat).
+
+**S-15.5 Bruno mechanics (Claude's call; the user delegated tooling): the Money folder has one subfolder per Customer (A, B, C), each with its own OAuth2 config and `credentials_id`, and `prompt=login` so Keycloak never reuses the last session. B's Handle passes to A in a variable. Tests assert status codes, statuses and changes relative to a value captured just before, never absolute totals, so the folder reruns until A reaches the Outflow Limit.**
+- Who: Claude.
+
 ---
 
 # Part I: Implementation
@@ -1309,3 +1338,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-13: #38 design session (S-14) and build on `m2/activity` (stacked on `m2/limits`, c09eb9b). Added I-16; ADR-0005 amended for views.
 - 2026-11-13: #38 reviewed by three Sonnet reviewers; fixes c5c6e03 on `m2/activity`. Added I-16.2; S-14.1 corrected; ADR-0008 amended; 0.23 and 0.24 open.
 - 2026-11-13: 0.23 fixed (the policy is asked about every listed Transfer; ADR-0010 bullet for lists) and 0.24 accepted and documented, 04b346f on `m2/activity`. Added I-16.3.
+- 2026-11-13: #39 design session. Added S-15 (M2 end to end).

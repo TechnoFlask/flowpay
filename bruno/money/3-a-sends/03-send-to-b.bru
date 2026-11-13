@@ -1,0 +1,52 @@
+meta {
+  name: Send ₹100 to B
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{bHandle}}",
+    "amount": "100.00",
+    "currency": "INR",
+    "note": "Dinner"
+  }
+}
+
+script:post-response {
+  // Kept for the replay, the reads, and the trace.
+  bru.setVar("sendKey", req.getHeader("Idempotency-Key"));
+  if (res.status === 201) {
+    bru.setVar("transferId", res.body.id);
+  }
+}
+
+docs {
+  201 with the Transfer and its `Location`. B is notified separately, from the Transfer's event,
+  through Debezium and Kafka to notification-service.
+}
+
+tests {
+  test("201 Completed, sent to B", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.status).to.equal("COMPLETED");
+    expect(res.body.direction).to.equal("SENT");
+    expect(res.body.counterpartyHandle).to.equal(bru.getVar("bHandle"));
+    expect(res.body.amount).to.deep.equal({ amount: "100.00", currency: "INR" });
+    expect(res.body.note).to.equal("Dinner");
+  });
+
+  test("Location names the Transfer", function () {
+    expect(res.headers.location).to.equal("/v1/transfers/" + res.body.id);
+  });
+}

@@ -1,0 +1,42 @@
+meta {
+  name: More than my Main Balance
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{bHandle}}",
+    "amount": "0.00",
+    "currency": "INR"
+  }
+}
+
+script:pre-request {
+  // A paisa more than A holds. Above ₹50,000 the Transfer Maximum would answer first, so skip.
+  const paise = Math.round(parseFloat(bru.getVar("aBalanceAfter")) * 100) + 1;
+  if (paise > 50000 * 100) {
+    bru.runner.skipRequest();
+    return;
+  }
+  req.setBody({ ...req.getBody(), amount: (paise / 100).toFixed(2) });
+}
+
+tests {
+  test("422 WALLET_INSUFFICIENT_MAIN_BALANCE, recorded", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("WALLET_INSUFFICIENT_MAIN_BALANCE");
+    expect(res.body.transferId).to.be.a("string");
+    expect(res.body).to.not.have.property("limitValue");
+  });
+}

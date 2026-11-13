@@ -1,0 +1,20 @@
+meta {
+  name: Activity (C)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/activity
+  body: none
+  auth: inherit
+}
+
+tests {
+  const ids = (res.body.items || []).map((item) => item.id);
+
+  test("200, without A's Declined ₹1 to C", function () {
+    expect(res.status).to.equal(200);
+    expect(ids).to.not.include(bru.getVar("declinedToCId"));
+  });
+}

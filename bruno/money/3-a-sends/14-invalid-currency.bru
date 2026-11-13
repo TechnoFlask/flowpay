@@ -1,0 +1,30 @@
+meta {
+  name: Invalid: USD
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{bHandle}}",
+    "amount": "1.00",
+    "currency": "USD"
+  }
+}
+
+tests {
+  test("422 VALIDATION_FAILED: only INR", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("VALIDATION_FAILED");
+  });
+}

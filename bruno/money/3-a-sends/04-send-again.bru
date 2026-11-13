@@ -1,0 +1,37 @@
+meta {
+  name: Send it again (same key)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{sendKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{bHandle}}",
+    "amount": "100.00",
+    "currency": "INR",
+    "note": "Dinner"
+  }
+}
+
+docs {
+  A client retry after a lost answer: the same `Idempotency-Key` and body replay the first answer.
+  The money moves once, which **My Wallet (A, after)** checks.
+}
+
+tests {
+  test("the first answer, replayed", function () {
+    expect(res.status).to.equal(201);
+    expect(res.headers["idempotent-replayed"]).to.equal("true");
+    expect(res.body.id).to.equal(bru.getVar("transferId"));
+  });
+}

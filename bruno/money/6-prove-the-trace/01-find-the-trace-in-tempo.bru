@@ -1,0 +1,85 @@
+meta {
+  name: Find the Transfer's trace in Tempo
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{grafanaUrl}}/api/datasources/proxy/uid/tempo/api/v2/traces/{{traceId}}
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  // Polls until Tempo can find the Transfer's trace and it holds both services' spans.
+  const tempo = bru.interpolate("{{grafanaUrl}}") + "/api/datasources/proxy/uid/tempo";
+  const query = '{ span.flowpay.transfer.id = "' + bru.getVar("transferId") + '" }';
+  const get = (url) =>
+    new Promise((resolve) =>
+      bru.sendRequest({ method: "GET", url, timeout: 10000 }, (err, res) =>
+        resolve(err ? null : res)
+      )
+    );
+  const services = (trace) =>
+    ((trace && trace.trace && trace.trace.resourceSpans) || []).map((resource) =>
+      (resource.resource.attributes.find((a) => a.key === "service.name") || {}).value.stringValue
+    );
+
+  bru.setVar("traceId", "not-found");
+  const end = Math.floor(Date.now() / 1000) + 60;
+  const start = end - 3600;
+  for (let attempt = 0; attempt < 45; attempt++) {
+    const search = await get(
+      tempo + "/api/search?limit=5&start=" + start + "&end=" + end +
+        "&q=" + encodeURIComponent(query)
+    );
+    const found = search && search.data && search.data.traces && search.data.traces[0];
+    if (found) {
+      bru.setVar("traceId", found.traceID);
+      const trace = await get(tempo + "/api/v2/traces/" + found.traceID);
+      const seen = services(trace && trace.data);
+      if (seen.includes("wallet-service") && seen.includes("notification-service")) {
+        return;
+      }
+    }
+    await bru.sleep(2000);
+  }
+}
+
+docs {
+  The request is the trace by ID; the pre-request script found that ID by the Transfer's span
+  attribute. If nothing turns up in 90 seconds the ID is `not-found` and the tests fail.
+}
+
+tests {
+  const resources = (res.body.trace && res.body.trace.resourceSpans) || [];
+  const service = (resource) =>
+    (resource.resource.attributes.find((a) => a.key === "service.name") || {}).value.stringValue;
+  const spans = resources.flatMap((resource) =>
+    (resource.scopeSpans || []).flatMap((scope) =>
+      (scope.spans || []).map((span) => ({ service: service(resource), span }))
+    )
+  );
+
+  test("Tempo found the Transfer's trace", function () {
+    expect(bru.getVar("traceId")).to.not.equal("not-found");
+    expect(res.status).to.equal(200);
+  });
+
+  test("one trace spans wallet-service and notification-service", function () {
+    const services = resources.map(service);
+    expect(services).to.include("wallet-service");
+    expect(services).to.include("notification-service");
+  });
+
+  test("wallet-service's span carries the Transfer's ID", function () {
+    const tagged = spans.filter(
+      ({ service, span }) =>
+        service === "wallet-service" &&
+        (span.attributes || []).some(
+          (a) => a.key === "flowpay.transfer.id" && a.value.stringValue === bru.getVar("transferId")
+        )
+    );
+    expect(tagged).to.have.length.of.at.least(1);
+  });
+}

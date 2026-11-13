@@ -1,0 +1,31 @@
+meta {
+  name: My Wallet (C)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  if (bru.getVar("cJustSubmitted")) {
+    await bru.sleep(3000);
+  }
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setVar("cHandle", res.body.handle);
+    bru.setVar("cBalance", res.body.mainBalance.amount);
+  }
+}
+
+tests {
+  test("200: C has an OPEN Wallet", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.status).to.equal("OPEN");
+  });
+}

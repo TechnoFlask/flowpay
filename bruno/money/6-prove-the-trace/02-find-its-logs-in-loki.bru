@@ -1,0 +1,57 @@
+meta {
+  name: Find its logs in Loki
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{grafanaUrl}}/api/datasources/proxy/uid/loki/loki/api/v1/query_range?limit=200&query={{lokiQuery}}
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  // Every log line of the Transfer's trace; polls until both services' lines are in.
+  const query =
+    '{service_name=~"wallet-service|notification-service"} | trace_id="' +
+    bru.getVar("traceId") + '"';
+  bru.setVar("lokiQuery", encodeURIComponent(query));
+  const url =
+    bru.interpolate("{{grafanaUrl}}") +
+    "/api/datasources/proxy/uid/loki/loki/api/v1/query_range?limit=200&query=" +
+    encodeURIComponent(query);
+  const get = () =>
+    new Promise((resolve) =>
+      bru.sendRequest({ method: "GET", url, timeout: 10000 }, (err, res) =>
+        resolve(err ? null : res)
+      )
+    );
+  for (let attempt = 0; attempt < 45; attempt++) {
+    const found = await get();
+    const streams = (found && found.data && found.data.data && found.data.data.result) || [];
+    const services = streams.map((stream) => stream.stream.service_name);
+    if (services.includes("wallet-service") && services.includes("notification-service")) {
+      return;
+    }
+    await bru.sleep(2000);
+  }
+}
+
+docs {
+  The same query by hand: **Explore → Loki**,
+  `{service_name=~"wallet-service|notification-service"} | trace_id="<traceId>"`.
+}
+
+tests {
+  const streams = (res.body.data && res.body.data.result) || [];
+  const services = streams.map((stream) => stream.stream.service_name);
+
+  test("200", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("the trace's logs come from both services", function () {
+    expect(services).to.include("wallet-service");
+    expect(services).to.include("notification-service");
+  });
+}

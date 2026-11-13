@@ -1,0 +1,46 @@
+meta {
+  name: To C, who is full
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{cHandle}}",
+    "amount": "1.00",
+    "currency": "INR"
+  }
+}
+
+script:post-response {
+  // C must never see this one (folder 5).
+  bru.setVar("declinedToCId", res.body.transferId);
+}
+
+docs {
+  Declined by C's Balance Cap, but A is told only that C can't receive: a sender who learned that
+  the recipient is full, or frozen, would learn which accomplice to switch to. No `limitValue`:
+  C's Limits are C's.
+}
+
+tests {
+  test("422 WALLET_RECIPIENT_CANNOT_RECEIVE, recorded", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("WALLET_RECIPIENT_CANNOT_RECEIVE");
+    expect(res.body.transferId).to.be.a("string");
+  });
+
+  test("nothing about C's Limit", function () {
+    expect(res.body).to.not.have.property("limitValue");
+  });
+}

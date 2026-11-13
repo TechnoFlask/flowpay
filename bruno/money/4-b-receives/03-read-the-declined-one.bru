@@ -1,0 +1,23 @@
+meta {
+  name: Read A's Declined Transfer (B)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{walletUrl}}/v1/transfers/{{declinedToBId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  The ₹50,000.01 A tried to send B. A recipient never learns of a Declined Transfer, so the answer
+  is the same 404 as for a Transfer that does not exist.
+}
+
+tests {
+  test("404 NOT_FOUND", function () {
+    expect(res.status).to.equal(404);
+    expect(res.body.code).to.equal("NOT_FOUND");
+  });
+}

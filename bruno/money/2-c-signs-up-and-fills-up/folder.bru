@@ -1,0 +1,44 @@
+meta {
+  name: 2. Customer C signs up and fills up
+  seq: 2
+}
+
+auth {
+  mode: oauth2
+}
+
+auth:oauth2 {
+  grant_type: authorization_code
+  callback_url: https://oauth.usebruno.com/callback
+  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth?prompt=login
+  access_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  refresh_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  client_id: flowpay-bruno
+  client_secret:
+  scope: openid
+  state:
+  pkce: true
+  credentials_placement: body
+  credentials_id: customer-c
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+docs {
+  # Customer C
+
+  Signed in as Customer C. The first time, click **Get Access Token** here and **Register** a third
+  Customer (not A or B). **5. Customer C, a stranger** uses the same token (`credentials_id:
+  customer-c`).
+
+  1. **Submit KYC (C)**: 201, or 409 on later runs.
+  2. **My Wallet (C)**: C's Handle and balance.
+  3. **Fill C to the Balance Cap (dev)**: funds the gap up to ₹2,00,000; skipped once C is full.
+  4. **Fund ₹0.01 over the Cap (dev)**: 422 `WALLET_BALANCE_CAP_EXCEEDED`, recorded with its
+     `fundingId`.
+
+  Fundings don't count toward the Inflow Limit, so a Transfer to C later reaches the Balance Cap
+  check rather than stopping at Inflow.
+}

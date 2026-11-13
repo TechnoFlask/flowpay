@@ -11,11 +11,16 @@ import java.util.UUID;
  * One movement in the caller's Activity. Data only: the app writes the wording, and opens the
  * detail by {@code id} and {@code kind} ({@code GET /v1/transfers/{id}} for a Transfer).
  *
- * @param kind {@code TRANSFER} or {@code FUNDING}
- * @param direction {@code IN} or {@code OUT}
+ * @param kind {@code TRANSFER} or {@code FUNDING} ({@code POT} joins in M3)
+ * @param direction {@code IN} or {@code OUT} of the Wallet. Not the Transfer endpoint's {@code
+ *     SENT}/{@code RECEIVED}: it covers every kind, and Funding is neither
  * @param amount always positive; {@code direction} gives the sign
  * @param status {@code COMPLETED} or {@code DECLINED}
- * @param declineReason for a Declined movement, the reason the caller may see; else null
+ * @param declineReason for a Declined movement, the code the caller may see; else null. A Transfer
+ *     the caller sent: the sender's codes ({@code WALLET_SENDER_NOT_OPEN}, {@code
+ *     WALLET_INSUFFICIENT_MAIN_BALANCE}, {@code WALLET_TRANSFER_MAXIMUM_EXCEEDED}, {@code
+ *     WALLET_OUTFLOW_LIMIT_EXCEEDED}, {@code WALLET_RECIPIENT_CANNOT_RECEIVE}). A Funding: {@code
+ *     WALLET_NOT_OPEN}, {@code WALLET_BALANCE_CAP_EXCEEDED}. A received Transfer is never Declined
  * @param counterpartyHandle for a Transfer, the other party's Handle when it was made; else null
  */
 record ActivityResponse(
@@ -48,7 +53,7 @@ record ActivityResponse(
         static Page of(ActivityPage page) {
             return new Page(
                     page.items().stream().map(ActivityResponse::of).toList(),
-                    page.next() == null ? null : page.next().toCursor());
+                    page.next() == null ? null : ActivityCursor.encode(page.next()));
         }
     }
 }

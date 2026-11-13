@@ -11,13 +11,16 @@ import java.util.UUID;
  * the detail (the note, a broken Limit's value) is at the movement's own endpoint, found by {@code
  * id} and {@code kind}.
  *
+ * <p>Sources build items through the factories, which fix the kind and direction each movement has;
+ * the constructor checks what holds for every item.
+ *
  * @param id the movement's own ID (a Transfer's, a Funding's)
  * @param amount always positive; {@code direction} says which way it went
- * @param declineReason for a Declined movement, the reason as this Wallet's owner may see it (the
- *     source applies its own rule, e.g. a sender never learns the recipient's precise reason); null
- *     when Completed
- * @param counterpartyHandle the other party's Handle as it was when the movement was made; set
- *     exactly for a Transfer
+ * @param declineReason for a Declined movement, the code this Wallet's owner may see (the source
+ *     applies its own rule, e.g. a sender never learns the recipient's precise reason); null when
+ *     Completed
+ * @param counterpartyHandle the other party's Handle as it was when the movement was made; null for
+ *     a movement without one (a Funding)
  * @param occurredAt the instant the movement was decided
  */
 public record ActivityItem(
@@ -42,6 +45,7 @@ public record ActivityItem(
         OUT
     }
 
+    /** Whether the movement moved money ({@code COMPLETED}) or was refused and recorded. */
     public enum Status {
         COMPLETED,
         DECLINED
@@ -54,15 +58,60 @@ public record ActivityItem(
         Objects.requireNonNull(amount, "amount");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(occurredAt, "occurredAt");
-        if (amount.amount().signum() <= 0) {
-            throw new IllegalArgumentException("amount must be positive: " + amount);
+        if (!amount.isPositive()) {
+            throw new IllegalArgumentException("An Activity amount is positive: " + amount);
         }
         if ((status == Status.DECLINED) != (declineReason != null)) {
-            throw new IllegalArgumentException("a decline reason goes with DECLINED only");
+            throw new IllegalArgumentException("A decline reason goes with DECLINED, and only it");
         }
-        if ((kind == Kind.TRANSFER) != (counterpartyHandle != null)) {
-            throw new IllegalArgumentException("a counterparty Handle goes with a TRANSFER only");
-        }
+    }
+
+    /**
+     * A Transfer the Wallet sent, Completed or Declined.
+     *
+     * @param shownReason the decline as its sender may see it, or null when Completed
+     */
+    public static ActivityItem sent(
+            UUID id,
+            Money amount,
+            Status status,
+            String shownReason,
+            Handle recipientHandle,
+            Instant occurredAt) {
+        return new ActivityItem(
+                id,
+                Kind.TRANSFER,
+                Direction.OUT,
+                amount,
+                status,
+                shownReason,
+                Objects.requireNonNull(recipientHandle, "recipientHandle"),
+                occurredAt);
+    }
+
+    /** A Transfer the Wallet received: always Completed, since a recipient never sees another. */
+    public static ActivityItem received(
+            UUID id, Money amount, Handle senderHandle, Instant occurredAt) {
+        return new ActivityItem(
+                id,
+                Kind.TRANSFER,
+                Direction.IN,
+                amount,
+                Status.COMPLETED,
+                null,
+                Objects.requireNonNull(senderHandle, "senderHandle"),
+                occurredAt);
+    }
+
+    /**
+     * A Funding into the Wallet, Completed or Declined. It has no counterparty.
+     *
+     * @param reason the decline, the owner's own to see, or null when Completed
+     */
+    public static ActivityItem funding(
+            UUID id, Money amount, Status status, String reason, Instant occurredAt) {
+        return new ActivityItem(
+                id, Kind.FUNDING, Direction.IN, amount, status, reason, null, occurredAt);
     }
 
     public ActivityPosition position() {

@@ -4,18 +4,18 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.Funding.FUNDING;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
-import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
+import io.github.technoflask.flowpay.wallet.activity.persistence.ActivityPaging;
+import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
+import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
 import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -40,29 +40,27 @@ public class FundingActivity implements ActivitySource {
                         FUNDING.CREATED_AT)
                 .from(FUNDING)
                 .where(FUNDING.WALLET_ID.eq(walletId))
-                .and(olderThan(before))
-                .orderBy(FUNDING.CREATED_AT.desc(), FUNDING.ID.desc())
+                .and(ActivityPaging.olderThan(FUNDING.CREATED_AT, FUNDING.ID, before))
+                .orderBy(ActivityPaging.newestFirst(FUNDING.CREATED_AT, FUNDING.ID))
                 .limit(limit)
                 .fetch(FundingActivity::item);
     }
 
-    /** One row comparison, so {@code ix_funding_wallet (wallet_id, created_at, id)} serves it. */
-    private static Condition olderThan(ActivityPosition before) {
-        return before == null
-                ? DSL.noCondition()
-                : DSL.row(FUNDING.CREATED_AT, FUNDING.ID)
-                        .lt(Timestamps.toColumn(before.occurredAt()), before.id());
+    private static ActivityItem item(Record row) {
+        String reason = row.get(FUNDING.DECLINE_REASON);
+        return ActivityItem.funding(
+                row.get(FUNDING.ID),
+                new Money(row.get(FUNDING.AMOUNT), Currency.valueOf(row.get(FUNDING.CURRENCY))),
+                status(FundingStatus.valueOf(row.get(FUNDING.STATUS))),
+                reason == null ? null : FundingDeclineReason.valueOf(reason).name(),
+                row.get(FUNDING.CREATED_AT).toInstant());
     }
 
-    private static ActivityItem item(Record row) {
-        return new ActivityItem(
-                row.get(FUNDING.ID),
-                ActivityItem.Kind.FUNDING,
-                ActivityItem.Direction.IN,
-                new Money(row.get(FUNDING.AMOUNT), Currency.valueOf(row.get(FUNDING.CURRENCY))),
-                ActivityItem.Status.valueOf(row.get(FUNDING.STATUS)),
-                row.get(FUNDING.DECLINE_REASON),
-                null,
-                row.get(FUNDING.CREATED_AT).toInstant());
+    /** Through Funding's own enum, so a new status fails to compile here, not at runtime. */
+    private static ActivityItem.Status status(FundingStatus status) {
+        return switch (status) {
+            case COMPLETED -> ActivityItem.Status.COMPLETED;
+            case DECLINED -> ActivityItem.Status.DECLINED;
+        };
     }
 }

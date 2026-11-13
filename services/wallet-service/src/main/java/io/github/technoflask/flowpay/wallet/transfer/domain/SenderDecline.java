@@ -33,18 +33,24 @@ public record SenderDecline(Reason reason, Money limitValue) {
      * @param limitValue the value recorded with the decline, or null
      */
     public static SenderDecline of(TransferDeclineReason precise, Money limitValue) {
+        Reason reason = reasonFor(precise);
+        boolean sendersOwnLimit =
+                reason == Reason.WALLET_TRANSFER_MAXIMUM_EXCEEDED
+                        || reason == Reason.WALLET_OUTFLOW_LIMIT_EXCEEDED;
+        return new SenderDecline(reason, sendersOwnLimit ? limitValue : null);
+    }
+
+    /** The code a sender sees for the precise reason; where no Limit value is needed (Activity). */
+    public static Reason reasonFor(TransferDeclineReason precise) {
         return switch (precise) {
-            case WALLET_SENDER_NOT_OPEN -> new SenderDecline(Reason.WALLET_SENDER_NOT_OPEN, null);
-            case WALLET_INSUFFICIENT_MAIN_BALANCE ->
-                    new SenderDecline(Reason.WALLET_INSUFFICIENT_MAIN_BALANCE, null);
-            case WALLET_TRANSFER_MAXIMUM_EXCEEDED ->
-                    new SenderDecline(Reason.WALLET_TRANSFER_MAXIMUM_EXCEEDED, limitValue);
-            case WALLET_OUTFLOW_LIMIT_EXCEEDED ->
-                    new SenderDecline(Reason.WALLET_OUTFLOW_LIMIT_EXCEEDED, limitValue);
+            case WALLET_SENDER_NOT_OPEN -> Reason.WALLET_SENDER_NOT_OPEN;
+            case WALLET_INSUFFICIENT_MAIN_BALANCE -> Reason.WALLET_INSUFFICIENT_MAIN_BALANCE;
+            case WALLET_TRANSFER_MAXIMUM_EXCEEDED -> Reason.WALLET_TRANSFER_MAXIMUM_EXCEEDED;
+            case WALLET_OUTFLOW_LIMIT_EXCEEDED -> Reason.WALLET_OUTFLOW_LIMIT_EXCEEDED;
             case WALLET_RECIPIENT_NOT_OPEN,
                     WALLET_INFLOW_LIMIT_EXCEEDED,
                     WALLET_BALANCE_CAP_EXCEEDED ->
-                    new SenderDecline(Reason.WALLET_RECIPIENT_CANNOT_RECEIVE, null);
+                    Reason.WALLET_RECIPIENT_CANNOT_RECEIVE;
         };
     }
 }

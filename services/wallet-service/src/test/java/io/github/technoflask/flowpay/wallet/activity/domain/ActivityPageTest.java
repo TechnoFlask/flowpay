@@ -16,21 +16,26 @@ class ActivityPageTest {
 
     @Test
     void mergesTheSourcesNewestFirst() {
-        ActivityItem funding = funding(T0, 1);
-        ActivityItem sent = funding(T0.plusSeconds(2), 2);
-        ActivityItem received = funding(T0.plusSeconds(1), 3);
+        ActivityItem oldest = item(T0, uuid(1));
+        ActivityItem newest = item(T0.plusSeconds(2), uuid(2));
+        ActivityItem middle = item(T0.plusSeconds(1), uuid(3));
 
         ActivityPage page =
-                ActivityPage.merge(List.of(List.of(funding), List.of(sent), List.of(received)), 10);
+                ActivityPage.merge(List.of(List.of(oldest), List.of(newest), List.of(middle)), 10);
 
-        assertThat(page.items()).containsExactly(sent, received, funding);
+        assertThat(page.items()).containsExactly(newest, middle, oldest);
         assertThat(page.next()).isNull();
     }
 
+    /**
+     * The tie on one instant goes to the higher ID as Postgres orders UUIDs: unsigned. With {@code
+     * UUID.compareTo} the merge would put these two the other way round from each source's {@code
+     * ORDER BY id DESC}.
+     */
     @Test
-    void breaksATieOnTheInstantByTheHigherIdFirst() {
-        ActivityItem lowerId = funding(T0, 1);
-        ActivityItem higherId = funding(T0, 2);
+    void breaksATieOnTheInstantByTheHigherIdAsPostgresOrdersThem() {
+        ActivityItem lowerId = item(T0, UUID.fromString("7fffffff-ffff-7fff-bfff-ffffffffffff"));
+        ActivityItem higherId = item(T0, UUID.fromString("80000000-0000-7000-8000-000000000000"));
 
         ActivityPage page = ActivityPage.merge(List.of(List.of(lowerId), List.of(higherId)), 10);
 
@@ -39,9 +44,9 @@ class ActivityPageTest {
 
     @Test
     void anExtraItemMeansAnotherPageThatStartsAfterTheLastOneShown() {
-        ActivityItem newest = funding(T0.plusSeconds(3), 1);
-        ActivityItem middle = funding(T0.plusSeconds(2), 2);
-        ActivityItem oldest = funding(T0.plusSeconds(1), 3);
+        ActivityItem newest = item(T0.plusSeconds(3), uuid(1));
+        ActivityItem middle = item(T0.plusSeconds(2), uuid(2));
+        ActivityItem oldest = item(T0.plusSeconds(1), uuid(3));
 
         ActivityPage page =
                 ActivityPage.merge(List.of(List.of(newest, oldest), List.of(middle)), 2);
@@ -52,7 +57,8 @@ class ActivityPageTest {
 
     @Test
     void exactlyLimitItemsIsTheLastPage() {
-        ActivityPage page = ActivityPage.merge(List.of(List.of(funding(T0, 1), funding(T0, 2))), 2);
+        ActivityPage page =
+                ActivityPage.merge(List.of(List.of(item(T0, uuid(1)), item(T0, uuid(2)))), 2);
 
         assertThat(page.items()).hasSize(2);
         assertThat(page.next()).isNull();
@@ -67,19 +73,22 @@ class ActivityPageTest {
     }
 
     @Test
-    void refusesALimitBelowOne() {
-        assertThatIllegalArgumentException().isThrownBy(() -> ActivityPage.merge(List.of(), 0));
+    void asksEachSourceForOneMore() {
+        assertThat(ActivityPage.fetchSize(10)).isEqualTo(11);
     }
 
-    private static ActivityItem funding(Instant at, int id) {
-        return new ActivityItem(
-                new UUID(0x019a7c1e00007000L, 0x8000000000000000L | id),
-                ActivityItem.Kind.FUNDING,
-                ActivityItem.Direction.IN,
-                Money.parse("100", Currency.INR),
-                ActivityItem.Status.COMPLETED,
-                null,
-                null,
-                at);
+    @Test
+    void refusesALimitBelowOne() {
+        assertThatIllegalArgumentException().isThrownBy(() -> ActivityPage.merge(List.of(), 0));
+        assertThatIllegalArgumentException().isThrownBy(() -> ActivityPage.fetchSize(0));
+    }
+
+    private static UUID uuid(int n) {
+        return UUID.fromString("019a7c1e-0000-7000-8000-%012d".formatted(n));
+    }
+
+    private static ActivityItem item(Instant at, UUID id) {
+        return ActivityItem.funding(
+                id, Money.parse("100", Currency.INR), ActivityItem.Status.COMPLETED, null, at);
     }
 }

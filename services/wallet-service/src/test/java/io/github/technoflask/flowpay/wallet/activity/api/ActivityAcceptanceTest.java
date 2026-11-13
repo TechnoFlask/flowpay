@@ -24,7 +24,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -137,6 +137,21 @@ class ActivityAcceptanceTest {
 
         assertThat(ids(items(activity(asha, "")))).contains(declined);
         assertThat(ids(items(activity(ravi, "")))).isEmpty();
+        // The same rule as the Transfer's own endpoint (the VIEW_TRANSFER policy): they can't
+        // drift.
+        assertThat(transfer(ravi, declined).status()).isEqualTo(404);
+    }
+
+    @Test
+    void listsADeclinedFundingWithItsOwnReason() {
+        assertThat(fundWallet.fund(asha.customerId(), TestMoney.inr("200000.01")))
+                .isInstanceOf(FundWallet.Declined.class);
+
+        JsonNode item = items(activity(asha, "")).get(0);
+
+        assertThat(item.get("kind").asString()).isEqualTo("FUNDING");
+        assertThat(item.get("status").asString()).isEqualTo("DECLINED");
+        assertThat(item.get("declineReason").asString()).isEqualTo("WALLET_BALANCE_CAP_EXCEEDED");
     }
 
     /**
@@ -208,8 +223,15 @@ class ActivityAcceptanceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"?cursor=nonsense", "?cursor=", "?limit=0", "?limit=51"})
-    void aBadCursorOrLimitIsAValidationProblem(String query) {
+    @CsvSource({
+        "?cursor=nonsense, cursor",
+        "?cursor=, cursor",
+        // A year Postgres can't store: refused as a bad cursor, never a 500 from the database.
+        "?cursor=Kzk5OTk5OS0xMi0zMVQyMzo1OTo1OVp8MDE5YTdjMWUtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAx, cursor",
+        "?limit=0, limit",
+        "?limit=51, limit"
+    })
+    void aBadCursorOrLimitIsAValidationProblem(String query, String parameter) {
         Response response = activity(asha, query);
 
         assertThat(response.status()).isEqualTo(422);
@@ -217,8 +239,7 @@ class ActivityAcceptanceTest {
                 .isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
         JsonNode problem = json.readTree(response.body());
         assertThat(problem.get("code").asString()).isEqualTo("VALIDATION_FAILED");
-        assertThat(problem.get("errors").get(0).get("parameter").asString())
-                .isEqualTo(query.substring(1, query.indexOf('=')));
+        assertThat(problem.get("errors").get(0).get("parameter").asString()).isEqualTo(parameter);
     }
 
     @Test
@@ -255,6 +276,13 @@ class ActivityAcceptanceTest {
     private Response activity(Wallet caller, String query) {
         return http.get()
                 .uri(ACTIVITY + query)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(caller.customerId()))
+                .exchange(TestHttp::read);
+    }
+
+    private Response transfer(Wallet caller, UUID id) {
+        return http.get()
+                .uri("/v1/transfers/" + id)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(caller.customerId()))
                 .exchange(TestHttp::read);
     }

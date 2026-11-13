@@ -20,9 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
  * cursor, merged into one page. A read-only view, found by the token's {@code sub}, so there is no
  * other Customer's Activity to ask for.
  *
- * <p>REPEATABLE READ, so every source reads one snapshot: a movement committing between two of the
- * queries can't show in one source's answer and be missing from another's. Read-only, so it never
- * fails to serialize. Display only, never for a check.
+ * <p>REPEATABLE READ, so every source reads one snapshot. Under READ COMMITTED each query sees
+ * whatever had committed when it started, and a page could skip a movement for good: the Funding
+ * query runs before a Funding commits, then the Funding and a Transfer it paid for both commit, and
+ * the Transfer query returns the Transfer and older ones. The page ends below the Funding, so the
+ * next page starts below it too. Read-only, so it never fails to serialize. Display only, never for
+ * a check.
  */
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -42,7 +45,10 @@ public class ReadActivity {
                 wallets.findByCustomer(customerId).orElseThrow(WalletNotProvisionedException::new);
         List<List<ActivityItem>> fromEachSource =
                 sources.stream()
-                        .map(source -> source.page(wallet.id(), before, limit + 1))
+                        .map(
+                                source ->
+                                        source.page(
+                                                wallet.id(), before, ActivityPage.fetchSize(limit)))
                         .toList();
         return ActivityPage.merge(fromEachSource, limit);
     }

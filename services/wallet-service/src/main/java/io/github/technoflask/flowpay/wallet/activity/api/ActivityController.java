@@ -1,7 +1,6 @@
 package io.github.technoflask.flowpay.wallet.activity.api;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
-import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.usecase.ReadActivity;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -29,8 +28,7 @@ class ActivityController {
             @CurrentCustomerId UUID customerId,
             @RequestParam(required = false) @ValidCursor String cursor,
             @RequestParam(defaultValue = "10") @Min(1) @Max(50) int limit) {
-        ActivityPosition before =
-                cursor == null ? null : ActivityPosition.fromCursor(cursor).orElseThrow();
-        return ActivityResponse.Page.of(readActivity.page(customerId, before, limit));
+        return ActivityResponse.Page.of(
+                readActivity.page(customerId, ActivityCursor.positionOf(cursor), limit));
     }
 }

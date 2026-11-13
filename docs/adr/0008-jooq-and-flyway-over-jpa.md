@@ -16,5 +16,5 @@ The database is the last line of defence for money invariants (ADR-0007), so the
 - Codegen runs the Flyway migrations against a Testcontainers Postgres during the build, so the build (locally and in CI) needs Docker. Codegen is cached on the migration files.
 - Amended 2026-11-09: a service never runs its own migrations, and Flyway is not on its classpath. Migrations run as `<svc>_migrator` in a deploy step before the new version starts: compose's `migrate-*` jobs locally, and a one-off job in production. A running service holds only `<svc>_app` credentials.
 - A schema change that breaks a query fails at compile time, not in production.
-- Read-only views (e.g. Activity) are jOOQ queries projecting straight into response records.
+- Read-only views (e.g. Activity) are jOOQ queries that project straight into the view's records, with no aggregate loaded. Each query runs in the feature that owns the table, behind a port the view owns (ADR-0005); Activity merges its sources' cursor pages in memory rather than in one `UNION ALL`.
 - jOOQ's open-source edition supports only recent versions of open-source databases. Postgres 18 is covered. The project stays on a current Postgres.

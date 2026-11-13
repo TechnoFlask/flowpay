@@ -1,6 +1,5 @@
 package io.github.technoflask.flowpay.wallet.activity.api;
 
-import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -30,7 +29,7 @@ import java.lang.annotation.Target;
 
         @Override
         public boolean isValid(String value, ConstraintValidatorContext context) {
-            return value == null || ActivityPosition.fromCursor(value).isPresent();
+            return value == null || ActivityCursor.decode(value).isPresent();
         }
     }
 }

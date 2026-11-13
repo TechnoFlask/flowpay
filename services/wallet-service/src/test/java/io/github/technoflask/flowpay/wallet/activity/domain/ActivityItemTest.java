@@ -1,6 +1,8 @@
 package io.github.technoflask.flowpay.wallet.activity.domain;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
@@ -11,44 +13,63 @@ import org.junit.jupiter.api.Test;
 
 class ActivityItemTest {
 
-    private static final Handle HANDLE = new Handle("ravi.k@flowpay");
+    private static final UUID ID = UUID.randomUUID();
+    private static final Money TEN = Money.parse("10", Currency.INR);
+    private static final Handle RAVI = new Handle("ravi.k@flowpay");
+    private static final Instant AT = Instant.parse("2026-11-13T10:00:00Z");
 
     @Test
-    void aDeclineReasonGoesWithDeclinedOnly() {
+    void eachFactoryFixesTheKindAndDirectionOfItsMovement() {
+        ActivityItem sent =
+                ActivityItem.sent(ID, TEN, ActivityItem.Status.COMPLETED, null, RAVI, AT);
+        ActivityItem received = ActivityItem.received(ID, TEN, RAVI, AT);
+        ActivityItem funding =
+                ActivityItem.funding(ID, TEN, ActivityItem.Status.DECLINED, "WALLET_NOT_OPEN", AT);
+
+        assertThat(sent.kind()).isEqualTo(ActivityItem.Kind.TRANSFER);
+        assertThat(sent.direction()).isEqualTo(ActivityItem.Direction.OUT);
+        assertThat(sent.counterpartyHandle()).isEqualTo(RAVI);
+        assertThat(received.direction()).isEqualTo(ActivityItem.Direction.IN);
+        assertThat(received.status()).isEqualTo(ActivityItem.Status.COMPLETED);
+        assertThat(received.declineReason()).isNull();
+        assertThat(funding.kind()).isEqualTo(ActivityItem.Kind.FUNDING);
+        assertThat(funding.counterpartyHandle()).isNull();
+        assertThat(funding.position()).isEqualTo(new ActivityPosition(AT, ID));
+    }
+
+    @Test
+    void aDeclineReasonGoesWithDeclinedAndOnlyIt() {
         assertThatIllegalArgumentException()
                 .isThrownBy(
                         () ->
-                                transfer(
-                                        "10",
+                                ActivityItem.sent(
+                                        ID,
+                                        TEN,
                                         ActivityItem.Status.COMPLETED,
                                         "WALLET_INSUFFICIENT_MAIN_BALANCE",
-                                        HANDLE));
+                                        RAVI,
+                                        AT));
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> transfer("10", ActivityItem.Status.DECLINED, null, HANDLE));
+                .isThrownBy(
+                        () ->
+                                ActivityItem.funding(
+                                        ID, TEN, ActivityItem.Status.DECLINED, null, AT));
     }
 
     @Test
     void aTransferHasACounterpartyHandle() {
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> transfer("10", ActivityItem.Status.COMPLETED, null, null));
+        assertThatNullPointerException()
+                .isThrownBy(
+                        () ->
+                                ActivityItem.sent(
+                                        ID, TEN, ActivityItem.Status.COMPLETED, null, null, AT));
+        assertThatNullPointerException().isThrownBy(() -> ActivityItem.received(ID, TEN, null, AT));
     }
 
     @Test
     void theAmountIsPositive() {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> transfer("-10", ActivityItem.Status.COMPLETED, null, HANDLE));
-    }
-
-    private static ActivityItem transfer(
-            String amount, ActivityItem.Status status, String declineReason, Handle handle) {
-        return new ActivityItem(
-                UUID.randomUUID(),
-                ActivityItem.Kind.TRANSFER,
-                ActivityItem.Direction.OUT,
-                Money.parse(amount, Currency.INR),
-                status,
-                declineReason,
-                handle,
-                Instant.parse("2026-11-13T10:00:00Z"));
+                .isThrownBy(
+                        () -> ActivityItem.received(ID, Money.parse("0", Currency.INR), RAVI, AT));
     }
 }

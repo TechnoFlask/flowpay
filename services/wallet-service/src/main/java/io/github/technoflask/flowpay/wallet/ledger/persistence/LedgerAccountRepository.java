@@ -8,6 +8,7 @@ import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.LedgerAccountRecord;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
@@ -49,6 +50,31 @@ public class LedgerAccountRepository {
                 .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
                 .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.MAIN_BALANCE.name()))
                 .fetchOptional(LedgerAccountRepository::account);
+    }
+
+    /**
+     * The ids of every Customer Ledger Account of the Wallet (its Main Balance, and M3's Pots),
+     * unlocked: to pass all of them to one lock.
+     */
+    public List<UUID> findCustomerAccountIds(UUID walletId) {
+        return dsl.select(LEDGER_ACCOUNT.ID)
+                .from(LEDGER_ACCOUNT)
+                .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
+                .fetch(LEDGER_ACCOUNT.ID);
+    }
+
+    /**
+     * What the Wallet holds: the sum of its Customer Ledger Accounts as last committed, unlocked.
+     * Zero if it has none.
+     */
+    public Money sumCustomerBalances(UUID walletId, Currency currency) {
+        BigDecimal sum =
+                dsl.select(DSL.coalesce(DSL.sum(LEDGER_ACCOUNT.BALANCE), BigDecimal.ZERO))
+                        .from(LEDGER_ACCOUNT)
+                        .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
+                        .fetchSingle()
+                        .value1();
+        return new Money(sum, currency);
     }
 
     /** The System Ledger Account of a kind in a currency ({@code uq_ledger_account_system}). */

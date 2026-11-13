@@ -6,6 +6,9 @@ import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
+import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
+import io.github.technoflask.flowpay.wallet.limit.persistence.WindowTotalsRepository;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferChecks;
@@ -18,6 +21,7 @@ import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,13 +38,17 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>In one transaction, after the caller's idempotency key, {@link #send} runs these steps:
  *
  * <ol>
- *   <li>{@code findParties}: the caller's Wallet and the recipient's by their current Handle;
- *       refuse sending to yourself. None of these is a Transfer: each throws, and nothing is kept;
- *   <li>(#37) Decline above the Transfer Maximum, which needs no lock;
- *   <li>{@code lockMainBalances}: both, in ascending id order (ADR-0006), so two Transfers between
- *       the same Wallets in opposite directions queue instead of deadlocking;
- *   <li>{@code factsUnderLocks}: both Wallets' statuses and the sender's balance, read under those
- *       locks, for {@link TransferChecks}: every sender-side check before any recipient-side one;
+ *   <li>{@code findParties}: the caller's Wallet and the recipient's by their current Handle, with
+ *       their Limit Tiers; refuse sending to yourself. None of these is a Transfer: each throws,
+ *       and nothing is kept;
+ *   <li>Decline above the sender's Transfer Maximum, which needs no lock;
+ *   <li>{@code lockAccounts}: the sender's Main Balance and every one of the recipient's Customer
+ *       Ledger Accounts, in one call, in ascending id order (ADR-0006), so two Transfers between
+ *       the same Wallets in opposite directions queue instead of deadlocking. All of the
+ *       recipient's, so what they hold, which the Balance Cap is checked against, cannot change;
+ *   <li>{@code factsUnderLocks}: both Wallets' statuses, the sender's balance and Outflow, the
+ *       recipient's Inflow and holding, read under those locks, for {@link TransferChecks}: every
+ *       sender-side check before any recipient-side one;
  *   <li>{@code complete} or {@code decline}: record the outcome and append its event.
  * </ol>
  *
@@ -53,6 +61,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class SendTransfer {
 
     private final WalletRepository wallets;
+    private final LimitTierRepository limitTiers;
+    private final WindowTotalsRepository windowTotals;
     private final Ledger ledger;
     private final TransferRepository transfers;
     private final Outbox outbox;
@@ -74,11 +84,20 @@ public class SendTransfer {
         }
     }
 
-    /** The two Wallets of a Transfer, found before anything is locked. */
-    private record Parties(Wallet sender, Wallet recipient) {}
+    /**
+     * The two Wallets of a Transfer and their Limit Tiers, found before anything is locked. A tier
+     * changes only by migration, so reading it unlocked is safe.
+     */
+    private record Parties(
+            Wallet sender, LimitTier senderTier, Wallet recipient, LimitTier recipientTier) {}
 
-    /** Both Main Balances, locked and read under their locks. */
-    private record LockedMainBalances(
+    /**
+     * The sender's Main Balance and all of the recipient's Customer Ledger Accounts, locked and
+     * read under their locks.
+     *
+     * @param recipientAccountId the recipient's Main Balance, where the money lands
+     */
+    private record LockedAccounts(
             UUID senderAccountId, UUID recipientAccountId, LockedLedgerAccounts locked) {
 
         Money senderBalance() {
@@ -100,20 +119,24 @@ public class SendTransfer {
             UUID customerId, Handle recipientHandle, Money amount, Optional<TransferNote> note) {
         requirePositive(amount);
         Parties parties = findParties(customerId, recipientHandle);
-        // #37: Decline above the Transfer Maximum here, before taking any lock.
+        Optional<TransferDecline> tooLarge =
+                TransferChecks.beforeLocks(amount, parties.senderTier());
+        if (tooLarge.isPresent()) {
+            return decline(parties, amount, note, tooLarge.get(), Timestamps.now(clock));
+        }
 
-        LockedMainBalances balances = lockMainBalances(parties, amount);
+        LockedAccounts accounts = lockAccounts(parties, amount);
         // Taken once the locks are held, so it is the instant of the decision: a Transfer that
         // waited on a lock is never dated before one that committed ahead of it (the Limit Window
         // and Activity's paging both go by it).
         Instant now = Timestamps.now(clock);
 
         Optional<TransferDecline> failure =
-                TransferChecks.firstFailure(factsUnderLocks(parties, balances, amount));
+                TransferChecks.firstFailure(factsUnderLocks(parties, accounts, amount, now));
         if (failure.isPresent()) {
             return decline(parties, amount, note, failure.get(), now);
         }
-        return complete(parties, balances, amount, note, now);
+        return complete(parties, accounts, amount, note, now);
     }
 
     private static void requirePositive(Money amount) {
@@ -132,42 +155,62 @@ public class SendTransfer {
         if (recipient.id().equals(sender.id())) {
             throw new SelfTransferException();
         }
-        return new Parties(sender, recipient);
+        return new Parties(
+                sender,
+                limitTiers.get(sender.limitTier()),
+                recipient,
+                limitTiers.get(recipient.limitTier()));
     }
 
-    /** Locks both Main Balances in one call, and checks both hold the Transfer's currency. */
-    private LockedMainBalances lockMainBalances(Parties parties, Money amount) {
+    /**
+     * Locks the sender's Main Balance and all the recipient's Customer Ledger Accounts in one call,
+     * and checks they all hold the Transfer's currency. Only the recipient's holding can grow, so
+     * only theirs must be locked whole; the sender's can only fall.
+     */
+    private LockedAccounts lockAccounts(Parties parties, Money amount) {
         UUID senderAccountId = ledger.mainBalanceId(parties.sender().id());
         UUID recipientAccountId = ledger.mainBalanceId(parties.recipient().id());
-        LockedLedgerAccounts locked = ledger.lock(List.of(senderAccountId, recipientAccountId));
+        List<UUID> toLock = new ArrayList<>(ledger.customerAccountIds(parties.recipient().id()));
+        toLock.add(senderAccountId);
+        LockedLedgerAccounts locked = ledger.lock(toLock);
         locked.requireCurrency(amount.currency());
-        return new LockedMainBalances(senderAccountId, recipientAccountId, locked);
+        return new LockedAccounts(senderAccountId, recipientAccountId, locked);
     }
 
     /**
      * What the checks decide on. The statuses are read after the locks, so a future freeze that
-     * locks a Main Balance cannot slip between these reads and the posting.
+     * locks a Main Balance cannot slip between these reads and the posting; the Outflow and Inflow
+     * sums after them, so they include every Transfer that committed while this one waited.
      */
     private TransferChecks.UnderLocks factsUnderLocks(
-            Parties parties, LockedMainBalances balances, Money amount) {
+            Parties parties, LockedAccounts accounts, Money amount, Instant now) {
+        Wallet sender = parties.sender();
+        Wallet recipient = parties.recipient();
         return new TransferChecks.UnderLocks(
                 amount,
-                wallets.statusOf(parties.sender().id()),
-                balances.senderBalance(),
-                wallets.statusOf(parties.recipient().id()));
+                new TransferChecks.SenderFacts(
+                        wallets.statusOf(sender.id()),
+                        accounts.senderBalance(),
+                        windowTotals.outflow(sender.id(), parties.senderTier(), now),
+                        parties.senderTier()),
+                new TransferChecks.RecipientFacts(
+                        wallets.statusOf(recipient.id()),
+                        windowTotals.inflow(recipient.id(), parties.recipientTier(), now),
+                        accounts.locked().heldBy(recipient.id(), amount.currency()),
+                        parties.recipientTier()));
     }
 
     /** Posts the Journal Entry, records the Completed Transfer and appends its event. */
     private Completed complete(
             Parties parties,
-            LockedMainBalances balances,
+            LockedAccounts accounts,
             Money amount,
             Optional<TransferNote> note,
             Instant now) {
         JournalEntry entry =
                 JournalEntry.move(
-                        amount, balances.senderAccountId(), balances.recipientAccountId(), now);
-        ledger.post(balances.locked(), entry);
+                        amount, accounts.senderAccountId(), accounts.recipientAccountId(), now);
+        ledger.post(accounts.locked(), entry);
         Transfer transfer =
                 Transfer.completed(
                         parties.sender(), parties.recipient(), amount, note, entry.id(), now);

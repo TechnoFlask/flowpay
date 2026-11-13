@@ -249,6 +249,19 @@ class TransferAcceptanceTest {
         assertThat(code(declined)).isEqualTo("WALLET_INSUFFICIENT_MAIN_BALANCE");
     }
 
+    /**
+     * Checked before the balance and the locks, so the sender needs no money to hit it; the sender
+     * is told their own Limit's value.
+     */
+    @Test
+    void aboveTheTransferMaximumIsTheSendersOwnReasonWithItsValue() {
+        Response declined = send(asha, key(), body(ravi.handle().value(), "50000.01", null));
+
+        assertThat(declined.status()).isEqualTo(422);
+        assertThat(code(declined)).isEqualTo("WALLET_TRANSFER_MAXIMUM_EXCEEDED");
+        assertThat(declined.body()).contains("50000.00");
+    }
+
     /** Not a Transfer, so nothing is kept under the key and a retry runs afresh. */
     @Test
     void aCallerWithoutAWalletIsAConflictThatIsNotStored() {

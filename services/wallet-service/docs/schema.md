@@ -53,7 +53,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 
 | Table | Holds |
 |---|---|
-| `limit_tier` | One row per tier with the four Limits. Seeded with `REGULAR`; changed only by migrations. |
+| `limit_tier` | One row per tier with the four Limits and the rolling Limit Window (`limit_window`, an `interval`) that Outflow and Inflow are measured over. Seeded with `REGULAR` (24 hours); changed only by migrations. |
 | `wallet` (+2 columns) | `status` (`OPEN`, `FROZEN`, `CLOSED`; anything but OPEN blocks all money movement) and `limit_tier`. Nothing changes either in M2. |
 | `ledger_account` | One balance. `kind` `MAIN_BALANCE` (Customer, has `wallet_id`) or `FUNDING_CLEARING` (System, no Wallet, may go negative). M3 adds `POT`. The stored `balance` is the sum of its Postings, updated under `FOR UPDATE`. |
 | `journal_entry` | One atomic, immutable money movement: just an id and `posted_at`. |

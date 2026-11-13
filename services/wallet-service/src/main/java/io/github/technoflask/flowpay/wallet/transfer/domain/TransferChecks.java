@@ -1,13 +1,14 @@
 package io.github.technoflask.flowpay.wallet.transfer.domain;
 
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The business checks a Transfer must pass under the locks on both Main Balances, in their one
- * order. The first that fails is the Transfer's decline reason.
+ * The business checks a Transfer must pass, in their one order. The first that fails is the
+ * Transfer's decline reason.
  *
  * <p><b>Every check on the sender's side runs before any on the recipient's side.</b> Otherwise a
  * sender could probe a recipient for free: with ₹0, or an exhausted Outflow Limit, sending ₹1 would
@@ -18,50 +19,111 @@ import java.util.Optional;
  * <p>Within the recipient's side the order only picks the reason kept for audit (the sender sees
  * one code for all three); the Wallet's status comes first as the most serious.
  *
- * <p>The Transfer Maximum (#37) needs no lock and is checked before locking, in the use case.
+ * <p>Reaching a Limit is allowed; only going over it is declined ({@link LimitTier#wouldExceed}).
  */
 public final class TransferChecks {
 
     private TransferChecks() {}
 
     /**
-     * What the checks decide on, all read after both Main Balances were locked, so it stays true
-     * until the Transfer commits.
+     * The sender's side, read after the locks.
      *
-     * @param senderMainBalance the sender's Main Balance under its lock
+     * @param mainBalance the Main Balance under its lock
+     * @param outflowUsed what the sender sent in Completed Transfers within their Limit Window
      */
-    public record UnderLocks(
-            Money amount,
-            WalletStatus senderStatus,
-            Money senderMainBalance,
-            WalletStatus recipientStatus) {
+    public record SenderFacts(
+            WalletStatus status, Money mainBalance, Money outflowUsed, LimitTier tier) {
 
-        public UnderLocks {
-            Objects.requireNonNull(amount, "amount");
-            Objects.requireNonNull(senderStatus, "senderStatus");
-            Objects.requireNonNull(senderMainBalance, "senderMainBalance");
-            Objects.requireNonNull(recipientStatus, "recipientStatus");
+        public SenderFacts {
+            Objects.requireNonNull(status, "status");
+            Objects.requireNonNull(mainBalance, "mainBalance");
+            Objects.requireNonNull(outflowUsed, "outflowUsed");
+            Objects.requireNonNull(tier, "tier");
         }
     }
 
-    /** The first failing check, or empty if the Transfer may complete. */
+    /**
+     * The recipient's side, read after the locks on all of the recipient's Ledger Accounts.
+     *
+     * @param inflowUsed what the recipient received in Completed Transfers within their Limit
+     *     Window
+     * @param held what the recipient holds across all their Customer Ledger Accounts
+     */
+    public record RecipientFacts(
+            WalletStatus status, Money inflowUsed, Money held, LimitTier tier) {
+
+        public RecipientFacts {
+            Objects.requireNonNull(status, "status");
+            Objects.requireNonNull(inflowUsed, "inflowUsed");
+            Objects.requireNonNull(held, "held");
+            Objects.requireNonNull(tier, "tier");
+        }
+    }
+
+    /**
+     * What the checks under the locks decide on, all read after the locks were taken, so it stays
+     * true until the Transfer commits.
+     */
+    public record UnderLocks(Money amount, SenderFacts sender, RecipientFacts recipient) {
+
+        public UnderLocks {
+            Objects.requireNonNull(amount, "amount");
+            Objects.requireNonNull(sender, "sender");
+            Objects.requireNonNull(recipient, "recipient");
+        }
+    }
+
+    /**
+     * The one check that needs no lock: the amount against the sender's Transfer Maximum. Neither
+     * changes while the Transfer runs, so it is checked before anything is locked.
+     */
+    public static Optional<TransferDecline> beforeLocks(Money amount, LimitTier senderTier) {
+        Money maximum = senderTier.transferMaximum();
+        if (amount.compareTo(maximum) > 0) {
+            return Optional.of(
+                    TransferDecline.atLimit(
+                            TransferDeclineReason.WALLET_TRANSFER_MAXIMUM_EXCEEDED, maximum));
+        }
+        return Optional.empty();
+    }
+
+    /** The first failing check under the locks, or empty if the Transfer may complete. */
     public static Optional<TransferDecline> firstFailure(UnderLocks facts) {
+        Money amount = facts.amount();
+        SenderFacts sender = facts.sender();
+        RecipientFacts recipient = facts.recipient();
+
         // The sender's side: their own state, their own money, their own Limits.
-        if (!facts.senderStatus().movesMoney()) {
+        if (!sender.status().movesMoney()) {
             return Optional.of(TransferDecline.of(TransferDeclineReason.WALLET_SENDER_NOT_OPEN));
         }
-        if (facts.senderMainBalance().compareTo(facts.amount()) < 0) {
+        if (sender.mainBalance().compareTo(amount) < 0) {
             return Optional.of(
                     TransferDecline.of(TransferDeclineReason.WALLET_INSUFFICIENT_MAIN_BALANCE));
         }
-        // #37: the Outflow Limit, over the Limit Window.
+        Money outflowLimit = sender.tier().outflowLimit();
+        if (LimitTier.wouldExceed(sender.outflowUsed(), amount, outflowLimit)) {
+            return Optional.of(
+                    TransferDecline.atLimit(
+                            TransferDeclineReason.WALLET_OUTFLOW_LIMIT_EXCEEDED, outflowLimit));
+        }
 
         // The recipient's side, only for a Transfer that would otherwise go through.
-        if (!facts.recipientStatus().movesMoney()) {
+        if (!recipient.status().movesMoney()) {
             return Optional.of(TransferDecline.of(TransferDeclineReason.WALLET_RECIPIENT_NOT_OPEN));
         }
-        // #37: the Inflow Limit, over the Limit Window.
-        // #37: the Balance Cap, over all the recipient's Customer Ledger Accounts.
+        Money inflowLimit = recipient.tier().inflowLimit();
+        if (LimitTier.wouldExceed(recipient.inflowUsed(), amount, inflowLimit)) {
+            return Optional.of(
+                    TransferDecline.atLimit(
+                            TransferDeclineReason.WALLET_INFLOW_LIMIT_EXCEEDED, inflowLimit));
+        }
+        Money balanceCap = recipient.tier().balanceCap();
+        if (LimitTier.wouldExceed(recipient.held(), amount, balanceCap)) {
+            return Optional.of(
+                    TransferDecline.atLimit(
+                            TransferDeclineReason.WALLET_BALANCE_CAP_EXCEEDED, balanceCap));
+        }
 
         return Optional.empty();
     }

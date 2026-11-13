@@ -1,7 +1,7 @@
 package io.github.technoflask.flowpay.wallet.wallet.usecase;
 
 import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
-import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
 import org.springframework.stereotype.Component;
 
 /**

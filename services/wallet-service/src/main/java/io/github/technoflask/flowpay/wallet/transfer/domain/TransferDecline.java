@@ -32,6 +32,11 @@ public record TransferDecline(TransferDeclineReason reason, Money limitValue) {
         return new TransferDecline(reason, null);
     }
 
+    /** A decline by a Limit, with the Limit's value at the time. */
+    static TransferDecline atLimit(TransferDeclineReason reason, Money limitValue) {
+        return new TransferDecline(reason, Objects.requireNonNull(limitValue, "limitValue"));
+    }
+
     /** This decline as its sender may see it. */
     public SenderDecline shownToSender() {
         return SenderDecline.of(reason, limitValue);

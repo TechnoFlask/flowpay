@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.wallet.ledger.domain;
 
 import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -48,6 +49,24 @@ public final class LockedLedgerAccounts {
                                 + currency);
             }
         }
+    }
+
+    /**
+     * What the Wallet holds across its locked Customer Ledger Accounts: the figure the Balance Cap
+     * is checked against. It is the Wallet's whole holding only if all its accounts were locked
+     * ({@code Ledger.customerAccountIds}); the caller takes care of that.
+     *
+     * @return zero if none of the Wallet's accounts is locked
+     */
+    public Money heldBy(UUID walletId, Currency currency) {
+        Objects.requireNonNull(walletId, "walletId");
+        Money held = Money.zero(currency);
+        for (LedgerAccount account : accounts.values()) {
+            if (walletId.equals(account.walletId())) {
+                held = held.plus(account.balance());
+            }
+        }
+        return held;
     }
 
     /**

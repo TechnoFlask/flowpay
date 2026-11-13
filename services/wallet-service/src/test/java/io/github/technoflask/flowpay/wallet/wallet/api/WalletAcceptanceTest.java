@@ -14,6 +14,8 @@ import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -94,6 +96,15 @@ class WalletAcceptanceTest {
         assertThat(body.get("limitTier").asString()).isEqualTo("REGULAR");
         assertThat(body.get("mainBalance").get("amount").asString()).isEqualTo("0.00");
         assertThat(body.get("mainBalance").get("currency").asString()).isEqualTo("INR");
+        JsonNode limits = body.get("limits");
+        assertThat(limits.get("window").asString()).isEqualTo("PT24H");
+        assertThat(limits.get("transferMaximum").get("amount").asString()).isEqualTo("50000.00");
+        assertThat(amounts(limits.get("outflow"), "limit", "used", "remaining"))
+                .containsExactly("100000.00", "0.00", "100000.00");
+        assertThat(amounts(limits.get("inflow"), "limit", "used", "remaining"))
+                .containsExactly("200000.00", "0.00", "200000.00");
+        assertThat(amounts(limits.get("balanceCap"), "limit", "held", "remaining"))
+                .containsExactly("200000.00", "0.00", "200000.00");
         UUID walletId = UUID.fromString(body.get("id").asString());
         assertThat(
                         dsl.fetchCount(
@@ -166,6 +177,13 @@ class WalletAcceptanceTest {
                         .exchange();
 
         assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    /** The {@code amount} of each named money field of a Limit, in order. */
+    private static List<String> amounts(JsonNode limit, String... fields) {
+        return Arrays.stream(fields)
+                .map(field -> limit.get(field).get("amount").asString())
+                .toList();
     }
 
     private MvcTestResult me(UUID customer) {

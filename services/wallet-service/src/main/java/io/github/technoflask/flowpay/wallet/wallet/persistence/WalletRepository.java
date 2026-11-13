@@ -4,8 +4,8 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.Handle.HANDLE;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
 
 import io.github.technoflask.flowpay.platform.time.Timestamps;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
-import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import java.util.Optional;

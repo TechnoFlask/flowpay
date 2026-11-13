@@ -23,6 +23,9 @@ CREATE TABLE limit_tier (
     outflow_limit    numeric NOT NULL,
     inflow_limit     numeric NOT NULL,
     balance_cap      numeric NOT NULL,
+    -- The rolling Limit Window the Outflow and Inflow Limits are measured over: a Transfer counts
+    -- while created_at > now - limit_window. It never resets at a calendar boundary.
+    limit_window     interval NOT NULL,
     CONSTRAINT pk_limit_tier PRIMARY KEY (tier),
     CONSTRAINT ck_limit_tier_name CHECK (tier ~ '^[A-Z][A-Z_]{1,31}$'),
     CONSTRAINT ck_limit_tier_currency CHECK (currency IN ('INR')),
@@ -34,13 +37,15 @@ CREATE TABLE limit_tier (
         ELSE false END),
     -- A single Transfer fits in the window, and a Customer can receive more than they can send.
     CONSTRAINT ck_limit_tier_order CHECK (
-        transfer_maximum <= outflow_limit AND outflow_limit <= inflow_limit)
+        transfer_maximum <= outflow_limit AND outflow_limit <= inflow_limit),
+    CONSTRAINT ck_limit_tier_window CHECK (limit_window > interval '0')
 );
 
 -- Every Customer is REGULAR until KYC produces tiers. Amounts are a proposal for review: the
 -- Balance Cap matches RBI's ₹2,00,000 cap for full-KYC PPIs.
-INSERT INTO limit_tier (tier, currency, transfer_maximum, outflow_limit, inflow_limit, balance_cap)
-VALUES ('REGULAR', 'INR', 50000.00, 100000.00, 200000.00, 200000.00);
+INSERT INTO limit_tier (tier, currency, transfer_maximum, outflow_limit, inflow_limit, balance_cap,
+                        limit_window)
+VALUES ('REGULAR', 'INR', 50000.00, 100000.00, 200000.00, 200000.00, interval '24 hours');
 
 -- ---------------------------------------------------------------------------------------------
 -- Wallet: status and tier

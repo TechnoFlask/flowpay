@@ -14,11 +14,11 @@ public final class MutableClock extends Clock {
 
     private volatile Instant now = Instant.now();
 
-    void reset() {
+    public void reset() {
         now = Instant.now();
     }
 
-    void advance(Duration duration) {
+    public void advance(Duration duration) {
         now = now.plus(duration);
     }
 

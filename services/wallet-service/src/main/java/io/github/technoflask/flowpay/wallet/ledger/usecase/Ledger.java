@@ -78,6 +78,31 @@ public class Ledger {
         return mainBalanceAccount(walletId).balance();
     }
 
+    /**
+     * The ids of all the Wallet's Customer Ledger Accounts, to {@link #lock} them with whatever
+     * else a movement needs. A movement that adds money to a Wallet locks all of them, so the sum
+     * the Balance Cap is checked against cannot change under it, whichever account money lands in.
+     *
+     * @throws IllegalStateException if it has none: every Wallet has at least its Main Balance
+     */
+    @Transactional(readOnly = true)
+    public List<UUID> customerAccountIds(UUID walletId) {
+        List<UUID> ids = accounts.findCustomerAccountIds(walletId);
+        if (ids.isEmpty()) {
+            throw new IllegalStateException("Wallet " + walletId + " has no Ledger Account");
+        }
+        return ids;
+    }
+
+    /**
+     * What the Wallet holds across all its Customer Ledger Accounts, as last committed, unlocked:
+     * for display, never for a check (a check uses {@link LockedLedgerAccounts#heldBy}).
+     */
+    @Transactional(readOnly = true)
+    public Money held(UUID walletId, Currency currency) {
+        return accounts.sumCustomerBalances(walletId, currency);
+    }
+
     private LedgerAccount mainBalanceAccount(UUID walletId) {
         return accounts.findMainBalance(walletId)
                 .orElseThrow(

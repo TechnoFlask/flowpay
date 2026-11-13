@@ -1,11 +1,13 @@
-package io.github.technoflask.flowpay.wallet.wallet.persistence;
+package io.github.technoflask.flowpay.wallet.limit.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
-import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTier;
-import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,17 +25,22 @@ class LimitTierRepositoryTest {
 
     @Autowired private LimitTierRepository limitTiers;
 
-    /** The REGULAR amounts, as V3 seeds them. */
+    /** The REGULAR amounts and window, as V3 seeds them. */
     @Test
     void readsTheSeededRegularTier() {
         LimitTier regular = limitTiers.find(LimitTierName.REGULAR).orElseThrow();
 
         assertThat(regular.name()).isEqualTo(LimitTierName.REGULAR);
         assertThat(regular.currency()).isEqualTo(Currency.INR);
-        assertThat(regular.transferMaximum()).isEqualByComparingTo("50000.00");
-        assertThat(regular.outflowLimit()).isEqualByComparingTo("100000.00");
-        assertThat(regular.inflowLimit()).isEqualByComparingTo("200000.00");
-        assertThat(regular.balanceCap()).isEqualByComparingTo("200000.00");
+        assertThat(regular.transferMaximum()).isEqualTo(inr("50000.00"));
+        assertThat(regular.outflowLimit()).isEqualTo(inr("100000.00"));
+        assertThat(regular.inflowLimit()).isEqualTo(inr("200000.00"));
+        assertThat(regular.balanceCap()).isEqualTo(inr("200000.00"));
+        assertThat(regular.limitWindow()).isEqualTo(Duration.ofHours(24));
+    }
+
+    private static Money inr(String amount) {
+        return Money.parse(amount, Currency.INR);
     }
 
     @Test

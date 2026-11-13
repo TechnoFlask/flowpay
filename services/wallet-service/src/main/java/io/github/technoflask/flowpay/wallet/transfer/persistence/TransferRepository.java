@@ -23,8 +23,8 @@ import org.springframework.stereotype.Repository;
 
 /**
  * Reads and writes {@code transfer}. Insert-only: a decided Transfer never changes ({@code
- * wallet_app} has no UPDATE on it). Activity reads it through {@link SentTransfersActivity} and
- * {@link ReceivedTransfersActivity}.
+ * wallet_app} has no UPDATE on it). Activity reads it through {@link SentTransfersQuery} and {@link
+ * ReceivedTransfersQuery}, each row checked by the {@code VIEW_TRANSFER} policy.
  */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)

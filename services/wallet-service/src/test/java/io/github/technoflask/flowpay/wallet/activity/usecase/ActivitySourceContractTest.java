@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.MutableClock;
+import io.github.technoflask.flowpay.wallet.TestCallers;
 import io.github.technoflask.flowpay.wallet.TestMoney;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
@@ -18,6 +19,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -69,6 +71,12 @@ class ActivitySourceContractTest {
         send(ravi, asha, "7");
         TestWallets.setStatus(asha.id(), WalletStatus.FROZEN);
         send(ravi, asha, "8"); // to a frozen Wallet: Declined, never shown to asha
+        TestCallers.signIn(asha.customerId()); // the sources ask the policy about each Transfer
+    }
+
+    @AfterEach
+    void signOut() {
+        TestCallers.signOut();
     }
 
     @Test

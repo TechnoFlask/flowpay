@@ -1,12 +1,13 @@
 package io.github.technoflask.flowpay.wallet.transfer.persistence;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Transfer.TRANSFER;
+import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.RECIPIENT;
+import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.SENDER;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
-import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
 import io.github.technoflask.flowpay.wallet.activity.persistence.ActivityPaging;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
@@ -24,16 +25,16 @@ import org.springframework.stereotype.Repository;
  * The Transfers a Wallet sent, Completed and Declined, for its Activity, served by {@code
  * ix_transfer_sender}. A Declined one shows its reason only through {@link
  * SenderDecline#reasonFor}, the mapping the Transfer's own endpoint and event use: a sender never
- * learns the recipient's precise reason.
+ * learns the recipient's precise reason. Each row carries its parties for the {@code VIEW_TRANSFER}
+ * policy.
  */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class SentTransfersActivity implements ActivitySource {
+public class SentTransfersQuery {
 
     private final DSLContext dsl;
 
-    @Override
-    public List<ActivityItem> page(UUID walletId, ActivityPosition before, int limit) {
+    public List<ListedTransfer> page(UUID walletId, ActivityPosition before, int limit) {
         return dsl.select(
                         TRANSFER.ID,
                         TRANSFER.RECIPIENT_HANDLE,
@@ -41,13 +42,15 @@ public class SentTransfersActivity implements ActivitySource {
                         TRANSFER.CURRENCY,
                         TRANSFER.STATUS,
                         TRANSFER.DECLINE_REASON,
-                        TRANSFER.CREATED_AT)
-                .from(TRANSFER)
+                        TRANSFER.CREATED_AT,
+                        SENDER.CUSTOMER_ID,
+                        RECIPIENT.CUSTOMER_ID)
+                .from(TransferParties.TRANSFER_WITH_PARTIES)
                 .where(TRANSFER.SENDER_WALLET_ID.eq(walletId))
                 .and(ActivityPaging.olderThan(TRANSFER.CREATED_AT, TRANSFER.ID, before))
                 .orderBy(ActivityPaging.newestFirst(TRANSFER.CREATED_AT, TRANSFER.ID))
                 .limit(limit)
-                .fetch(SentTransfersActivity::item);
+                .fetch(row -> new ListedTransfer(item(row), TransferParties.resource(row)));
     }
 
     private static ActivityItem item(Record row) {

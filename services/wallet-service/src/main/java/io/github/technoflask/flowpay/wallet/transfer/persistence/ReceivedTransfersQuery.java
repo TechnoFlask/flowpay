@@ -1,14 +1,14 @@
 package io.github.technoflask.flowpay.wallet.transfer.persistence;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Transfer.TRANSFER;
+import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.RECIPIENT;
+import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.SENDER;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
-import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
 import io.github.technoflask.flowpay.wallet.activity.persistence.ActivityPaging;
-import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.util.List;
 import java.util.UUID;
@@ -19,58 +19,42 @@ import org.jooq.Record;
 import org.springframework.stereotype.Repository;
 
 /**
- * The Transfers a Wallet received, for its Activity: <b>Completed ones only</b>. A recipient never
- * sees a Transfer that was Declined, nor that someone tried to send one: the rule the {@code
- * VIEW_TRANSFER} policy applies to one Transfer (ADR-0010), applied here to the list. This query is
- * the only way Activity reaches a Wallet's received Transfers. Served by the partial {@code
- * ix_transfer_recipient_completed}, which holds no Declined row at all.
+ * The Transfers a Wallet received, for its Activity: <b>Completed ones only</b>. The filter is the
+ * {@code VIEW_TRANSFER} rule (a recipient never sees a Declined Transfer) applied in the query, so
+ * pages come out full and the partial {@code ix_transfer_recipient_completed}, which holds no
+ * Declined row, serves it. The policy still has the last word on every row (ADR-0010), so each one
+ * carries its parties and real status.
  */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public class ReceivedTransfersActivity implements ActivitySource {
+public class ReceivedTransfersQuery {
 
     private final DSLContext dsl;
 
-    @Override
-    public List<ActivityItem> page(UUID walletId, ActivityPosition before, int limit) {
+    public List<ListedTransfer> page(UUID walletId, ActivityPosition before, int limit) {
         return dsl.select(
                         TRANSFER.ID,
                         TRANSFER.SENDER_HANDLE,
                         TRANSFER.AMOUNT,
                         TRANSFER.CURRENCY,
                         TRANSFER.STATUS,
-                        TRANSFER.CREATED_AT)
-                .from(TRANSFER)
+                        TRANSFER.CREATED_AT,
+                        SENDER.CUSTOMER_ID,
+                        RECIPIENT.CUSTOMER_ID)
+                .from(TransferParties.TRANSFER_WITH_PARTIES)
                 .where(TRANSFER.RECIPIENT_WALLET_ID.eq(walletId))
                 .and(TransferConditions.COMPLETED)
                 .and(ActivityPaging.olderThan(TRANSFER.CREATED_AT, TRANSFER.ID, before))
                 .orderBy(ActivityPaging.newestFirst(TRANSFER.CREATED_AT, TRANSFER.ID))
                 .limit(limit)
-                .fetch(ReceivedTransfersActivity::item);
+                .fetch(row -> new ListedTransfer(item(row), TransferParties.resource(row)));
     }
 
     private static ActivityItem item(Record row) {
-        requireCompleted(row);
         return ActivityItem.received(
                 row.get(TRANSFER.ID),
                 new Money(row.get(TRANSFER.AMOUNT), Currency.valueOf(row.get(TRANSFER.CURRENCY))),
                 new Handle(row.get(TRANSFER.SENDER_HANDLE)),
                 row.get(TRANSFER.CREATED_AT).toInstant());
-    }
-
-    /**
-     * The query already filters; this refuses rather than show a recipient a Declined Transfer as
-     * money received if the filter were ever lost.
-     */
-    private static void requireCompleted(Record row) {
-        TransferStatus status = TransferStatus.valueOf(row.get(TRANSFER.STATUS));
-        if (status != TransferStatus.COMPLETED) {
-            throw new IllegalStateException(
-                    "Transfer "
-                            + row.get(TRANSFER.ID)
-                            + " is "
-                            + status
-                            + ", not for its recipient");
-        }
     }
 }

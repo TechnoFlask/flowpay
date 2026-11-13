@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * {@code GET /v1/wallets/me/activity} (#38): the caller's Activity, newest first, a cursor page at
  * a time for infinite scroll. {@code me}, not an id, so there is no other Customer's Activity to
- * probe (ADR-0009, ADR-0010).
+ * probe (ADR-0009, ADR-0010). Pull-to-refresh starts again without a cursor: a cursor never shows
+ * what committed after its page was read.
  *
  * <p>Endpoints only; the response is {@link ActivityResponse.Page}.
  */

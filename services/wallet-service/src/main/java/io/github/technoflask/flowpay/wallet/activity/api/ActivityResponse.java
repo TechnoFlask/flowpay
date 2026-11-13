@@ -46,7 +46,11 @@ record ActivityResponse(
     }
 
     /**
-     * @param nextCursor pass it back as {@code cursor} for the next page; null on the last page
+     * @param nextCursor pass it back as {@code cursor} for the next page; null on the last page. A
+     *     cursor pages through what is older than the last item shown, so a movement dated a moment
+     *     earlier but committed after the page was read (clock skew between instances, or a
+     *     Transfer Maximum decline dated before the locks) is not on a later page. It is never
+     *     lost: refreshing starts again without a cursor and shows it.
      */
     record Page(List<ActivityResponse> items, String nextCursor) {
 

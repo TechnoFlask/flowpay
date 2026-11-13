@@ -306,6 +306,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - KMS or envelope encryption, and key rotation.
 - The production migration job itself (S-3.7 decides that it exists, not how it runs).
 - Wallet's local view of KYC once KYC can be revoked (ADR-0003).
+- Stacked Limit Windows (a daily and a monthly Limit side by side, as RBI's monthly PPI rules suggest): one row per (tier, Limit, window) instead of columns. Deferred by S-13.1.
 
 ## S-10. Roadmap
 
@@ -510,6 +511,53 @@ From the #36 design session (2026-11-12). Built on `m2/transfer`; code details i
 - Bonus: the GET no longer joins the current `handle` rows, so a Wallet briefly without a current Handle during a future change can't make its Transfers vanish (a review finding). Notifications and Activity now agree.
 - Cost: two text columns per Transfer.
 - Who: you (as it was); Claude (the columns and foreign keys).
+
+## S-13. Limits design (#37)
+
+Already decided and not reopened: values in `limit_tier`, REGULAR amounts (S-11.9); decline codes and what the sender sees (S-11.7); check order (S-12.6); SUMs after the locks and their indexes (I-10.4); decision time after the locks (I-14.5); Customers see their own Limits (S-11.8).
+
+**S-13.1 The Limit Window is a rolling 24 hours, stored per tier as `limit_tier.limit_window interval NOT NULL` (`CHECK (limit_window > interval '0')`), shared by Outflow and Inflow. A Transfer counts while `created_at > now - limit_window`: the window is half-open, `(now − window, now]`.**
+- Why per tier: the window is part of a tier's policy like its amounts, and S-11.9's migrations-only rule covers it. `now` is the decision time read after the locks (I-14.5).
+- The check is a filtered `SUM(amount)` for one Wallet, not a `GROUP BY`; the new Transfer's own amount is added before comparing.
+- Rejected: an app-wide config value or constant (no path to tiers); stacked daily + monthly windows (deferred to S-9).
+- Cost: V3 edited in place again (M2 is unmerged); local DBs need a reset.
+- Who: you (24 hours, rolling, per tier); Claude (half-open bounds, the column, one shared window).
+- Interview: *"Daily limit or rolling window?"* → rolling: a midnight reset lets someone send twice the limit across 00:00.
+
+**S-13.2 Outflow and Inflow count only Completed Transfers. Funding does not count towards the Inflow Limit: it gets its own Funding Limit (a load limit), decided now and built in M3 with real bank Funding. In M2, Funding is bounded by the Balance Cap only.**
+- Why only Completed: a Declined Transfer moved no money.
+- Why a separate Funding Limit (the user's concern: laundered money loaded from a bank): Funding comes from a KYC'd bank account in the Customer's own name, with a traceable source; P2P inflow comes from third parties (the mule risk). Different risks, different numbers. One shared limit would let each block the other (a top-up stops a friend paying you) without stopping laundering, and would blur CONTEXT.md's "received in Transfers".
+- M3 shape: `limit_tier.funding_limit` over the same `limit_window`, code `WALLET_FUNDING_LIMIT_EXCEEDED`, shown to the owner (no counterparty to protect, I-13.7), next to the name-match and source-of-funds checks that actually stop laundered money.
+- Rejected: Funding inside the Inflow Limit (the user's first answer); a Funding Limit in M2 (a column, an index on `funding` and a code to guard a dev-only endpoint).
+- Who: you (Completed only; Funding must be capped); Claude (a separate load limit, in M3; the user accepted).
+- Interview: *"Should top-ups count against the receive limit?"* → no: separate load limit, because own-bank money and third-party money carry different AML risk.
+
+**S-13.3 Reaching a Limit is allowed; only exceeding it is declined. Every check is a strict `>`: `amount > transfer_maximum`, `used + amount > limit`, `held + amount > balance_cap`. Amounts compare with `BigDecimal.compareTo`, never `equals`.**
+- Why: a limit is the largest amount allowed ("up to ₹1,00,000"), and the code must match the wording the app shows.
+- The case is real: two ₹50,000 Transfers land exactly on a ₹1,00,000 Outflow Limit.
+- Who: you (inclusive); Claude (compareTo).
+
+**S-13.4 The Balance Cap check locks all of the gaining Wallet's Customer Ledger Accounts (the recipient's in a Transfer, the funded Wallet's in a Funding), in the same single `Ledger.lock` call, in its ascending-id order.**
+- Why: every increase lands on the Main Balance today, so its lock alone would serialize them, but only by an unwritten rule (outside money enters only through the Main Balance). A later feature that pays straight into a Pot would make the cap race silently. Locking all the accounts doesn't depend on that rule.
+- Only the gaining Wallet: the sender's sum only falls, and a racing decrease makes the check conservative, never wrong.
+- Cost: one read of the Wallet's account ids before the lock; one more locked row per Pot. A Pot created during that read starts at ₹0, so missing it can't breach the cap.
+- Rejected: Main Balance only (correct only by convention); locking the `wallet` row (a second kind of money lock outside the ledger, against ADR-0006).
+- Who: you (all accounts, fixed order); Claude (only the gaining Wallet; the existing order).
+
+**S-13.5 `GET /v1/wallets/me` gains `limits`: `window` (ISO-8601, `PT24H`), `transferMaximum`, `outflow` and `inflow` as `{limit, used, remaining}`, `balanceCap` as `{limit, held, remaining}`. Every amount is a `MoneyResponse`.**
+- Why `remaining`: what a Customer wants is how much more they can send now, and the server does that maths so the app never repeats a rule. Why the window: an amount without its period means nothing, and S-11.8's transparency covers it. Why `held`: it equals `mainBalance` until Pots exist, then it's the figure the cap is about.
+- `remaining` is clamped at ₹0 (a migration can lower a tier below what was used). "Used" comes from the same repository method the checks use, so the display and the decision can't disagree. The read takes no locks: a snapshot is fine for display.
+- Rejected: hiding the window (the user's first answer); a combined "can send now" figure (min of Main Balance, Transfer Maximum, Outflow remaining; easy to add later, and recipient-side checks can still decline under it).
+- Who: you (limits, used, how much more); Claude (window, held, remaining clamp, one shared query).
+
+**S-13.6 Tests against a real Postgres, with `TestBarriers` releasing Transfers at once:**
+- Outflow: ₹1,00,000 Limit, ₹90,000 already used in the window, ample balance; 20 concurrent ₹1,000 Transfers to different recipients give exactly 10 Completed and 10 Declined `WALLET_OUTFLOW_LIMIT_EXCEEDED` with `limit_value` 100000.00, and used = ₹1,00,000.
+- Inflow: the mirror: 20 senders at once to one recipient with ₹10,000 of Inflow room; the sender sees `WALLET_RECIPIENT_CANNOT_RECEIVE`, the row stores `WALLET_INFLOW_LIMIT_EXCEEDED`.
+- Balance Cap: a test gives a Wallet a second Customer Ledger Account holding money and shows the cap counts it, for Transfer and Funding.
+- The window: a Completed Transfer older than the window no longer counts; one exactly at the edge doesn't count either.
+- Why the concurrency tests matter even with correct locking (the user: "locking makes it sequential, so no worry"): the test is what proves the locking is correct. The bugs it catches are a SUM read before the lock, a decision time read before the lock (I-14.5), the cap locking only the Main Balance, or a change of isolation level. Under REPEATABLE READ the snapshot is taken at the transaction's first statement (the idempotency key insert), so a SUM after the lock would miss Transfers committed while waiting and both would pass. The idempotency template pins READ COMMITTED (`IdempotencyAutoConfiguration`); this test guards it.
+- Who: Claude (the user delegated it).
+- Interview: *"Your locks serialize it, so why test concurrency?"* → the test proves the locks cover the read; under REPEATABLE READ a post-lock SUM still sees an old snapshot.
 
 ---
 
@@ -1107,3 +1155,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-12: #36 design session. Added S-12 (Transfer design); I-10.5 amended by S-12.6.
 - 2026-11-12: #36 built on `m2/transfer` (stacked on `m2/ledger`). Added I-14; 0.17 and 0.18 open.
 - 2026-11-12: 0.17 and 0.18 resolved as S-12.12 (ADR-0010 amended) and S-12.13 (Handles stored on the Transfer; S-11.14 and S-12.4 amended). Controllers split (I-14.8).
+- 2026-11-13: #37 design session. Added S-13 (Limits design); Funding Limit decided for M3; stacked windows added to S-9.

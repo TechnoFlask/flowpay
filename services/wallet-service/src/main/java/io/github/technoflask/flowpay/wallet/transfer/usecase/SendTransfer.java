@@ -7,8 +7,8 @@ import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
+import io.github.technoflask.flowpay.wallet.limit.domain.WindowTotals;
 import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
-import io.github.technoflask.flowpay.wallet.limit.persistence.WindowTotalsRepository;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferChecks;
@@ -61,7 +61,7 @@ public class SendTransfer {
 
     private final WalletRepository wallets;
     private final LimitTierRepository limitTiers;
-    private final WindowTotalsRepository windowTotals;
+    private final WindowTotals windowTotals;
     private final Ledger ledger;
     private final TransferRepository transfers;
     private final Outbox outbox;

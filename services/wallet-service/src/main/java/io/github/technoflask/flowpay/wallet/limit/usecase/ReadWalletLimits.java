@@ -6,8 +6,8 @@ import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
+import io.github.technoflask.flowpay.wallet.limit.domain.WindowTotals;
 import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
-import io.github.technoflask.flowpay.wallet.limit.persistence.WindowTotalsRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -22,16 +22,16 @@ import org.springframework.transaction.annotation.Transactional;
  * stays hidden is why a Transfer to someone else failed.
  *
  * <p>Read without locks: a snapshot that may be a moment old, which is fine for display. Outflow
- * and Inflow come from {@link WindowTotalsRepository}, the same queries the Transfer checks run
- * under their locks. What the Wallet holds comes from {@link Ledger#held}, a SQL sum over the same
- * accounts the checks sum in memory once they are locked.
+ * and Inflow come from {@link WindowTotals}, the same queries the Transfer checks run under their
+ * locks. What the Wallet holds comes from {@link Ledger#held}, a SQL sum over the same accounts the
+ * checks sum in memory once they are locked.
  */
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ReadWalletLimits {
 
     private final LimitTierRepository limitTiers;
-    private final WindowTotalsRepository windowTotals;
+    private final WindowTotals windowTotals;
     private final Ledger ledger;
     private final Clock clock;
 

@@ -607,7 +607,8 @@ Scope from #39: a Bruno Money flow for two Customers, a README demo next to M1's
 
 **S-15.1 Bruno tests every Transfer outcome that can be rerun against a live stack: the happy path (balances move by the amount, both Activities show it, "sent"/"received" Notifications), an idempotent replay, Transfer Maximum, Insufficient Main Balance, unknown Handle, send to yourself, bad input (amount, scale, currency, missing `Idempotency-Key`), and who may read a Transfer.**
 - Why: the user asked for "every kind of transfer and limit logic" in Bruno, framed by Claude.
-- Not in Bruno: `WALLET_SENDER_NOT_OPEN`, `WALLET_RECIPIENT_NOT_OPEN`, `WALLET_RECIPIENT_CANNOT_RECEIVE`. M2 cannot freeze or close a Wallet, so nothing can reach them; the integration tests cover them.
+- Not in Bruno: `WALLET_SENDER_NOT_OPEN` and a recipient who is not Open. M2 cannot freeze or close a Wallet, so nothing can reach them; the integration tests cover them.
+- Correction (Claude, during the build): the session listed `WALLET_RECIPIENT_CANNOT_RECEIVE` as unreachable too. It is reachable: every recipient-side decline maps to it for the sender (`SenderDecline`), so A's ₹1 to a full C (S-15.2) is exactly that code. Bruno tests it.
 - Who: you (scope); Claude (the case list).
 
 **S-15.2 Balance Cap is tested in Bruno on a third Customer, C: fund C up to the cap (skipped once full), then a ₹0.01 Funding and a ₹1 A→C Transfer are both declined `WALLET_BALANCE_CAP_EXCEEDED`. Outflow and Inflow Limits are left to the integration tests.**
@@ -1313,6 +1314,26 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 
 ---
 
+## I-17. M2 end to end in code (#39, branch `m2/e2e`)
+
+**I-17.1 `SpanAttributes` in libs/platform (`platform.tracing`, its own auto-configuration) puts a business ID on the current span; a no-op without tracing or a span. `SendTransfer` tags `flowpay.transfer.id` (`SendTransfer.TRANSFER_ID_ATTRIBUTE`) right after recording either outcome.**
+- Why a platform helper, not `Tracer` in the use case: one line at the call site, null-safety in one place, and the next feature (Pots in M3) reuses it.
+- Why in `SendTransfer`, not the controller: controllers are endpoints only, and the ID exists only once the use case records the Transfer. An idempotent replay never reaches the use case, so its span carries no ID; the original request's span does.
+- Who: Claude (S-15.4 delegated the mechanics).
+
+**I-17.2 Per-hop trace tests: wallet-service `transfer.api.TransferTraceTest` (a request with a `traceparent` → the Transfer's span carries its ID in that trace, Completed and Declined, and the outbox row's `traceparent` is in it), notification-service `inbox.api.TransferTraceTest` (a Transfer event with a `traceparent` → a consumer span whose parent is the producer's span). They read finished spans from `RecordingSpanExporter`, a new platform test fixture Boot exports to like any `SpanExporter` bean.**
+- Not re-tested: the outbox column → Kafka header hop. wallet's Debezium connector config equals kyc's but for names, and kyc's `OutboxRelayTest` proves that hop.
+- Checked: removing the tag call fails both wallet tests.
+- Who: Claude.
+
+**I-17.3 notification-service now logs one INFO line per new Notification: recipient Customer ID, type and source event ID, never the body (Handles, the sender's note). Before, it logged only the duplicate case at DEBUG.**
+- Why: found by the live run. Tempo showed the trace crossing both services, but Loki had no notification-service line for it, so "logs for that Transfer" could only show wallet-service. A consumer that changes state logs it, as wallet-service's use cases do.
+- Who: Claude.
+
+**I-17.4 Bruno: Money has six subfolders (1 B signs up, 2 C signs up and fills up, 3 A sends, 4 B receives, 5 C a stranger, 6 Prove the trace). B's and C's folders carry their own OAuth2 config (`credentials_id` `customer-b` / `customer-c`), and every login URL has `prompt=login`. A collection pre-request script sets `{{newKey}}`, a fresh UUID per request, for `Idempotency-Key`. Folder 6 polls Grafana's datasource proxy (`uid/tempo`, `uid/loki`) for up to 90 s, because search lags ingestion.**
+- Verified live (2026-11-13) with Bruno CLI 4.3.0 against the compose stack and the three services, on a copy of the collection with bearer tokens from a throwaway script that drives Keycloak's login form for `flowpay-bruno` (the browser flow can't run in the CLI). Run 1 found I-17.3 (43/44); run 2 passed 43/43 with B's and C's KYC at 409 and C's fill skipped, which proves the folder reruns.
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1339,3 +1360,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-13: #38 reviewed by three Sonnet reviewers; fixes c5c6e03 on `m2/activity`. Added I-16.2; S-14.1 corrected; ADR-0008 amended; 0.23 and 0.24 open.
 - 2026-11-13: 0.23 fixed (the policy is asked about every listed Transfer; ADR-0010 bullet for lists) and 0.24 accepted and documented, 04b346f on `m2/activity`. Added I-16.3.
 - 2026-11-13: #39 design session. Added S-15 (M2 end to end).
+- 2026-11-13: #39 built on `m2/e2e` (stacked on `m2/activity`). Added I-17; S-15.1 corrected (recipient-cannot-receive is reachable via C).

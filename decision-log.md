@@ -47,6 +47,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.17 | ADR-0010: 403 is for "status gates on the caller's own resources (frozen Wallet, KYC not verified)", a policy | S-11.7 made a non-OPEN sender a Declined Transfer (`WALLET_SENDER_NOT_OPEN`, a committed row, 422), and #35's Funding does the same with `WALLET_NOT_OPEN`. POST /v1/transfers has no `Action`. Found by the #36 review | **Fixed** (S-12.12, 2026-11-12): you chose the recorded decline; ADR-0010 amended on `m2/transfer`. |
 | 0.18 | S-12.7's reason for not resolving a retired Handle: "people change a Handle to get away from someone" | S-11.14 shows the counterparty's **current** Handle in Activity, and S-12.4 in `GET /v1/transfers/{id}`. After Ravi changes his Handle, Asha reads his new one off an old Transfer and can send to it. Latent: nothing changes a Handle yet. Found by the #36 review | **Fixed** (S-12.13, 2026-11-12): each Transfer stores both Handles as they were; S-11.14's "current Handle" part is superseded for Transfers. |
 | 0.19 | One fact, one answer: a caller without a Wallet | `POST /v1/dev/fundings` answers 404 `NOT_FOUND` (`WalletNotFoundException`), `POST /v1/transfers` 409 `WALLET_NOT_PROVISIONED` (`WalletNotProvisionedException`), `GET /v1/wallets/me` 404. Found by the M2 structure review (I-14.9) | **Fixed** (2026-11-12, you: "409 WALLET_NOT_PROVISIONED"): both POSTs throw one `WalletNotProvisionedException` (`wallet.usecase`) answered by `WalletProblems.notProvisioned()`. `GET /v1/wallets/me` keeps 404: there the resource itself is missing, and #11's app polls on it. |
+| 0.20 | #37 acceptance: "A test gives a Wallet a second Customer Ledger Account and the Balance Cap counts both" (and S-10.3: "testable in M2") | V3 allows only `MAIN_BALANCE` (one per Wallet, `uq_ledger_account_main_balance`) and `FUNDING_CLEARING` as kinds, so no second Customer account can exist in the database. #37 covers the sum in the domain (`LockedLedgerAccountsTest`) and the locking in code (all of the gaining Wallet's accounts go to the one lock, I-15.5) | **Open**, for you: (a) add `POT` to `ck_ledger_account_kind` / `ck_ledger_account_owner` now and test against Postgres, or (b) leave the database test to M3, when Pots exist. |
 
 ---
 
@@ -1135,6 +1136,39 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - **Open: "no Wallet" has two exceptions and two answers.** Funding throws `WalletNotFoundException` → 404 `NOT_FOUND`; Transfer throws `WalletNotProvisionedException` → 409 `WALLET_NOT_PROVISIONED`; `GET /me` answers 404. Unifying the class is easy, but the status is a contract choice, so it goes to you (0.19).
 - Who: you (the standard, the scope); Claude (the review and the changes).
 
+## I-15. Limits in code (#37, branch `m2/limits`, b787a32)
+
+**I-15.1 The Limit Tier classes move to their own `limit.{domain,persistence,usecase}` package: `LimitTier`, `LimitTierName`, `LimitTierRepository`, plus the new `WindowTotalsRepository`, `LimitUse`, `WalletLimits` and `ReadWalletLimits`. `LimitTierPolicy` stays in `wallet.usecase`: it decides provisioning, from `KycVerified`.**
+- Why: `GET /me` (in `wallet`) needs the windowed totals, and Transfer and Funding need the tiers. With the tiers in `wallet` and the totals anywhere else, `wallet` and `limit` would depend on each other. Now `wallet`, `transfer` and `funding` all depend on `limit`, and `limit` depends only on `ledger`.
+- Rejected: the totals in `TransferRepository` (then `wallet` → `transfer`, while `transfer` already depends on `wallet`).
+- Who: Claude.
+
+**I-15.2 `LimitTier`'s amounts are `Money`, and it has `limitWindow` as a `Duration`. `LimitTier.wouldExceed(soFar, amount, limit)` is the one "over the Limit?" rule (strict `>`, `compareTo`), used by Transfer and Funding. `windowStart(now)` is `now − window`.**
+- The repository refuses an `interval` with a month or year part instead of approximating it: a month has no fixed length. Write windows in days or hours.
+- Who: Claude.
+
+**I-15.3 `WindowTotalsRepository.outflow` / `.inflow` is the only query for "used": `SUM(amount)` of Completed Transfers, `created_at > now − window AND created_at <= now`, no currency filter (one currency per Wallet), so it stays on `ix_transfer_sender` / `ix_transfer_recipient_completed`. The checks and `GET /me` both call it (S-13.5).**
+- Who: Claude.
+
+**I-15.4 `TransferChecks` gains `beforeLocks` (the Transfer Maximum) and groups the facts under the locks into `SenderFacts` (status, Main Balance, Outflow used, tier) and `RecipientFacts` (status, Inflow used, held, tier). The chain is unchanged except for the three filled-in steps.**
+- A decline by the Transfer Maximum is recorded without taking any lock, dated by the clock at that moment.
+- `TransferDecline.atLimit(reason, value)` is the one way to build a Limit decline.
+- Cost: the Outflow and Inflow SUMs always run, even when an earlier check fails: two index range scans per Transfer. A lazy chain would make the pure function harder to test.
+- Who: Claude.
+
+**I-15.5 Locking for the Balance Cap (S-13.4): `Ledger.customerAccountIds(walletId)` lists the gaining Wallet's accounts, which go into the one `Ledger.lock` call; `LockedLedgerAccounts.heldBy(walletId, currency)` sums the locked ones. `Ledger.held` is the unlocked SUM for display.**
+- Transfer locks the sender's Main Balance plus all of the recipient's accounts; Funding locks Funding Clearing plus all of the Wallet's.
+- Who: Claude.
+
+**I-15.6 `GET /v1/wallets/me` gains `limits` (S-13.5) through `LimitsResponse`, its own DTO file. Its records are `WindowedLimit {limit, used, remaining}` and `HeldLimit {limit, held, remaining}`; `window` is `Duration.toString()` (`PT24H`).**
+- Who: Claude.
+
+**I-15.7 Tests: `TransferChecksTest` (every Limit at its edge and a paisa over, plus the order including the "exhausted Outflow vs frozen recipient" probe), `LimitTierTest`, `LimitUseTest`, `LockedLedgerAccountsTest`; against Postgres `SendTransferLimitsTest` (each Limit, the window edge with `MutableClock`, Declined Transfers not counted), `SendTransferLimitsConcurrencyTest` (8 at once, 5 complete, for Outflow and for Inflow), `FundWalletBalanceCapTest` (edge, and 8 concurrent Fundings), plus acceptance checks on `GET /me`'s limits and the Transfer Maximum's problem response.**
+- `TestBarriers.runAtOnce` is now the shared helper (it was private in `SendTransferConcurrencyTest`); `TestMoney.inr` for amounts; `MutableClock.reset/advance` are public.
+- The "second Customer Ledger Account" criterion is only covered in the domain (`LockedLedgerAccountsTest`): the schema can't hold a second one yet (0.20).
+- Full build: 648 tests green.
+- Who: Claude (the user delegated the tests, S-13.6).
+
 ---
 
 ## Changelog
@@ -1156,3 +1190,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-12: #36 built on `m2/transfer` (stacked on `m2/ledger`). Added I-14; 0.17 and 0.18 open.
 - 2026-11-12: 0.17 and 0.18 resolved as S-12.12 (ADR-0010 amended) and S-12.13 (Handles stored on the Transfer; S-11.14 and S-12.4 amended). Controllers split (I-14.8).
 - 2026-11-13: #37 design session. Added S-13 (Limits design); Funding Limit decided for M3; stacked windows added to S-9.
+- 2026-11-13: #37 built on `m2/limits` (stacked on `m2/transfer`, b787a32). Added I-15; 0.20 open (second Customer Ledger Account in the database).

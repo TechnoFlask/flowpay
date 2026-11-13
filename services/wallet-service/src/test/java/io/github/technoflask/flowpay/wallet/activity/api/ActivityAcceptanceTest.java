@@ -1,0 +1,272 @@
+package io.github.technoflask.flowpay.wallet.activity.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.github.technoflask.flowpay.wallet.MutableClock;
+import io.github.technoflask.flowpay.wallet.TestHttp;
+import io.github.technoflask.flowpay.wallet.TestHttp.Response;
+import io.github.technoflask.flowpay.wallet.TestMoney;
+import io.github.technoflask.flowpay.wallet.TestWallets;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
+import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
+import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
+import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * #38 over HTTP: a Customer's Activity lists Funding and Transfers sent and received, newest first,
+ * a cursor page at a time with a stable order even within one instant, and never shows them another
+ * Customer's Declined Transfer.
+ *
+ * <p>The clock stands still unless a test moves it, so movements share an instant unless it does.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(MutableClock.Config.class)
+class ActivityAcceptanceTest {
+
+    private static final String ACTIVITY = "/v1/wallets/me/activity";
+    private static final TestTokens tokens = new TestTokens();
+
+    @DynamicPropertySource
+    static void infrastructure(DynamicPropertyRegistry registry) {
+        ServicePostgres.register(registry, "wallet");
+        registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", tokens::issuer);
+    }
+
+    @LocalServerPort private int port;
+    @Autowired private ProvisionWallet provision;
+    @Autowired private FundWallet fundWallet;
+    @Autowired private SendTransfer sendTransfer;
+    @Autowired private TransactionTemplate tx;
+    @Autowired private MutableClock clock;
+    @Autowired private ObjectMapper json;
+
+    private RestClient http;
+    private Wallet asha;
+    private Wallet ravi;
+
+    @BeforeEach
+    void setUp() {
+        clock.reset();
+        http = RestClient.create("http://localhost:" + port);
+        asha = TestWallets.provision(provision, tx);
+        ravi = TestWallets.provision(provision, tx);
+    }
+
+    @Test
+    void listsEveryKindOfMovementNewestFirstFromTheCallersSide() {
+        fund(asha, "1000");
+        clock.advance(Duration.ofSeconds(1));
+        UUID sent = send(asha, ravi, "250", "dinner");
+        clock.advance(Duration.ofSeconds(1));
+        UUID received = send(ravi, asha, "40", null);
+        clock.advance(Duration.ofSeconds(1));
+        TestWallets.setStatus(ravi.id(), WalletStatus.FROZEN);
+        UUID declined = send(asha, ravi, "10", null);
+
+        Response response = activity(asha, "");
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.headers().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+        JsonNode page = json.readTree(response.body());
+        JsonNode items = page.get("items");
+        assertThat(ids(items)).hasSize(4).startsWith(declined, received, sent);
+        assertThat(page.get("nextCursor").isNull()).isTrue();
+
+        JsonNode refused = items.get(0);
+        assertThat(refused.get("kind").asString()).isEqualTo("TRANSFER");
+        assertThat(refused.get("direction").asString()).isEqualTo("OUT");
+        assertThat(refused.get("status").asString()).isEqualTo("DECLINED");
+        // The sender's words for it, never the recipient's precise reason (frozen).
+        assertThat(refused.get("declineReason").asString())
+                .isEqualTo("WALLET_RECIPIENT_CANNOT_RECEIVE");
+        assertThat(refused.get("counterpartyHandle").asString()).isEqualTo(ravi.handle().value());
+
+        JsonNode in = items.get(1);
+        assertThat(in.get("direction").asString()).isEqualTo("IN");
+        assertThat(in.get("counterpartyHandle").asString()).isEqualTo(ravi.handle().value());
+        assertThat(in.get("amount").get("amount").asString()).isEqualTo("40.00");
+
+        JsonNode out = items.get(2);
+        assertThat(out.get("direction").asString()).isEqualTo("OUT");
+        assertThat(out.get("status").asString()).isEqualTo("COMPLETED");
+        assertThat(out.get("declineReason").isNull()).isTrue();
+        assertThat(out.get("amount").get("amount").asString()).isEqualTo("250.00");
+        assertThat(out.get("amount").get("currency").asString()).isEqualTo("INR");
+        // The detail has the note; the list does not.
+        assertThat(out.has("note")).isFalse();
+
+        JsonNode funding = items.get(3);
+        assertThat(funding.get("kind").asString()).isEqualTo("FUNDING");
+        assertThat(funding.get("direction").asString()).isEqualTo("IN");
+        assertThat(funding.get("counterpartyHandle").isNull()).isTrue();
+        assertThat(funding.get("amount").get("amount").asString()).isEqualTo("1000.00");
+    }
+
+    /** Acceptance criterion: a Customer never sees another Customer's Declined Transfers. */
+    @Test
+    void aRecipientNeverSeesATransferDeclinedToThem() {
+        fund(asha, "1000");
+        TestWallets.setStatus(ravi.id(), WalletStatus.FROZEN);
+        UUID declined = send(asha, ravi, "10", null);
+
+        assertThat(ids(items(activity(asha, "")))).contains(declined);
+        assertThat(ids(items(activity(ravi, "")))).isEmpty();
+    }
+
+    /**
+     * Acceptance criterion: the order is stable when movements share an instant. Here all of them
+     * do, so the pages are ordered by ID alone, and walking them shows each item exactly once.
+     */
+    @Test
+    void pagesThroughMovementsOfOneInstantWithoutGapsOrRepeats() {
+        fund(asha, "1000");
+        for (int i = 0; i < 4; i++) {
+            send(asha, ravi, "10", null);
+        }
+
+        List<JsonNode> seen = new ArrayList<>();
+        List<Integer> pageSizes = new ArrayList<>();
+        String cursor = null;
+        do {
+            JsonNode page =
+                    json.readTree(
+                            activity(asha, "?limit=2" + (cursor == null ? "" : "&cursor=" + cursor))
+                                    .body());
+            page.get("items").forEach(seen::add);
+            pageSizes.add(page.get("items").size());
+            cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
+        } while (cursor != null);
+
+        assertThat(pageSizes).containsExactly(2, 2, 1);
+        assertThat(seen.stream().map(item -> item.get("occurredAt").asString()).distinct())
+                .hasSize(1);
+        List<UUID> ids =
+                seen.stream().map(item -> UUID.fromString(item.get("id").asString())).toList();
+        assertThat(ids)
+                .doesNotHaveDuplicates()
+                .isSortedAccordingTo(ActivityPosition.UUID_ORDER.reversed());
+    }
+
+    @Test
+    void aMovementThatArrivesWhileScrollingDoesNotShiftTheNextPage() {
+        fund(asha, "1000");
+        clock.advance(Duration.ofSeconds(1));
+        UUID older = send(asha, ravi, "10", null);
+        clock.advance(Duration.ofSeconds(1));
+        send(asha, ravi, "20", null);
+        JsonNode first = json.readTree(activity(asha, "?limit=2").body());
+        String cursor = first.get("nextCursor").asString();
+
+        clock.advance(Duration.ofSeconds(1));
+        send(asha, ravi, "30", null);
+        JsonNode second = json.readTree(activity(asha, "?limit=2&cursor=" + cursor).body());
+
+        // Page 1 ended at the 10; the 30 arrived above it, so page 2 is just what is older.
+        assertThat(ids(first.get("items"))).endsWith(older);
+        assertThat(ids(second.get("items"))).hasSize(1);
+        assertThat(second.get("items").get(0).get("kind").asString()).isEqualTo("FUNDING");
+        assertThat(second.get("nextCursor").isNull()).isTrue();
+    }
+
+    @Test
+    void aPageHoldsTenByDefault() {
+        fund(asha, "1000");
+        for (int i = 0; i < 10; i++) {
+            send(asha, ravi, "1", null);
+        }
+
+        JsonNode page = json.readTree(activity(asha, "").body());
+
+        assertThat(page.get("items").size()).isEqualTo(10);
+        assertThat(page.get("nextCursor").isNull()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"?cursor=nonsense", "?cursor=", "?limit=0", "?limit=51"})
+    void aBadCursorOrLimitIsAValidationProblem(String query) {
+        Response response = activity(asha, query);
+
+        assertThat(response.status()).isEqualTo(422);
+        assertThat(response.headers().getContentType())
+                .isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        JsonNode problem = json.readTree(response.body());
+        assertThat(problem.get("code").asString()).isEqualTo("VALIDATION_FAILED");
+        assertThat(problem.get("errors").get(0).get("parameter").asString())
+                .isEqualTo(query.substring(1, query.indexOf('=')));
+    }
+
+    @Test
+    void aCustomerWithoutAWalletIsToldToWait() {
+        Response response =
+                http.get()
+                        .uri(ACTIVITY)
+                        .header(
+                                HttpHeaders.AUTHORIZATION,
+                                "Bearer " + tokens.token(UUID.randomUUID()))
+                        .exchange(TestHttp::read);
+
+        assertThat(response.status()).isEqualTo(409);
+        assertThat(json.readTree(response.body()).get("code").asString())
+                .isEqualTo("WALLET_NOT_PROVISIONED");
+    }
+
+    private void fund(Wallet wallet, String amount) {
+        assertThat(fundWallet.fund(wallet.customerId(), TestMoney.inr(amount)))
+                .isInstanceOf(FundWallet.Completed.class);
+    }
+
+    private UUID send(Wallet from, Wallet to, String amount, String note) {
+        return sendTransfer
+                .send(
+                        from.customerId(),
+                        to.handle(),
+                        TestMoney.inr(amount),
+                        Optional.ofNullable(note).map(TransferNote::new))
+                .transfer()
+                .id();
+    }
+
+    private Response activity(Wallet caller, String query) {
+        return http.get()
+                .uri(ACTIVITY + query)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(caller.customerId()))
+                .exchange(TestHttp::read);
+    }
+
+    private JsonNode items(Response response) {
+        assertThat(response.status()).isEqualTo(200);
+        return json.readTree(response.body()).get("items");
+    }
+
+    private static List<UUID> ids(JsonNode items) {
+        List<UUID> ids = new ArrayList<>();
+        items.forEach(item -> ids.add(UUID.fromString(item.get("id").asString())));
+        return ids;
+    }
+}

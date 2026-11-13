@@ -6,7 +6,6 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.limit.domain.WindowTotals;
-import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -28,13 +27,6 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TransferWindowTotals implements WindowTotals {
 
-    /**
-     * Inlined, not bound: {@code ix_transfer_recipient_completed} is partial ({@code WHERE status =
-     * 'COMPLETED'}), and Postgres can only match a partial index to a literal it sees in the plan.
-     */
-    private static final Condition COMPLETED =
-            TRANSFER.STATUS.eq(DSL.inline(TransferStatus.COMPLETED.name()));
-
     private final DSLContext dsl;
 
     @Override
@@ -52,7 +44,7 @@ public class TransferWindowTotals implements WindowTotals {
                 dsl.select(DSL.coalesce(DSL.sum(TRANSFER.AMOUNT), BigDecimal.ZERO))
                         .from(TRANSFER)
                         .where(party)
-                        .and(COMPLETED)
+                        .and(TransferConditions.COMPLETED)
                         .and(TRANSFER.CREATED_AT.gt(Timestamps.toColumn(since)))
                         .fetchSingle()
                         .value1();

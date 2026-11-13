@@ -55,6 +55,26 @@ class ArchitectureTest {
                             "io.github.technoflask.flowpay.wallet.transfer..")
                     .because("features depend on their Limits, not the other way round");
 
+    /**
+     * Activity reads money movements only through its {@code ActivitySource} port, which each
+     * feature implements: it never sees their tables, statuses or decline rules. Of the Wallet it
+     * knows only how to find the caller's.
+     */
+    @ArchTest
+    static final ArchRule activityKnowsNoMoneyFeature =
+            noClasses()
+                    .that()
+                    .resideInAPackage("io.github.technoflask.flowpay.wallet.activity..")
+                    .should()
+                    .dependOnClassesThat()
+                    .resideInAnyPackage(
+                            "io.github.technoflask.flowpay.wallet.funding..",
+                            "io.github.technoflask.flowpay.wallet.transfer..",
+                            "io.github.technoflask.flowpay.wallet.ledger..",
+                            "io.github.technoflask.flowpay.wallet.limit..",
+                            "io.github.technoflask.flowpay.wallet.jooq..")
+                    .because("movements reach Activity through the port their owners implement");
+
     /** The feature packages depend on each other in one direction only. */
     @ArchTest
     static final ArchRule featuresAreFreeOfCycles =

@@ -1,13 +1,17 @@
 package io.github.technoflask.flowpay.wallet.limit.persistence;
 
+import static io.github.technoflask.flowpay.wallet.TestMoney.inr;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import io.github.technoflask.flowpay.money.Currency;
-import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
 import java.time.Duration;
+import org.jooq.types.DayToSecond;
+import org.jooq.types.YearToMonth;
+import org.jooq.types.YearToSecond;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,7 +32,7 @@ class LimitTierRepositoryTest {
     /** The REGULAR amounts and window, as V3 seeds them. */
     @Test
     void readsTheSeededRegularTier() {
-        LimitTier regular = limitTiers.find(LimitTierName.REGULAR).orElseThrow();
+        LimitTier regular = limitTiers.get(LimitTierName.REGULAR);
 
         assertThat(regular.name()).isEqualTo(LimitTierName.REGULAR);
         assertThat(regular.currency()).isEqualTo(Currency.INR);
@@ -39,12 +43,26 @@ class LimitTierRepositoryTest {
         assertThat(regular.limitWindow()).isEqualTo(Duration.ofHours(24));
     }
 
-    private static Money inr(String amount) {
-        return Money.parse(amount, Currency.INR);
+    @Test
+    void anUnknownTierIsEmptyToFindAndAnErrorToGet() {
+        LimitTierName unknown = new LimitTierName("NO_SUCH_TIER");
+
+        assertThat(limitTiers.find(unknown)).isEmpty();
+        assertThatIllegalStateException().isThrownBy(() -> limitTiers.get(unknown));
     }
 
     @Test
-    void anUnknownTierIsEmpty() {
-        assertThat(limitTiers.find(new LimitTierName("NO_SUCH_TIER"))).isEmpty();
+    void aWindowInDaysAndHoursIsExact() {
+        YearToSecond dayAndAHalf = new YearToSecond(new YearToMonth(), new DayToSecond(1, 12));
+
+        assertThat(LimitTierRepository.window(dayAndAHalf)).isEqualTo(Duration.ofHours(36));
+    }
+
+    /** A month has no fixed length, so it is refused rather than approximated. */
+    @Test
+    void aWindowInMonthsIsRefused() {
+        YearToSecond aMonth = new YearToSecond(new YearToMonth(0, 1), new DayToSecond());
+
+        assertThatIllegalStateException().isThrownBy(() -> LimitTierRepository.window(aMonth));
     }
 }

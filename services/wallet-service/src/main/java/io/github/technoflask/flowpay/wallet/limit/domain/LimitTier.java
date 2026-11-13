@@ -30,17 +30,22 @@ public record LimitTier(
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(currency, "currency");
         Objects.requireNonNull(limitWindow, "limitWindow");
-        for (Money limit : new Money[] {transferMaximum, outflowLimit, inflowLimit, balanceCap}) {
-            Objects.requireNonNull(limit, "limit");
-            if (limit.currency() != currency) {
-                throw new IllegalArgumentException("A tier's Limits are in its currency");
-            }
+        requireInCurrency(transferMaximum, "transferMaximum", currency);
+        requireInCurrency(outflowLimit, "outflowLimit", currency);
+        requireInCurrency(inflowLimit, "inflowLimit", currency);
+        requireInCurrency(balanceCap, "balanceCap", currency);
+    }
+
+    private static void requireInCurrency(Money limit, String name, Currency currency) {
+        Objects.requireNonNull(limit, name);
+        if (limit.currency() != currency) {
+            throw new IllegalArgumentException(name + " is not in the tier's currency " + currency);
         }
     }
 
     /**
      * The first instant outside the Limit Window that ends at {@code now}: a Transfer counts while
-     * its time is after this one. The window is {@code (now − limitWindow, now]}.
+     * its time is after this one.
      */
     public Instant windowStart(Instant now) {
         return now.minus(limitWindow);

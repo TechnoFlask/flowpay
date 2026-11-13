@@ -34,7 +34,9 @@ record LimitsResponse(
     }
 
     /**
-     * The Balance Cap against what the Wallet holds.
+     * The Balance Cap against what the Wallet holds. Its own shape, not {@link WindowedLimit}, on
+     * purpose: {@code held} is a standing amount, not something used up over a window, and a client
+     * reading {@code used} would think it resets.
      *
      * @param remaining how much more the Wallet can take in; never below zero
      */

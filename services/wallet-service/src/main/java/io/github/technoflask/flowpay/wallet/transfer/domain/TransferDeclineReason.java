@@ -10,15 +10,15 @@ public enum TransferDeclineReason {
     WALLET_SENDER_NOT_OPEN(Side.SENDER, false),
     /** The sender's Main Balance is less than the amount. */
     WALLET_INSUFFICIENT_MAIN_BALANCE(Side.SENDER, false),
-    /** The amount is above the sender's Transfer Maximum (#37). */
+    /** The amount is above the sender's Transfer Maximum. */
     WALLET_TRANSFER_MAXIMUM_EXCEEDED(Side.SENDER, true),
-    /** The sender would pass their Outflow Limit in the Limit Window (#37). */
+    /** The sender would pass their Outflow Limit in the Limit Window. */
     WALLET_OUTFLOW_LIMIT_EXCEEDED(Side.SENDER, true),
     /** The recipient's Wallet is FROZEN or CLOSED. */
     WALLET_RECIPIENT_NOT_OPEN(Side.RECIPIENT, false),
-    /** The recipient would pass their Inflow Limit in the Limit Window (#37). */
+    /** The recipient would pass their Inflow Limit in the Limit Window. */
     WALLET_INFLOW_LIMIT_EXCEEDED(Side.RECIPIENT, true),
-    /** The recipient's Wallet would hold more than its Balance Cap (#37). */
+    /** The recipient's Wallet would hold more than its Balance Cap. */
     WALLET_BALANCE_CAP_EXCEEDED(Side.RECIPIENT, true);
 
     /** Whose state or Limit the reason is about. */

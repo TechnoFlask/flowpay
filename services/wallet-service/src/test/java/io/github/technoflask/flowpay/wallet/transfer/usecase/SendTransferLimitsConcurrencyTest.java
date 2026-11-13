@@ -61,7 +61,8 @@ class SendTransferLimitsConcurrencyTest {
 
         List<SendTransfer.Result> results = runAtOnce(sends);
 
-        assertOutcomes(results, 5, TransferDeclineReason.WALLET_OUTFLOW_LIMIT_EXCEEDED);
+        assertOutcomes(
+                results, 5, TransferDeclineReason.WALLET_OUTFLOW_LIMIT_EXCEEDED, "100000.00");
         assertThat(limitsOf(sender).outflow().used()).isEqualTo(inr("100000.00"));
     }
 
@@ -88,17 +89,47 @@ class SendTransferLimitsConcurrencyTest {
 
         List<SendTransfer.Result> results = runAtOnce(sends);
 
-        assertOutcomes(results, 5, TransferDeclineReason.WALLET_INFLOW_LIMIT_EXCEEDED);
+        assertOutcomes(results, 5, TransferDeclineReason.WALLET_INFLOW_LIMIT_EXCEEDED, "200000.00");
         assertThat(limitsOf(recipient).inflow().used()).isEqualTo(inr("200000.00"));
     }
 
+    /**
+     * ₹5,000 under the Balance Cap, then Transfers and Fundings into the Wallet at once: both lock
+     * the whole Wallet, so between them exactly five of the eight ₹1,000 movements go in.
+     */
+    @Test
+    void transfersAndFundingsIntoOneWalletStopExactlyAtTheBalanceCap() throws Exception {
+        Wallet recipient = funded("195000");
+        List<Supplier<Boolean>> moves = new ArrayList<>();
+        for (int i = 0; i < AT_ONCE / 2; i++) {
+            Wallet from = funded("1000");
+            moves.add(() -> send(from, recipient, "1000") instanceof SendTransfer.Completed);
+            moves.add(
+                    () ->
+                            fundWallet.fund(recipient.customerId(), inr("1000"))
+                                    instanceof FundWallet.Completed);
+        }
+
+        List<Boolean> movedIn = runAtOnce(moves);
+
+        assertThat(movedIn).filteredOn(Boolean::booleanValue).hasSize(5);
+        assertThat(limitsOf(recipient).balanceCap().used()).isEqualTo(inr("200000.00"));
+    }
+
     private static void assertOutcomes(
-            List<SendTransfer.Result> results, int completed, TransferDeclineReason reason) {
+            List<SendTransfer.Result> results,
+            int completed,
+            TransferDeclineReason reason,
+            String limitValue) {
         assertThat(results).filteredOn(SendTransfer.Completed.class::isInstance).hasSize(completed);
         assertThat(results)
                 .filteredOn(SendTransfer.Declined.class::isInstance)
                 .hasSize(results.size() - completed)
-                .allSatisfy(r -> assertThat(r.transfer().declineReason()).isEqualTo(reason));
+                .allSatisfy(
+                        r -> {
+                            assertThat(r.transfer().declineReason()).isEqualTo(reason);
+                            assertThat(r.transfer().limitValue()).isEqualTo(inr(limitValue));
+                        });
     }
 
     private WalletLimits limitsOf(Wallet wallet) {
@@ -110,10 +141,7 @@ class SendTransferLimitsConcurrencyTest {
     }
 
     private Wallet funded(String amount) {
-        Wallet wallet = wallet();
-        assertThat(fundWallet.fund(wallet.customerId(), inr(amount)))
-                .isInstanceOf(FundWallet.Completed.class);
-        return wallet;
+        return TestWallets.funded(provision, tx, fundWallet, amount);
     }
 
     private SendTransfer.Result send(Wallet from, Wallet to, String amount) {

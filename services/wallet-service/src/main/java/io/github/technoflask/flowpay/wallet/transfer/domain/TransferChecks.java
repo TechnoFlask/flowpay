@@ -79,7 +79,8 @@ public final class TransferChecks {
      */
     public static Optional<TransferDecline> beforeLocks(Money amount, LimitTier senderTier) {
         Money maximum = senderTier.transferMaximum();
-        if (amount.compareTo(maximum) > 0) {
+        // One Transfer on its own: nothing came before it in the window.
+        if (LimitTier.wouldExceed(Money.zero(amount.currency()), amount, maximum)) {
             return Optional.of(
                     TransferDecline.atLimit(
                             TransferDeclineReason.WALLET_TRANSFER_MAXIMUM_EXCEEDED, maximum));

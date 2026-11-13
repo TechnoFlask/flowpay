@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.wallet;
 
 import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
@@ -22,6 +23,23 @@ public final class TestWallets {
         ProvisionWallet.Result result =
                 tx.execute(status -> provision.provision(new KycVerified(customer, Instant.now())));
         return ((ProvisionWallet.Provisioned) result).wallet();
+    }
+
+    /**
+     * A new Wallet funded with this amount, committed. Funding moves no Transfer Limit; it counts
+     * only towards the Balance Cap.
+     */
+    public static Wallet funded(
+            ProvisionWallet provision,
+            TransactionTemplate tx,
+            FundWallet fundWallet,
+            String amount) {
+        Wallet wallet = provision(provision, tx);
+        FundWallet.Result result = fundWallet.fund(wallet.customerId(), TestMoney.inr(amount));
+        if (!(result instanceof FundWallet.Completed)) {
+            throw new IllegalStateException("Funding the test Wallet was declined: " + result);
+        }
+        return wallet;
     }
 
     /**

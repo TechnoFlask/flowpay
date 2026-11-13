@@ -1,9 +1,12 @@
 package io.github.technoflask.flowpay.wallet.limit.domain;
 
+import static io.github.technoflask.flowpay.wallet.TestMoney.inr;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.wallet.TestTiers;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,22 +34,24 @@ class LimitTierTest {
     @Test
     void theWindowStartsOneWindowBeforeNow() {
         Instant now = Instant.parse("2026-11-13T10:00:00Z");
-        assertThat(tier(Duration.ofHours(24)).windowStart(now))
+        assertThat(TestTiers.small().windowStart(now))
                 .isEqualTo(Instant.parse("2026-11-12T10:00:00Z"));
     }
 
-    private static LimitTier tier(Duration window) {
-        return new LimitTier(
-                LimitTierName.REGULAR,
-                Currency.INR,
-                inr("50"),
-                inr("100"),
-                inr("200"),
-                inr("300"),
-                window);
-    }
-
-    private static Money inr(String amount) {
-        return Money.parse(amount, Currency.INR);
+    /** Names the missing Limit, so a broken row says which column. */
+    @Test
+    void aMissingLimitIsNamed() {
+        assertThatNullPointerException()
+                .isThrownBy(
+                        () ->
+                                new LimitTier(
+                                        LimitTierName.REGULAR,
+                                        Currency.INR,
+                                        inr("50"),
+                                        inr("100"),
+                                        null,
+                                        inr("300"),
+                                        Duration.ofHours(24)))
+                .withMessage("inflowLimit");
     }
 }

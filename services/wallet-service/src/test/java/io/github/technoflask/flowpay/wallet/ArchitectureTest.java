@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.wallet;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 import com.tngtech.archunit.core.domain.JavaCall;
 import com.tngtech.archunit.core.domain.properties.HasName;
@@ -33,8 +34,33 @@ class ArchitectureTest {
                     .resideInAnyPackage(
                             "io.github.technoflask.flowpay.wallet.wallet..",
                             "io.github.technoflask.flowpay.wallet.funding..",
-                            "io.github.technoflask.flowpay.wallet.transfer..")
+                            "io.github.technoflask.flowpay.wallet.transfer..",
+                            "io.github.technoflask.flowpay.wallet.limit..")
                     .because("the ledger is independent of the features that use it (ADR-0006)");
+
+    /**
+     * Limits are policy every money feature consults: Wallet, Funding and Transfer depend on them,
+     * never the reverse, so the Limit code can't grow a cycle back into a feature.
+     */
+    @ArchTest
+    static final ArchRule limitsKnowNoMoneyFeature =
+            noClasses()
+                    .that()
+                    .resideInAPackage("io.github.technoflask.flowpay.wallet.limit..")
+                    .should()
+                    .dependOnClassesThat()
+                    .resideInAnyPackage(
+                            "io.github.technoflask.flowpay.wallet.wallet..",
+                            "io.github.technoflask.flowpay.wallet.funding..",
+                            "io.github.technoflask.flowpay.wallet.transfer..")
+                    .because("features depend on their Limits, not the other way round");
+
+    /** The feature packages depend on each other in one direction only. */
+    @ArchTest
+    static final ArchRule featuresAreFreeOfCycles =
+            slices().matching("io.github.technoflask.flowpay.wallet.(*)..")
+                    .should()
+                    .beFreeOfCycles();
 
     /**
      * Locked accounts are only ever what {@code Ledger.lock} read under {@code FOR UPDATE}; a

@@ -21,7 +21,6 @@ import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -105,6 +104,13 @@ public class SendTransfer {
         }
     }
 
+    /** One read when both Wallets share a tier, as every Wallet does in M2. */
+    private LimitTier recipientTier(Wallet sender, LimitTier senderTier, Wallet recipient) {
+        return recipient.limitTier().equals(sender.limitTier())
+                ? senderTier
+                : limitTiers.get(recipient.limitTier());
+    }
+
     /**
      * @param amount positive; the API validates it first
      * @param note the sender's note, or empty
@@ -122,6 +128,9 @@ public class SendTransfer {
         Optional<TransferDecline> tooLarge =
                 TransferChecks.beforeLocks(amount, parties.senderTier());
         if (tooLarge.isPresent()) {
+            // No lock is taken, so this one instant is not ordered against the sender's locked
+            // Transfers. It never counts towards a Limit (it is Declined); only the sender's own
+            // Activity could list it a moment out of commit order.
             return decline(parties, amount, note, tooLarge.get(), Timestamps.now(clock));
         }
 
@@ -155,25 +164,22 @@ public class SendTransfer {
         if (recipient.id().equals(sender.id())) {
             throw new SelfTransferException();
         }
+        LimitTier senderTier = limitTiers.get(sender.limitTier());
         return new Parties(
-                sender,
-                limitTiers.get(sender.limitTier()),
-                recipient,
-                limitTiers.get(recipient.limitTier()));
+                sender, senderTier, recipient, recipientTier(sender, senderTier, recipient));
     }
 
     /**
-     * Locks the sender's Main Balance and all the recipient's Customer Ledger Accounts in one call,
-     * and checks they all hold the Transfer's currency. Only the recipient's holding can grow, so
-     * only theirs must be locked whole; the sender's can only fall.
+     * Locks the sender's Main Balance and the recipient's whole Wallet in one call, and checks they
+     * all hold the Transfer's currency. Only the recipient's holding can grow, so only theirs must
+     * be locked whole; the sender's can only fall.
      */
     private LockedAccounts lockAccounts(Parties parties, Money amount) {
         UUID senderAccountId = ledger.mainBalanceId(parties.sender().id());
-        UUID recipientAccountId = ledger.mainBalanceId(parties.recipient().id());
-        List<UUID> toLock = new ArrayList<>(ledger.customerAccountIds(parties.recipient().id()));
-        toLock.add(senderAccountId);
-        LockedLedgerAccounts locked = ledger.lock(toLock);
+        LockedLedgerAccounts locked =
+                ledger.lockWithWholeWallet(parties.recipient().id(), List.of(senderAccountId));
         locked.requireCurrency(amount.currency());
+        UUID recipientAccountId = locked.mainBalanceOf(parties.recipient().id()).id();
         return new LockedAccounts(senderAccountId, recipientAccountId, locked);
     }
 

@@ -29,10 +29,10 @@ public class LimitTierRepository {
     }
 
     /**
-     * The tier of an existing Wallet.
+     * The tier by name, for a name that must exist: a Wallet's (guaranteed by {@code
+     * fk_wallet_limit_tier}) or the one provisioning picks.
      *
-     * @throws IllegalStateException if there is none: {@code fk_wallet_limit_tier} guarantees a
-     *     Wallet's tier exists, so a miss means the name did not come from a Wallet
+     * @throws IllegalStateException if there is none: a bug, or a tier whose migration is missing
      */
     public LimitTier get(LimitTierName name) {
         return find(name).orElseThrow(() -> new IllegalStateException("No Limit Tier " + name));
@@ -54,7 +54,7 @@ public class LimitTierRepository {
      * The {@code interval} as an exact {@link Duration}. A month has no fixed length, so a window
      * written in months or years is refused rather than approximated: write it in days or hours.
      */
-    private static Duration window(YearToSecond interval) {
+    static Duration window(YearToSecond interval) {
         if (interval.getYearToMonth().intValue() != 0) {
             throw new IllegalStateException(
                     "A Limit Window is days, hours or less, not months: " + interval);

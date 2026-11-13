@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.transfer.domain;
 
+import static io.github.technoflask.flowpay.wallet.TestMoney.inr;
 import static io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason.WALLET_BALANCE_CAP_EXCEEDED;
 import static io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason.WALLET_INFLOW_LIMIT_EXCEEDED;
 import static io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason.WALLET_INSUFFICIENT_MAIN_BALANCE;
@@ -12,15 +13,13 @@ import static io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus.FR
 import static io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus.OPEN;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.wallet.TestTiers;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
-import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferChecks.RecipientFacts;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferChecks.SenderFacts;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferChecks.UnderLocks;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
-import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -35,15 +34,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  */
 class TransferChecksTest {
 
-    private static final LimitTier TIER =
-            new LimitTier(
-                    LimitTierName.REGULAR,
-                    Currency.INR,
-                    inr("50"),
-                    inr("100"),
-                    inr("200"),
-                    inr("300"),
-                    Duration.ofHours(24));
+    private static final LimitTier TIER = TestTiers.small();
 
     @Test
     void aTransferThatPassesEveryCheckMayComplete() {
@@ -237,9 +228,5 @@ class TransferChecksTest {
                     new SenderFacts(senderStatus, senderBalance, outflowUsed, TIER),
                     new RecipientFacts(recipientStatus, inflowUsed, held, TIER));
         }
-    }
-
-    private static Money inr(String amount) {
-        return Money.parse(amount, Currency.INR);
     }
 }

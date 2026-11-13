@@ -104,6 +104,43 @@ class LedgerTest {
         assertThat(locked.get(mainB).balance()).isEqualTo(inr("0"));
     }
 
+    /** Every account of the Wallet, with the others, in one lock: so it can say what it holds. */
+    @Test
+    void locksAWholeWalletWithTheOtherAccounts() {
+        UUID wallet = TestWallets.provision(provision, tx).id();
+        UUID main = ledger.mainBalanceId(wallet);
+
+        LockedLedgerAccounts locked =
+                tx.execute(status -> ledger.lockWithWholeWallet(wallet, List.of(clearing)));
+
+        assertThat(locked.mainBalanceOf(wallet).id()).isEqualTo(main);
+        assertThat(locked.get(clearing).id()).isEqualTo(clearing);
+        assertThat(locked.heldBy(wallet, Currency.INR)).isEqualTo(inr("0"));
+        assertThat(ledger.held(wallet, Currency.INR)).isEqualTo(inr("0"));
+    }
+
+    @Test
+    void refusesToLockAWalletWithNoAccounts() {
+        assertThatIllegalStateException()
+                .isThrownBy(
+                        () ->
+                                tx.execute(
+                                        status ->
+                                                ledger.lockWithWholeWallet(
+                                                        UUID.randomUUID(), List.of(clearing))));
+    }
+
+    /** A plain lock knows nothing about whole Wallets, so it can't be used for a holding check. */
+    @Test
+    void aPlainLockCannotSayWhatAWalletHolds() {
+        UUID wallet = TestWallets.provision(provision, tx).id();
+        UUID main = ledger.mainBalanceId(wallet);
+
+        LockedLedgerAccounts locked = tx.execute(status -> ledger.lock(List.of(main)));
+
+        assertThatIllegalStateException().isThrownBy(() -> locked.heldBy(wallet, Currency.INR));
+    }
+
     @Test
     void neverTakesACustomerLedgerAccountBelowZeroAndWritesNothing() {
         JournalEntry overdraft = JournalEntry.move(inr("0.01"), mainA, mainB, now());

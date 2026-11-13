@@ -17,6 +17,7 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -123,7 +124,9 @@ class SendTransferLimitsTest {
     @Test
     void theInflowLimitDeclinesAndTheSenderLearnsOnlyThatTheRecipientCannotReceive() {
         Wallet recipient = wallet();
-        for (Wallet sender : new Wallet[] {funded("100000"), funded("100000")}) {
+        Wallet first = funded("100000");
+        Wallet second = funded("100000");
+        for (Wallet sender : List.of(first, second)) {
             completed(send(sender, recipient, "50000"));
             completed(send(sender, recipient, "50000"));
         }
@@ -161,12 +164,8 @@ class SendTransferLimitsTest {
         return TestWallets.provision(provision, tx);
     }
 
-    /** A new Wallet funded with this amount; Funding moves no Transfer Limit. */
     private Wallet funded(String amount) {
-        Wallet wallet = wallet();
-        assertThat(fundWallet.fund(wallet.customerId(), inr(amount)))
-                .isInstanceOf(FundWallet.Completed.class);
-        return wallet;
+        return TestWallets.funded(provision, tx, fundWallet, amount);
     }
 
     private SendTransfer.Result send(Wallet from, Wallet to, String amount) {

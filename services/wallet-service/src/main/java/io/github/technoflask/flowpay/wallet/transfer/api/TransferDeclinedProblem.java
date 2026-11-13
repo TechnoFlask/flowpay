@@ -3,12 +3,15 @@ package io.github.technoflask.flowpay.wallet.transfer.api;
 import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
+import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 
 /**
  * A Declined Transfer as its sender's 422 problem (ADR-0012): {@code code} is the reason as the
- * sender may see it, never the precise one, and {@code transferId} names the recorded Transfer.
+ * sender may see it, never the precise one, and {@code transferId} names the recorded Transfer. A
+ * decline by the sender's own Limit also carries {@code limitValue}, the Limit's amount, for the
+ * app to show; a recipient's Limit never appears.
  */
 final class TransferDeclinedProblem {
 
@@ -19,6 +22,9 @@ final class TransferDeclinedProblem {
                 Problems.of(
                         HttpStatus.UNPROCESSABLE_CONTENT, decline.reason().name(), detail(decline));
         problem.setProperty("transferId", transfer.id());
+        if (decline.limitValue() != null) {
+            problem.setProperty("limitValue", MoneyResponse.of(decline.limitValue()));
+        }
         return problem;
     }
 

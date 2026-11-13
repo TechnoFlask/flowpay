@@ -20,9 +20,16 @@ import org.springframework.stereotype.Repository;
  * "used" of its Outflow and Inflow Limits. The Transfer checks and the owner's view of their Limits
  * both read it here, so what the Customer is shown and what is decided cannot differ.
  *
- * <p>The window is {@code (now − limitWindow, now]}. Only Completed Transfers count: a Declined one
- * moved no money. All of a Wallet's Transfers are in its tier's currency, so the sum needs no
- * currency filter, which keeps both queries on their index alone.
+ * <p>A Transfer counts while {@code created_at > now − limitWindow}. There is deliberately no upper
+ * bound: under the locks no other Transfer of the Wallet can commit, so every row there is one that
+ * was decided first, and it must count even if its {@code created_at} is a little after this {@code
+ * now} (another instance's clock, or one stepped back). An upper bound would drop it and let the
+ * Limit be passed. Only Completed Transfers count: a Declined one moved no money. All of a Wallet's
+ * Transfers are in its tier's currency, so the sum needs no currency filter, which keeps both
+ * queries on their index alone.
+ *
+ * <p>This reads {@code transfer}'s columns from outside the Transfer feature: {@code status} and
+ * {@code created_at}, the instant of the decision. A new Transfer status must be weighed here too.
  *
  * <p><b>Safe for a decision only after the Wallet's Ledger Accounts are locked.</b> Every Transfer
  * out of (or into) a Wallet locks its Main Balance, so once it is locked no other Transfer of the
@@ -32,6 +39,12 @@ import org.springframework.stereotype.Repository;
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WindowTotalsRepository {
+
+    /**
+     * Inlined, not bound: {@code ix_transfer_recipient_completed} is partial ({@code WHERE status =
+     * 'COMPLETED'}), and Postgres can only match a partial index to a literal it sees in the plan.
+     */
+    private static final Condition COMPLETED = TRANSFER.STATUS.eq(DSL.inline("COMPLETED"));
 
     private final DSLContext dsl;
 
@@ -50,9 +63,8 @@ public class WindowTotalsRepository {
                 dsl.select(DSL.coalesce(DSL.sum(TRANSFER.AMOUNT), BigDecimal.ZERO))
                         .from(TRANSFER)
                         .where(party)
-                        .and(TRANSFER.STATUS.eq("COMPLETED"))
+                        .and(COMPLETED)
                         .and(TRANSFER.CREATED_AT.gt(Timestamps.toColumn(tier.windowStart(now))))
-                        .and(TRANSFER.CREATED_AT.le(Timestamps.toColumn(now)))
                         .fetchSingle()
                         .value1();
         return new Money(sum, tier.currency());

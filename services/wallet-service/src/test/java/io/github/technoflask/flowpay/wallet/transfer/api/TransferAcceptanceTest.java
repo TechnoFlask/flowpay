@@ -17,11 +17,13 @@ import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -259,7 +261,48 @@ class TransferAcceptanceTest {
 
         assertThat(declined.status()).isEqualTo(422);
         assertThat(code(declined)).isEqualTo("WALLET_TRANSFER_MAXIMUM_EXCEEDED");
-        assertThat(declined.body()).contains("50000.00");
+        JsonNode limit = json.readTree(declined.body()).get("limitValue");
+        assertThat(limit.get("amount").asString()).isEqualTo("50000.00");
+        assertThat(limit.get("currency").asString()).isEqualTo("INR");
+    }
+
+    /** A recipient-side Limit stays hidden: the generic code, and no Limit value of theirs. */
+    @Test
+    void aRecipientsBalanceCapIsHiddenBehindTheGenericCode() {
+        Wallet full = TestWallets.funded(provision, tx, fundWallet, "200000");
+
+        Response declined = send(asha, key(), body(full.handle().value(), "1", null));
+
+        assertThat(declined.status()).isEqualTo(422);
+        assertThat(code(declined)).isEqualTo("WALLET_RECIPIENT_CANNOT_RECEIVE");
+        assertThat(json.readTree(declined.body()).has("limitValue")).isFalse();
+    }
+
+    /**
+     * Through the API, so each request runs in the idempotency transaction: its READ COMMITTED is
+     * what lets the Outflow sum after the lock see Transfers that committed while it waited. Eight
+     * requests with ₹5,000 of Outflow left: exactly five go through.
+     */
+    @Test
+    void concurrentRequestsStopExactlyAtTheOutflowLimit() throws Exception {
+        Wallet sender = TestWallets.funded(provision, tx, fundWallet, "200000");
+        assertThat(send(sender, key(), body(ravi.handle().value(), "50000", null)).status())
+                .isEqualTo(201);
+        assertThat(send(sender, key(), body(ravi.handle().value(), "45000", null)).status())
+                .isEqualTo(201);
+        List<Supplier<Response>> requests = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            String to = TestWallets.provision(provision, tx).handle().value();
+            requests.add(() -> send(sender, key(), body(to, "1000", null)));
+        }
+
+        List<Response> responses = TestBarriers.runAtOnce(requests);
+
+        assertThat(responses).filteredOn(r -> r.status() == 201).hasSize(5);
+        assertThat(responses)
+                .filteredOn(r -> r.status() != 201)
+                .hasSize(3)
+                .allSatisfy(r -> assertThat(code(r)).isEqualTo("WALLET_OUTFLOW_LIMIT_EXCEEDED"));
     }
 
     /** Not a Transfer, so nothing is kept under the key and a retry runs afresh. */

@@ -1333,6 +1333,20 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 **I-17.4 Bruno: Money has six subfolders (1 B signs up, 2 C signs up and fills up, 3 A sends, 4 B receives, 5 C a stranger, 6 Prove the trace). B's and C's folders carry their own OAuth2 config (`credentials_id` `customer-b` / `customer-c`), and every login URL has `prompt=login`. A collection pre-request script sets `{{newKey}}`, a fresh UUID per request, for `Idempotency-Key`. Folder 6 polls Grafana's datasource proxy (`uid/tempo`, `uid/loki`) for up to 90 s, because search lags ingestion.**
 - Verified live (2026-11-13) with Bruno CLI 4.3.0 against the compose stack and the three services, on a copy of the collection with bearer tokens from a throwaway script that drives Keycloak's login form for `flowpay-bruno` (the browser flow can't run in the CLI). Run 1 found I-17.3 (43/44); run 2 passed 43/43 with B's and C's KYC at 409 and C's fill skipped, which proves the folder reruns.
 - Who: Claude.
+- Amended by I-17.5: eight subfolders now, not six.
+
+**I-17.5 Bruno Money has eight subfolders, at most 10 requests each: 1 B signs up, 2 C signs up and fills up, 3 A sends, 4 A is refused, 5 A checks Activity, 6 B receives, 7 C a stranger, 8 Prove the trace. Computed amounts and PANs go into the body as variables (`{{cGap}}`, `{{overBalance}}`, `{{bPan}}`), so the request shows what is sent. Waits are only as long as measured: My Wallet after a new KYC 1.5 s (submit to Wallet measured 0.9–1.0 s); Notifications wait for what is left of 1.5 s since the last `POST /v1/transfers`, which a collection post-response script records (Transfer to Notification measured 0.3–0.8 s), so none when run by hand. Folder 5 pages A's Activity 2 at a time through `nextCursor` and checks a forged cursor is 422 `VALIDATION_FAILED`.**
+- Why: the user found the original folder 3 (16 requests) "an absolute forest" and the fixed 2–3 s sleeps looked like slow endpoints (the server answers in 14–38 ms, measured in Tempo). A body built in a script showed `0.00` in the app while sending ₹2,00,000.
+- Rejected: polling the Notifications endpoint with `bru.sendRequest` (more script for a sub-second wait).
+- Verified: the user ran every folder by hand (2026-11-16), then the whole Money folder in the Runner, all green.
+- Who: user (split, paging check); Claude (layout, waits).
+
+**I-17.6 A concurrency test owns its threads: every party that waits at a barrier runs on a thread of its own (`TestBarriers.runAtOnce`), never on `CompletableFuture.supplyAsync` without an executor.**
+- Why: M2's first CI run failed `TransferAcceptanceTest.theSameKeyTwiceAtOnceMovesTheMoneyOnce` and `SendTransferLockOrderTest` on #44–#47. The common pool has CPUs − 1 threads, and a timed `CyclicBarrier.await` gets no compensating thread, so on a small runner the first party held the only thread at the barrier and the second never started (TimeoutException after 10 s). Laptops have enough cores to hide it. Reproduced locally with `-Djava.util.concurrent.ForkJoinPool.common.parallelism=1`; with the fix the full build passes under that flag (720 tests). Test-only: `src/main` untouched.
+- Fix: bbbcd8b on `m2/transfer` (`runAtOnce` brought down from `m2/limits` unchanged), merged forward through `m2/e2e`.
+- Not changed: `ProvisionWalletTest`'s race (M1) and `IdempotencyTest` use untimed waits, which the pool compensates; they pass under the flag. Moving them to own threads is cleanup for the code walkthroughs.
+- Also seen: #41 failed once to start the Kafka test container on the runner; a rerun passed.
+- Who: Claude.
 
 ## Changelog
 
@@ -1361,3 +1375,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-13: 0.23 fixed (the policy is asked about every listed Transfer; ADR-0010 bullet for lists) and 0.24 accepted and documented, 04b346f on `m2/activity`. Added I-16.3.
 - 2026-11-13: #39 design session. Added S-15 (M2 end to end).
 - 2026-11-13: #39 built on `m2/e2e` (stacked on `m2/activity`). Added I-17; S-15.1 corrected (recipient-cannot-receive is reachable via C).
+- 2026-11-16: the user tested M2 in Bruno, folder by folder, then the whole Money folder: green. Added I-17.5 (eight folders, measured waits, Activity paging; I-17.4 amended). M2's first CI run caught a test-threading bug; added I-17.6 (fix bbbcd8b). PRs #41–#47 merged into `main` in stack order; #33–#39 and milestone M2 closed.

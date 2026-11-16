@@ -1,7 +1,7 @@
 meta {
-  name: Invalid: three decimals
+  name: Invalid: a zero amount
   type: http
-  seq: 13
+  seq: 6
 }
 
 post {
@@ -17,18 +17,13 @@ headers {
 body:json {
   {
     "recipientHandle": "{{bHandle}}",
-    "amount": "1.001",
+    "amount": "0",
     "currency": "INR"
   }
 }
 
-docs {
-  INR has paise, two decimals. A third is refused, never rounded: rounding would move a different
-  amount from the one the Customer typed.
-}
-
 tests {
-  test("422 VALIDATION_FAILED", function () {
+  test("422 VALIDATION_FAILED on amount", function () {
     expect(res.status).to.equal(422);
     expect(res.body.code).to.equal("VALIDATION_FAILED");
   });

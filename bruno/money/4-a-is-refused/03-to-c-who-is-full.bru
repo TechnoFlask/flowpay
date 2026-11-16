@@ -1,7 +1,7 @@
 meta {
   name: To C, who is full
   type: http
-  seq: 9
+  seq: 3
 }
 
 post {
@@ -23,7 +23,7 @@ body:json {
 }
 
 script:post-response {
-  // C must never see this one (folder 5).
+  // C must never see this one (folder 7).
   bru.setVar("declinedToCId", res.body.transferId);
 }
 

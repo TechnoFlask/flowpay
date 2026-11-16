@@ -1,7 +1,7 @@
 meta {
   name: Above the Transfer Maximum
   type: http
-  seq: 7
+  seq: 1
 }
 
 post {
@@ -23,7 +23,7 @@ body:json {
 }
 
 script:post-response {
-  // B must never see this one (folder 4).
+  // B must never see this one (folder 6).
   bru.setVar("declinedToBId", res.body.transferId);
 }
 

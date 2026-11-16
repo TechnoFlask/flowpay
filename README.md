@@ -59,7 +59,8 @@ Start everything as in the M1 demo (steps 1 and 2) and onboard Customer A (steps
 
 1. **Sign in B and C, once.** Folders **1. Customer B signs up** and **2. Customer C signs up and fills up** each have their own OAuth2 config. In each one's Auth tab, click **Get Access Token** and **Register** a new Customer. Bruno keeps three tokens apart (A on the collection, B and C on their folders). `prompt=login` makes Keycloak ask every time, so it never signs you back in as the last Customer.
 2. **B and C get Wallets.** C is then funded up to the ₹2,00,000 Balance Cap, and ₹0.01 more is declined `WALLET_BALANCE_CAP_EXCEEDED`. Being full is a stable state, so C can never receive.
-3. **A sends** (folder 3): fund ₹500 (dev), send ₹100 to B, and send it again with the same `Idempotency-Key`. The answer is replayed (`Idempotent-Replayed: true`) and the money moves once. Then every refusal, none of which moves money:
+3. **A sends** (folder 3): fund ₹500 (dev), send ₹100 to B, and send it again with the same `Idempotency-Key`. The answer is replayed (`Idempotent-Replayed: true`) and the money moves once.
+4. **A is refused** (folder 4): every refusal, none of which moves money:
 
    | Request | Answer |
    |---|---|
@@ -70,10 +71,10 @@ Start everything as in the M1 demo (steps 1 and 2) and onboard Customer A (steps
    | zero, three decimals, USD | 422 `VALIDATION_FAILED` |
    | no `Idempotency-Key` | 400 `IDEMPOTENCY_KEY_MISSING` |
 
-   A's **Activity** shows the ₹100 and the Declined Transfers, and A's **Notifications** have "sent" and "declined".
-4. **B receives** (folder 4): B's balance grew by ₹100. B reads the Transfer as `RECEIVED` and gets "You received ₹100.00 from …". A's Declined Transfer to B is a 404 for B and is not in B's Activity.
-5. **C, a stranger** (folder 5): C can't read A's Transfer (404), and A's Declined ₹1 is not in C's Activity.
-6. **Prove the trace** (folder 6): finds the ₹100 Transfer's trace in Tempo by its ID and checks it has spans from wallet-service and notification-service. Then it finds that trace's log lines in Loki, from both services. By hand in Grafana:
+5. **A checks Activity** (folder 5): A's **Activity** shows the ₹100 and the Declined Transfers, and A's **Notifications** have "sent" and "declined".
+6. **B receives** (folder 6): B's balance grew by ₹100. B reads the Transfer as `RECEIVED` and gets "You received ₹100.00 from …". A's Declined Transfer to B is a 404 for B and is not in B's Activity.
+7. **C, a stranger** (folder 7): C can't read A's Transfer (404), and A's Declined ₹1 is not in C's Activity.
+8. **Prove the trace** (folder 8): finds the ₹100 Transfer's trace in Tempo by its ID and checks it has spans from wallet-service and notification-service. Then it finds that trace's log lines in Loki, from both services. By hand in Grafana:
    - **Explore → Tempo → TraceQL**: `{ span.flowpay.transfer.id = "<transferId>" }`. The response carries no `traceId`, on purpose: the Transfer's ID is what finds it.
    - **Explore → Loki**: `{service_name=~"wallet-service|notification-service"} | trace_id="<trace id>"`.
 

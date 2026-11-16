@@ -22,15 +22,17 @@ docs {
   1. **B signs up**: KYC, then B's Wallet. B's Handle is saved for A.
   2. **C signs up and fills up**: C's Wallet, funded up to ₹2,00,000 (skipped once full); ₹0.01 more
      is declined `WALLET_BALANCE_CAP_EXCEEDED`.
-  3. **A sends**: funds ₹500, sends ₹100 to B, replays it with the same key (the money moves once),
-     then every refusal: Transfer Maximum, Insufficient Main Balance, a full recipient (C), an
-     unknown Handle, A's own Handle, invalid amounts and a missing `Idempotency-Key`. A's balance
-     moved by the ₹100 only; Activity and Notifications show the sent and the Declined Transfers.
-  4. **B receives**: B's balance grew by ₹100; B reads the Transfer, sees it in Activity and gets
+  3. **A sends**: funds ₹500, sends ₹100 to B and replays it with the same key (the money moves
+     once); A's balance dropped by exactly ₹100 and A reads the Transfer as `SENT`.
+  4. **A is refused**: every refusal, each with its code: Transfer Maximum, Insufficient Main
+     Balance, a full recipient (C), an unknown Handle, A's own Handle, invalid amounts and a missing
+     `Idempotency-Key`. A's balance hasn't moved.
+  5. **A checks Activity**: Activity and Notifications show the sent and the Declined Transfers.
+  6. **B receives**: B's balance grew by ₹100; B reads the Transfer, sees it in Activity and gets
      "received"; A's Declined Transfer to B is invisible to B (404, and not in B's Activity).
-  5. **C, a stranger**: C can't read A's Transfer, and A's Declined Transfer to C is not in C's
+  7. **C, a stranger**: C can't read A's Transfer, and A's Declined Transfer to C is not in C's
      Activity.
-  6. **Prove the trace**: finds the ₹100 Transfer's trace in Tempo by `flowpay.transfer.id`, checks
+  8. **Prove the trace**: finds the ₹100 Transfer's trace in Tempo by `flowpay.transfer.id`, checks
      it spans wallet-service and notification-service, and finds that trace's logs in Loki.
 
   Tests compare against values read just before (balances, IDs), never totals, so the folder reruns.

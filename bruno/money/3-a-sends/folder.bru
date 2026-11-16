@@ -8,23 +8,17 @@ auth {
 }
 
 docs {
-  # Customer A
+  # Customer A sends
 
-  The collection's Customer, who has run **Onboarding**. Needs B's and C's Handles from folders 1
-  and 2.
+  The collection's Customer, who has run **Onboarding**. Needs B's Handle from folder 1.
 
-  A funds ₹500, sends ₹100 to B and replays that send. Every refusal after that moves nothing:
+  1. **Fund my Wallet (A, dev)**: ₹500.
+  2. **My Wallet (A, before)**: the balance the send is checked against.
+  3. **Send ₹100 to B**: 201 `COMPLETED`, with a note.
+  4. **Send it again**: the same `Idempotency-Key` replays the answer (`Idempotent-Replayed: true`)
+     and moves no money.
+  5. **My Wallet (A, after)**: exactly ₹100 less.
+  6. **Read the Transfer (A)**: `SENT`, with B's Handle and the note.
 
-  | Request | Answer |
-  |---|---|
-  | above the Transfer Maximum (₹50,000.01) | 422 `WALLET_TRANSFER_MAXIMUM_EXCEEDED` with `limitValue`, recorded |
-  | more than A's Main Balance | 422 `WALLET_INSUFFICIENT_MAIN_BALANCE`, recorded |
-  | to C, who is full | 422 `WALLET_RECIPIENT_CANNOT_RECEIVE`, recorded; the precise reason (C's Balance Cap) is C's business |
-  | an unknown Handle | 404 `WALLET_HANDLE_NOT_FOUND`, nothing recorded |
-  | A's own Handle | 422 `WALLET_SELF_TRANSFER`, nothing recorded |
-  | zero, three decimals, USD | 422 `VALIDATION_FAILED` |
-  | no `Idempotency-Key` | 400 `IDEMPOTENCY_KEY_MISSING` |
-
-  Then A's balance is checked again (only the ₹100 left it), and A's Activity and Notifications
-  show the sent and Declined Transfers.
+  The refusals are in **4. Customer A is refused**.
 }

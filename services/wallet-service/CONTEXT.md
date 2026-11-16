@@ -53,12 +53,16 @@ _Avoid_: Failed transfer (reserved for technical failure)
 The sender's optional short message to the recipient on a Transfer (at most 100 characters, one line). Both Customers see it.
 _Avoid_: Description, memo, remark
 
+**Counterparty**:
+The other party to a Transfer, as one party sees it, shown by their Handle as it was when the Transfer was made. A Funding has none.
+_Avoid_: payee, beneficiary (one direction only), contact
+
 **Funding**:
 Money entering a Wallet from outside FlowPay.
 _Avoid_: Top-up (reserved for the future bank-backed Funding source), deposit, injection
 
 **Activity**:
-A Customer's chronological history of money movements in their Wallet (Transfers sent and received, Pot Deposits and Withdrawals, Funding), including their own Declined Transfers.
+A Customer's chronological history of money movements in their Wallet (Transfers sent and received, Pot Deposits and Withdrawals, Funding), including their own Declined Transfers and Declined Fundings. A recipient never sees a Transfer that was Declined, and a sender sees a decline only as the sender may be told it (never the recipient's precise reason).
 _Avoid_: Statement (reserved for a periodic document), transaction history, passbook
 
 ### Limits

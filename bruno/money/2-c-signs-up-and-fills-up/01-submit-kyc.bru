@@ -14,7 +14,7 @@ body:json {
   {
     "legalName": "Kavya Iyer",
     "dateOfBirth": "1988-01-30",
-    "pan": "ABCPK1234A"
+    "pan": "{{cPan}}"
   }
 }
 
@@ -22,7 +22,7 @@ script:pre-request {
   // A fresh ordinary PAN, which the simulator verifies (see Onboarding's docs).
   const letter = () => String.fromCharCode(65 + Math.floor(Math.random() * 25));
   const digits = 1000 + Math.floor(Math.random() * 8000);
-  req.setBody({ ...req.getBody(), pan: "ABCP" + letter() + digits + letter() });
+  bru.setVar("cPan", "ABCP" + letter() + digits + letter());
 }
 
 script:post-response {

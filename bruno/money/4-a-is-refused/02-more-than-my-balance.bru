@@ -17,7 +17,7 @@ headers {
 body:json {
   {
     "recipientHandle": "{{bHandle}}",
-    "amount": "0.00",
+    "amount": "{{overBalance}}",
     "currency": "INR"
   }
 }
@@ -29,7 +29,7 @@ script:pre-request {
     bru.runner.skipRequest();
     return;
   }
-  req.setBody({ ...req.getBody(), amount: (paise / 100).toFixed(2) });
+  bru.setVar("overBalance", (paise / 100).toFixed(2));
 }
 
 tests {

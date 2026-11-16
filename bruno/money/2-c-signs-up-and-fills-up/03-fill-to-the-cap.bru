@@ -16,7 +16,7 @@ headers {
 
 body:json {
   {
-    "amount": "0.00",
+    "amount": "{{cGap}}",
     "currency": "INR"
   }
 }
@@ -30,7 +30,6 @@ script:pre-request {
     return;
   }
   bru.setVar("cGap", (gapPaise / 100).toFixed(2));
-  req.setBody({ ...req.getBody(), amount: (gapPaise / 100).toFixed(2) });
 }
 
 docs {

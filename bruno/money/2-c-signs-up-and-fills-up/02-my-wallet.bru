@@ -12,7 +12,7 @@ get {
 
 script:pre-request {
   if (bru.getVar("cJustSubmitted")) {
-    await bru.sleep(3000);
+    await bru.sleep(1500);
   }
 }
 

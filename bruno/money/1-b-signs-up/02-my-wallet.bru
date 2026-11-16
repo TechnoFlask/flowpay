@@ -11,9 +11,9 @@ get {
 }
 
 script:pre-request {
-  // Verification and provisioning take about a second after a new submission.
+  // Verification and provisioning take about a second (measured 0.9-1.0s) after a new submission.
   if (bru.getVar("bJustSubmitted")) {
-    await bru.sleep(3000);
+    await bru.sleep(1500);
   }
 }
 

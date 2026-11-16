@@ -10,8 +10,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Wraps an {@link IdentityRegistry} in a timeout per call and a short retry. Only {@link
@@ -23,9 +22,8 @@ import org.slf4j.LoggerFactory;
  * <p>Each call runs on a virtual thread so the timeout can abandon it; it is cancelled with an
  * interrupt. A real HTTP adapter would rely on its client's timeouts instead.
  */
+@Slf4j
 public final class ResilientIdentityRegistry implements IdentityRegistry, AutoCloseable {
-
-    private static final Logger log = LoggerFactory.getLogger(ResilientIdentityRegistry.class);
 
     private final IdentityRegistry delegate;
     private final RegistryResilienceProperties properties;

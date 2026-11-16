@@ -5,6 +5,8 @@ import static io.github.technoflask.flowpay.kyc.jooq.tables.KycEvidence.KYC_EVID
 import io.github.technoflask.flowpay.kyc.application.crypto.SealedEvidence;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
@@ -13,13 +15,10 @@ import org.springframework.stereotype.Repository;
  * (it has no UPDATE or DELETE grant).
  */
 @Repository
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class KycEvidenceRepository {
 
     private final DSLContext dsl;
-
-    KycEvidenceRepository(DSLContext dsl) {
-        this.dsl = dsl;
-    }
 
     public void insert(UUID applicationId, SealedEvidence evidence) {
         dsl.insertInto(KYC_EVIDENCE)

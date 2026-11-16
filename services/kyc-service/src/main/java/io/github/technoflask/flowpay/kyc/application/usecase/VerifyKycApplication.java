@@ -23,8 +23,9 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
@@ -45,10 +46,10 @@ import org.springframework.stereotype.Service;
  * </ol>
  */
 @Service
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class VerifyKycApplication
         implements PreparedEventHandler<KycApplicationSubmitted, VerifyKycApplication.Prepared> {
-
-    private static final Logger log = LoggerFactory.getLogger(VerifyKycApplication.class);
 
     private final KycApplicationRepository applications;
     private final KycEvidenceRepository evidence;
@@ -57,23 +58,6 @@ public class VerifyKycApplication
     private final Outbox outbox;
     private final SubmissionRules rules;
     private final Clock clock;
-
-    VerifyKycApplication(
-            KycApplicationRepository applications,
-            KycEvidenceRepository evidence,
-            EvidenceCipher cipher,
-            IdentityRegistry registry,
-            Outbox outbox,
-            SubmissionRules rules,
-            Clock clock) {
-        this.applications = applications;
-        this.evidence = evidence;
-        this.cipher = cipher;
-        this.registry = registry;
-        this.outbox = outbox;
-        this.rules = rules;
-        this.clock = clock;
-    }
 
     /** What the first step found. */
     public sealed interface Prepared {}

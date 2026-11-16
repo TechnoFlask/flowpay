@@ -60,7 +60,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 | `posting` | A signed amount on one Ledger Account in one Journal Entry. Its `currency` is tied to the account's by a composite foreign key. |
 | `funding` | Money entering a Wallet. Completed (with its Journal Entry) or Declined (with a reason). |
 | `transfer` | Main Balance → Main Balance. Completed (one Journal Entry) or Declined (precise reason, and the broken Limit's value). |
-| `idempotency_key` | #34's stored responses, per Customer, kept 24 hours. |
+| `idempotency_key` | #34's stored responses, per Customer, kept 24 hours: the request's hash, then the status, body and replayed headers (`Content-Type`, `Location`) written at the end of the same transaction (`ck_idempotency_key_response`). |
 | `ledger_discrepancy` | Evidence from the reconciliation job, resolved by hand. |
 
 **Ownership.** A Ledger Account records its Wallet (`ledger_account.wallet_id`), never the reverse. The Balance Cap is `SUM(balance)` over a Wallet's accounts, so M3's Pot accounts count without changing it. The Main Balance is found by `kind`, and Funding Clearing by `kind` and currency.
@@ -79,7 +79,7 @@ Amounts, currencies and Handles are validated in Java before they reach these ta
 | `ck_transfer_amount_scale`, `ck_funding_amount_scale`, `ck_posting_amount_scale` | Validation gap | More decimals than the currency allows | 422 |
 | `ck_transfer_currency`, `ck_funding_currency` | Validation gap | A currency other than INR | 422 |
 | `ck_transfer_not_self` | Validation gap | Sending to your own Wallet got past validation | 422 |
-| `ck_idempotency_key_length` | Validation gap | An empty or over-long `Idempotency-Key` | 422 |
+| `ck_idempotency_key_length` | Validation gap | An empty or over-long `Idempotency-Key` got past Java's check (which answers 400 first) | 422 |
 | `pk_ledger_account`, `pk_journal_entry`, `pk_transfer`, `pk_funding`, `pk_ledger_discrepancy` | Invariant breach | The app reused an id | 500, alert |
 | `pk_posting` | Invariant breach | Two Postings on one account in one Journal Entry | 500, alert |
 | `trg_posting_balanced` | Invariant breach | A Journal Entry's Postings don't sum to zero, or mix currencies (checked at commit) | 500, alert |
@@ -96,7 +96,7 @@ Amounts, currencies and Handles are validated in Java before they reach these ta
 | `uq_transfer_journal_entry`, `uq_funding_journal_entry` | Invariant breach | One Journal Entry claimed by two Transfers or Fundings | 500, alert |
 | `fk_transfer_*`, `fk_funding_*`, `fk_ledger_account_wallet`, `fk_posting_journal_entry`, `fk_ledger_discrepancy_*`, `fk_wallet_limit_tier` | Invariant breach | A reference to a missing row | 500, alert |
 | `ck_wallet_status` | Invariant breach | An unknown Wallet status | 500, alert |
-| `ck_idempotency_key_request_hash`, `ck_idempotency_key_response_status`, `ck_idempotency_key_expiry` | Invariant breach | The platform wrote a malformed key row | 500, alert |
+| `ck_idempotency_key_request_hash`, `ck_idempotency_key_response_status`, `ck_idempotency_key_expiry`, `ck_idempotency_key_response` | Invariant breach | The platform wrote a malformed key row | 500, alert |
 | `ck_ledger_discrepancy_*` | Invariant breach | The job wrote a malformed discrepancy | 500, alert |
 | `pk_limit_tier`, `ck_limit_tier_*` | — | Only migrations write `limit_tier`; a bad row fails the migration | — |
 
@@ -108,7 +108,7 @@ Amounts, currencies and Handles are validated in Java before they reach these ta
 | `wallet` | SELECT, INSERT (unchanged) |
 | `ledger_account` | SELECT, INSERT, UPDATE (balance). The column grant is also what `SELECT … FOR UPDATE` needs. |
 | `journal_entry`, `posting`, `funding`, `transfer` | SELECT, INSERT: the ledger is insert-only, so Journal Entries are immutable |
-| `idempotency_key` | SELECT, INSERT, DELETE, UPDATE (response_status, response_body) |
+| `idempotency_key` | SELECT, INSERT, DELETE, UPDATE (response_status, response_body, response_headers) |
 | `ledger_discrepancy` | SELECT, INSERT: resolving is a human's job |
 
 `wallet_debezium` gets nothing new: the new events go through the existing `outbox`.

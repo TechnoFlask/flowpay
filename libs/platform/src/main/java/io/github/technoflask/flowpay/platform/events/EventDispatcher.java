@@ -12,10 +12,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.kafka.support.KafkaUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
@@ -50,9 +49,8 @@ import tools.jackson.databind.json.JsonMapper;
  *       consumer group and the handler runs. A duplicate is skipped.
  * </ol>
  */
+@Slf4j
 public final class EventDispatcher {
-
-    private static final Logger log = LoggerFactory.getLogger(EventDispatcher.class);
 
     private final Map<String, Map<Integer, Route<?>>> routes;
     private final Inbox inbox;

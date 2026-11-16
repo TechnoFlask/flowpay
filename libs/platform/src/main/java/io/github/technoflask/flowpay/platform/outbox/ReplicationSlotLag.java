@@ -3,9 +3,9 @@ package io.github.technoflask.flowpay.platform.outbox;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jooq.DSLContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * Publishes how far the service's Debezium replication slot is behind the current WAL position, in
@@ -14,19 +14,14 @@ import org.slf4j.LoggerFactory;
  * <p>The gauge is {@code NaN} until Debezium has created the slot and confirmed a position, and
  * whenever the query fails.
  */
+@RequiredArgsConstructor
+@Slf4j
 public class ReplicationSlotLag {
 
     static final String METRIC = "flowpay.outbox.replication.slot.lag";
 
-    private static final Logger log = LoggerFactory.getLogger(ReplicationSlotLag.class);
-
     private final DSLContext dsl;
     private final String slotName;
-
-    public ReplicationSlotLag(DSLContext dsl, String slotName) {
-        this.dsl = dsl;
-        this.slotName = slotName;
-    }
 
     void register(MeterRegistry registry) {
         Gauge.builder(METRIC, this, ReplicationSlotLag::bytes)

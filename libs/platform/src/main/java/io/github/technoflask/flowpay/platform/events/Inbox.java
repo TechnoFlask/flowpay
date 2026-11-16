@@ -7,6 +7,7 @@ import static org.jooq.impl.DSL.table;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
@@ -26,6 +27,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *
  * <p>{@link EventDispatcher} uses it; handlers do not call it themselves.
  */
+@RequiredArgsConstructor
 public class Inbox {
 
     private static final Table<Record> INBOX = table(name("inbox"));
@@ -37,11 +39,6 @@ public class Inbox {
 
     private final DSLContext dsl;
     private final Clock clock;
-
-    public Inbox(DSLContext dsl, Clock clock) {
-        this.dsl = dsl;
-        this.clock = clock;
-    }
 
     /**
      * Records the event as processed by the group, in the active transaction. A concurrent delivery

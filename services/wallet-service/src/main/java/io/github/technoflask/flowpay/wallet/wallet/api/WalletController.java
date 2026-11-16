@@ -6,6 +6,7 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.GetMyWallet;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,13 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/v1/wallets")
+@RequiredArgsConstructor
 class WalletController {
 
     private final GetMyWallet myWallet;
-
-    WalletController(GetMyWallet myWallet) {
-        this.myWallet = myWallet;
-    }
 
     /**
      * @param status {@code OPEN}, {@code FROZEN} or {@code CLOSED}

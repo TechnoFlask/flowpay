@@ -28,6 +28,16 @@ public final class DatabaseErrors {
         return false;
     }
 
+    /** The first SQLSTATE in the cause chain, or {@code null} if there is none. */
+    public static String sqlState(Throwable ex) {
+        for (Throwable t : causeChain(ex)) {
+            if (t instanceof SQLException sql && sql.getSQLState() != null) {
+                return sql.getSQLState();
+            }
+        }
+        return null;
+    }
+
     /**
      * The exception types, the first SQLSTATE and where it was thrown: enough to find the code,
      * with no message from any layer.

@@ -272,15 +272,21 @@ CREATE TABLE idempotency_key (
     request_hash    bytea       NOT NULL,
     response_status smallint,
     response_body   jsonb,
+    -- The replayed headers: Content-Type and Location only. Date, trace and rate-limit headers
+    -- describe the replay itself, so they are never stored.
+    response_headers jsonb,
     created_at      timestamptz NOT NULL,
-    -- created_at + 24 hours; the purge deletes past it.
+    -- created_at + flowpay.idempotency.key-ttl (24 hours); past it the key is a new request, and the
+    -- purge deletes it.
     expires_at      timestamptz NOT NULL,
     CONSTRAINT pk_idempotency_key PRIMARY KEY (customer_id, idempotency_key),
-    -- The key's format is #34's to decide; this is only the outer bound.
+    -- Java checks the format first (1-255 printable ASCII, no spaces → 400); this is the backstop.
     CONSTRAINT ck_idempotency_key_length CHECK (length(idempotency_key) BETWEEN 1 AND 255),
     CONSTRAINT ck_idempotency_key_request_hash CHECK (length(request_hash) = 32),
     CONSTRAINT ck_idempotency_key_response_status CHECK (response_status BETWEEN 200 AND 599),
-    CONSTRAINT ck_idempotency_key_expiry CHECK (expires_at > created_at)
+    CONSTRAINT ck_idempotency_key_expiry CHECK (expires_at > created_at),
+    -- The status and headers are written together; the body may stay NULL (a 204).
+    CONSTRAINT ck_idempotency_key_response CHECK ((response_status IS NULL) = (response_headers IS NULL))
 );
 
 CREATE INDEX ix_idempotency_key_expires_at ON idempotency_key (expires_at);
@@ -338,6 +344,7 @@ GRANT SELECT ON limit_tier TO wallet_app;
 -- requires.
 GRANT SELECT, INSERT, UPDATE (balance) ON ledger_account TO wallet_app;
 GRANT SELECT, INSERT ON journal_entry, posting, funding, transfer TO wallet_app;
--- UPDATE for the response written at the end of the transaction; DELETE for the purge.
-GRANT SELECT, INSERT, DELETE, UPDATE (response_status, response_body) ON idempotency_key TO wallet_app;
+-- UPDATE for the response written at the end of the transaction; DELETE for the purge and for an
+-- expired key that is reused before the purge gets to it.
+GRANT SELECT, INSERT, DELETE, UPDATE (response_status, response_body, response_headers) ON idempotency_key TO wallet_app;
 GRANT SELECT, INSERT ON ledger_discrepancy TO wallet_app;

@@ -74,6 +74,18 @@ public class TestApplication {
         String otherDatabaseError() {
             throw PostgresErrors.violation("40001", null, null);
         }
+
+        /** A wait past lock_timeout (55P03, ADR-0006). */
+        @GetMapping("/test/violations/lock-timeout")
+        String lockTimeout() {
+            throw PostgresErrors.violation("55P03", null, null);
+        }
+
+        /** A deadlock (40P01): the lock ordering was broken. */
+        @GetMapping("/test/violations/deadlock")
+        String deadlock() {
+            throw PostgresErrors.violation("40P01", null, null);
+        }
     }
 
     @Bean

@@ -12,13 +12,14 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 
 /**
  * Deletes a table's rows older than its retention window, oldest first, in batches of {@value
  * #BATCH_SIZE}. Used for the outbox and the inbox, which both outlive their use only as a safety
- * net.
+ * net, and for expired idempotency keys (a zero retention on {@code expires_at}).
  *
  * <p>Every instance of a service runs the purge against the service's own database; no other party
  * touches it. One instance purges a table at a time: the run holds a session advisory lock ({@link
@@ -27,32 +28,25 @@ import org.jooq.impl.DSL;
  * need the UPDATE privilege, which the app roles do not have on these tables.)
  *
  * <p>Each batch is one statement in its own transaction, so locks and WAL stay small. Rows are
- * picked by {@code ctid}, so any table works whatever its key; the tables are insert-only, so a
- * row's {@code ctid} does not move under the statement.
+ * picked by {@code ctid}, so any table works whatever its key. A committed row is never updated (an
+ * idempotency key's response is written in the transaction that inserts it), so a row's {@code
+ * ctid} does not move under the statement.
  */
+@RequiredArgsConstructor
 public class RetentionPurge {
 
     static final int BATCH_SIZE = 1000;
 
     private final DSLContext dsl;
     private final Clock clock;
-    private final String table;
-    private final String timeColumn;
-    private final Duration retention;
 
-    /**
-     * @param table the table, from code only: its name becomes part of the lock key's SQL
-     * @param timeColumn the {@code timestamptz} column the retention counts from; it should be
-     *     indexed
-     */
-    public RetentionPurge(
-            DSLContext dsl, Clock clock, String table, String timeColumn, Duration retention) {
-        this.dsl = dsl;
-        this.clock = clock;
-        this.table = table;
-        this.timeColumn = timeColumn;
-        this.retention = retention;
-    }
+    /** The table, from code only: its name becomes part of the lock key's SQL. */
+    private final String table;
+
+    /** The {@code timestamptz} column the retention counts from; it should be indexed. */
+    private final String timeColumn;
+
+    private final Duration retention;
 
     /** The advisory lock's key for a table, as SQL; advisory locks are per database. */
     public static String lockKey(String table) {

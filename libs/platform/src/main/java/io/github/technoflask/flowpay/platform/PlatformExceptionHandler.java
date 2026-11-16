@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.platform;
 
 import static io.github.technoflask.flowpay.platform.constraints.DatabaseErrors.isDatabaseError;
+import static io.github.technoflask.flowpay.platform.constraints.DatabaseErrors.sqlState;
 import static io.github.technoflask.flowpay.platform.constraints.DatabaseErrors.summary;
 
 import io.github.technoflask.flowpay.platform.Problems.Violation;
@@ -14,8 +15,9 @@ import io.micrometer.tracing.Tracer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
@@ -59,20 +61,24 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  */
 @RestControllerAdvice
 @Order(Ordered.LOWEST_PRECEDENCE)
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
         implements ResponseBodyAdvice<Object> {
 
-    private static final Logger log = LoggerFactory.getLogger(PlatformExceptionHandler.class);
-
     private static final String VALIDATION_FAILED = "VALIDATION_FAILED";
+
+    /** {@code lock_not_available}: a wait passed the transaction's {@code lock_timeout}. */
+    static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    /** {@code deadlock_detected}: two transactions locked in different orders. */
+    static final String DEADLOCK_DETECTED = "40P01";
+
+    /** Seconds; lock waits are capped at a few seconds, so a retry soon after usually succeeds. */
+    static final String RETRY_AFTER_SECONDS = "1";
 
     private final ObjectProvider<Tracer> tracer;
     private final ConstraintRegistry constraints;
-
-    PlatformExceptionHandler(ObjectProvider<Tracer> tracer, ConstraintRegistry constraints) {
-        this.tracer = tracer;
-        this.constraints = constraints;
-    }
 
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<Object> handleAuthentication(AuthenticationException ex, WebRequest request) {
@@ -120,6 +126,10 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
         if (violation.isPresent()) {
             return handleViolation(ex, violation.get(), request);
         }
+        String sqlState = sqlState(ex);
+        if (LOCK_NOT_AVAILABLE.equals(sqlState) || DEADLOCK_DETECTED.equals(sqlState)) {
+            return lockFailure(ex, sqlState, request);
+        }
         if (isDatabaseError(ex)) {
             // The driver's and jOOQ's messages carry SQL, bind values and row values.
             log.error("Unhandled database exception: {}", summary(ex));
@@ -165,6 +175,28 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler
                             values);
         }
         return internalError(ex, request);
+    }
+
+    /**
+     * ADR-0006: a lock timeout or a deadlock is a 503 with {@code Retry-After}; the transaction has
+     * rolled back, so the retry runs afresh. A timeout is contention; a deadlock means the lock
+     * ordering was broken, so it is logged as a bug.
+     */
+    private ResponseEntity<Object> lockFailure(Exception ex, String sqlState, WebRequest request) {
+        if (DEADLOCK_DETECTED.equals(sqlState)) {
+            log.error("Deadlock: the lock ordering was violated: {}", summary(ex));
+        } else {
+            log.warn("Lock timeout: {}", summary(ex));
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
+        ProblemDetail problem =
+                Problems.of(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "TEMPORARILY_UNAVAILABLE",
+                        "The request could not be completed right now. Retry it shortly.");
+        return handleExceptionInternal(
+                ex, problem, headers, HttpStatus.SERVICE_UNAVAILABLE, request);
     }
 
     private ResponseEntity<Object> internalError(Exception ex, WebRequest request) {

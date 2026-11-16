@@ -14,18 +14,17 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
 /** Reads and writes {@code kyc_application}, the decision record. Saves are explicit (ADR-0008). */
 @Repository
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class KycApplicationRepository {
 
     private final DSLContext dsl;
-
-    KycApplicationRepository(DSLContext dsl) {
-        this.dsl = dsl;
-    }
 
     /**
      * Inserts a new, open application unless the Customer already has one.

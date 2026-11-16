@@ -41,11 +41,43 @@ Bruno ──POST /v1/kyc/applications──▶ kyc-service ──KycApplicationS
    2. **Current KYC application**: `VERIFIED` within about a second.
    3. **My Wallet**: 200 with a Handle such as `lucky.comet.04217@flowpay`.
    4. **Notifications**: "Your Wallet is ready. Your Handle is …" and "Your identity is verified."
-5. Run the **Money** folder:
-   1. **Fund my Wallet (dev)**: 201 `COMPLETED`, ₹500.00 from nowhere. This endpoint exists only under wallet-service's `dev` profile, which `bootRun` turns on (`local,dev`).
-   2. **My Wallet** again: `mainBalance` is now `500.00`, and **Notifications** has "₹500.00 was added to your Wallet."
-6. Follow the trace in Grafana (<http://localhost:3000>):
+5. Follow the trace in Grafana (<http://localhost:3000>):
    - **Explore → Tempo → Search**, service `kyc-service`, span name `http post /v1/kyc/applications`. The trace runs from the HTTP request through `kyc-service`'s verification, `wallet-service` and `notification-service`. Each hop continues the trace from the `traceparent` that the outbox row carries through Debezium. Search can take a minute to list a fresh trace; opening it by ID works at once.
    - Copy its trace ID, then **Explore → Loki**: `{service_name=~"kyc-service|wallet-service|notification-service"} | trace_id="<trace id>"` lists every log line of that onboarding.
+
+## Demo: P2P money end to end (M2)
+
+Customer A funds their Wallet and sends money to Customer B by Handle. Both see it in Activity and Notifications, every refusal has its code, and one trace follows the Transfer from wallet-service to notification-service.
+
+```text
+Bruno ──POST /v1/transfers──▶ wallet-service ──TransferCompleted──▶ notification-service
+         (A → B's Handle)     Ledger: A −₹100, B +₹100              "You sent …" (A), "You received …" (B)
+                              span: flowpay.transfer.id
+```
+
+Start everything as in the M1 demo (steps 1 and 2) and onboard Customer A (steps 3 and 4). Then run the **Money** folder in order. The Bruno Runner runs it in one go. Its docs list every request and the answer each one expects.
+
+1. **Sign in B and C, once.** Folders **1. Customer B signs up** and **2. Customer C signs up and fills up** each have their own OAuth2 config. In each one's Auth tab, click **Get Access Token** and **Register** a new Customer. Bruno keeps three tokens apart (A on the collection, B and C on their folders). `prompt=login` makes Keycloak ask every time, so it never signs you back in as the last Customer.
+2. **B and C get Wallets.** C is then funded up to the ₹2,00,000 Balance Cap, and ₹0.01 more is declined `WALLET_BALANCE_CAP_EXCEEDED`. Being full is a stable state, so C can never receive.
+3. **A sends** (folder 3): fund ₹500 (dev), send ₹100 to B, and send it again with the same `Idempotency-Key`. The answer is replayed (`Idempotent-Replayed: true`) and the money moves once.
+4. **A is refused** (folder 4): every refusal, none of which moves money:
+
+   | Request | Answer |
+   |---|---|
+   | ₹50,000.01, above the Transfer Maximum | 422 `WALLET_TRANSFER_MAXIMUM_EXCEEDED`, with `limitValue` |
+   | a paisa more than A holds | 422 `WALLET_INSUFFICIENT_MAIN_BALANCE` |
+   | ₹1 to C, who is full | 422 `WALLET_RECIPIENT_CANNOT_RECEIVE`, never C's precise reason |
+   | an unknown Handle; A's own Handle | 404 `WALLET_HANDLE_NOT_FOUND`; 422 `WALLET_SELF_TRANSFER` |
+   | zero, three decimals, USD | 422 `VALIDATION_FAILED` |
+   | no `Idempotency-Key` | 400 `IDEMPOTENCY_KEY_MISSING` |
+
+5. **A checks Activity** (folder 5): A's **Activity** shows the ₹100 and the Declined Transfers, and A's **Notifications** have "sent" and "declined". Activity then pages 2 at a time: page 2, read through page 1's `nextCursor`, is older and repeats nothing, and a forged cursor is 422 `VALIDATION_FAILED`.
+6. **B receives** (folder 6): B's balance grew by ₹100. B reads the Transfer as `RECEIVED` and gets "You received ₹100.00 from …". A's Declined Transfer to B is a 404 for B and is not in B's Activity.
+7. **C, a stranger** (folder 7): C can't read A's Transfer (404), and A's Declined ₹1 is not in C's Activity.
+8. **Prove the trace** (folder 8): finds the ₹100 Transfer's trace in Tempo by its ID and checks it has spans from wallet-service and notification-service. Then it finds that trace's log lines in Loki, from both services. By hand in Grafana:
+   - **Explore → Tempo → TraceQL**: `{ span.flowpay.transfer.id = "<transferId>" }`. The response carries no `traceId`, on purpose: the Transfer's ID is what finds it.
+   - **Explore → Loki**: `{service_name=~"wallet-service|notification-service"} | trace_id="<trace id>"`.
+
+Tests compare against values read just before, never totals, so the folder passes on every run (each run uses ₹100 of A's ₹1,00,000 daily Outflow Limit). Not in Bruno: the Outflow and Inflow Limits, and frozen or closed Wallets. A 24-hour window can't be tripped on real time without locking the Customer for a day, and M2 has no way to freeze or close a Wallet. wallet-service's integration tests cover both with a controlled clock.
 
 The local infrastructure stack (Docker Compose) is described in [infra/README.md](infra/README.md). Bounded contexts are mapped in [CONTEXT-MAP.md](CONTEXT-MAP.md); architecture decisions are in [docs/adr](docs/adr).

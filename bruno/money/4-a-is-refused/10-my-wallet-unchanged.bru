@@ -1,0 +1,18 @@
+meta {
+  name: My Wallet (A, unchanged by refusals)
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("every refusal moved nothing", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.mainBalance.amount).to.equal(bru.getVar("aBalanceAfter"));
+  });
+}

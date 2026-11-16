@@ -1,0 +1,21 @@
+meta {
+  name: My Wallet (B, after)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("₹100 arrived, once", function () {
+    const paise = (amount) => Math.round(parseFloat(amount) * 100);
+    expect(res.status).to.equal(200);
+    expect(paise(res.body.mainBalance.amount)).to.equal(
+      paise(bru.getVar("bBalanceBefore")) + 10000
+    );
+  });
+}

@@ -5,7 +5,7 @@ auth {
 auth:oauth2 {
   grant_type: authorization_code
   callback_url: https://oauth.usebruno.com/callback
-  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth
+  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth?prompt=login
   access_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
   refresh_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
   client_id: flowpay-bruno
@@ -21,15 +21,40 @@ auth:oauth2 {
   auto_refresh_token: true
 }
 
+script:pre-request {
+  // A fresh v4 UUID before every request, for `Idempotency-Key: {{newKey}}`. By hand: the script
+  // sandbox may not expose crypto.randomUUID.
+  bru.setVar(
+    "newKey",
+    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = Math.floor(Math.random() * 16);
+      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    })
+  );
+}
+
+script:post-response {
+  // When the last Transfer was attempted, so a Notifications read waits only for what is still on
+  // its way through Debezium and Kafka.
+  if (req.getMethod() === "POST" && req.getUrl().endsWith("/v1/transfers")) {
+    bru.setVar("lastTransferAt", Date.now());
+  }
+}
+
 docs {
   # FlowPay
 
-  Every request inherits this collection's auth: OAuth 2.0 Authorization Code with PKCE against
-  Keycloak's `flowpay` realm, public client `flowpay-bruno` (infra/README.md, "Keycloak").
+  Every request inherits this collection's auth unless its folder has its own: OAuth 2.0
+  Authorization Code with PKCE against Keycloak's `flowpay` realm, public client `flowpay-bruno`
+  (infra/README.md, "Keycloak").
 
   Click **Get Access Token** in the collection's Auth tab. Keycloak's login page opens: sign in
   as `customer@flowpay.local` / `customer`, or click **Register** to create a new Customer. Access
-  tokens last 5 minutes; Bruno refreshes them.
+  tokens last 5 minutes; Bruno refreshes them. `prompt=login` makes Keycloak ask every time, so a
+  folder signed in as another Customer never reuses this one's session.
+
+  The collection's Customer is **Customer A**. The **Money** folder adds Customers B and C, each in
+  their own subfolders with their own token.
 
   Each service validates the token itself (ADR-0009), so the same token works for all three.
 }

@@ -1,0 +1,20 @@
+meta {
+  name: Read the Transfer (B)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{walletUrl}}/v1/transfers/{{transferId}}
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("200: B sees it as RECEIVED from A, with A's note", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.direction).to.equal("RECEIVED");
+    expect(res.body.counterpartyHandle).to.equal(bru.getVar("aHandle"));
+    expect(res.body.note).to.equal("Dinner");
+  });
+}

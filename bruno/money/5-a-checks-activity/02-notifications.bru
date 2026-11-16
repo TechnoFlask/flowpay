@@ -1,0 +1,38 @@
+meta {
+  name: Notifications (A)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{notificationUrl}}/v1/notifications
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  // A Transfer's Notifications arrive through Debezium and Kafka within a second (measured
+  // 0.3-0.8s). Wait only for what is left of 1.5s since the last Transfer: none when run by hand.
+  const left = 1500 - (Date.now() - (bru.getVar("lastTransferAt") || 0));
+  if (left > 0) {
+    await bru.sleep(left);
+  }
+}
+
+docs {
+  "You sent ₹100.00 to …" and one "declined" Notification per Declined Transfer, with the reason A
+  may see.
+}
+
+tests {
+  const types = (res.body.items || []).map((item) => item.type);
+
+  test("200", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("A was told of the Transfer and the declines", function () {
+    expect(types).to.include("TRANSFER_SENT");
+    expect(types).to.include("TRANSFER_DECLINED");
+  });
+}

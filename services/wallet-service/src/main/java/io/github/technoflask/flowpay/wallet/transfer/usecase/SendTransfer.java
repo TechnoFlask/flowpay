@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.wallet.transfer.usecase;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
+import io.github.technoflask.flowpay.platform.tracing.SpanAttributes;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
@@ -51,7 +52,11 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>{@code complete} or {@code decline}: record the outcome and append its event.
  * </ol>
  *
- * A Declined Transfer is a committed outcome, returned rather than thrown, so it shows in the
+ * Either outcome tags the request's span with {@value #TRANSFER_ID_ATTRIBUTE}, so the Transfer's
+ * trace, which continues into notification-service through the outbox, can be found in Tempo by its
+ * ID.
+ *
+ * <p>A Declined Transfer is a committed outcome, returned rather than thrown, so it shows in the
  * sender's Activity and a retry replays it.
  */
 @Service
@@ -59,12 +64,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class SendTransfer {
 
+    /** The span attribute holding the Transfer's ID. */
+    public static final String TRANSFER_ID_ATTRIBUTE = "flowpay.transfer.id";
+
     private final WalletRepository wallets;
     private final LimitTierRepository limitTiers;
     private final WindowTotals windowTotals;
     private final Ledger ledger;
     private final TransferRepository transfers;
     private final Outbox outbox;
+    private final SpanAttributes spanAttributes;
     private final Clock clock;
 
     public sealed interface Result {
@@ -221,6 +230,7 @@ public class SendTransfer {
                 Transfer.completed(
                         parties.sender(), parties.recipient(), amount, note, entry.id(), now);
         transfers.insert(transfer);
+        spanAttributes.put(TRANSFER_ID_ATTRIBUTE, transfer.id());
         outbox.append(TransferEvents.completed(transfer, parties.sender(), parties.recipient()));
         log.info(
                 "Transfer {} moved {} from Wallet {} to Wallet {}",
@@ -242,6 +252,7 @@ public class SendTransfer {
                 Transfer.declined(
                         parties.sender(), parties.recipient(), amount, note, decline, now);
         transfers.insert(transfer);
+        spanAttributes.put(TRANSFER_ID_ATTRIBUTE, transfer.id());
         Declined declined = new Declined(transfer);
         outbox.append(TransferEvents.declined(transfer, parties.sender(), declined.decline()));
         // The precise reason, for operations; the sender is only ever told the shown one.

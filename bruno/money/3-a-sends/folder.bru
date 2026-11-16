@@ -1,0 +1,24 @@
+meta {
+  name: 3. Customer A sends
+  seq: 3
+}
+
+auth {
+  mode: inherit
+}
+
+docs {
+  # Customer A sends
+
+  The collection's Customer, who has run **Onboarding**. Needs B's Handle from folder 1.
+
+  1. **Fund my Wallet (A, dev)**: ₹500.
+  2. **My Wallet (A, before)**: the balance the send is checked against.
+  3. **Send ₹100 to B**: 201 `COMPLETED`, with a note.
+  4. **Send it again**: the same `Idempotency-Key` replays the answer (`Idempotent-Replayed: true`)
+     and moves no money.
+  5. **My Wallet (A, after)**: exactly ₹100 less.
+  6. **Read the Transfer (A)**: `SENT`, with B's Handle and the note.
+
+  The refusals are in **4. Customer A is refused**.
+}

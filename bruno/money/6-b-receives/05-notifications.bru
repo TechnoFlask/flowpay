@@ -1,0 +1,24 @@
+meta {
+  name: Notifications (B)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{notificationUrl}}/v1/notifications
+  body: none
+  auth: inherit
+}
+
+docs {
+  "You received ₹100.00 from …", with A's note. Nothing about the Declined one.
+}
+
+tests {
+  test("B was told of the ₹100", function () {
+    expect(res.status).to.equal(200);
+    const newest = res.body.items[0];
+    expect(newest.type).to.equal("TRANSFER_RECEIVED");
+    expect(newest.body).to.include(bru.getVar("aHandle"));
+  });
+}

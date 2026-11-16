@@ -1,0 +1,37 @@
+meta {
+  name: Activity, page 2 (A)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/activity?limit=2&cursor={{activityCursor}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  The page after page 1, through its `nextCursor`: older movements, none repeated.
+}
+
+tests {
+  const page1 = JSON.parse(bru.getVar("activityPage1") || "[]");
+  const items = res.body.items || [];
+
+  test("200, with items", function () {
+    expect(res.status).to.equal(200);
+    expect(items).to.not.be.empty;
+  });
+
+  test("nothing from page 1 again", function () {
+    const seen = page1.map((item) => item.id);
+    items.forEach((item) => expect(seen).to.not.include(item.id));
+  });
+
+  test("older than page 1, newest first", function () {
+    const times = page1.concat(items).map((item) => Date.parse(item.occurredAt));
+    for (let i = 1; i < times.length; i++) {
+      expect(times[i]).to.be.at.most(times[i - 1]);
+    }
+  });
+}

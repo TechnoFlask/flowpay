@@ -1,0 +1,36 @@
+meta {
+  name: Submit KYC (C)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{kycUrl}}/v1/kyc/applications
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "legalName": "Kavya Iyer",
+    "dateOfBirth": "1988-01-30",
+    "pan": "{{cPan}}"
+  }
+}
+
+script:pre-request {
+  // A fresh ordinary PAN, which the simulator verifies (see Onboarding's docs).
+  const letter = () => String.fromCharCode(65 + Math.floor(Math.random() * 25));
+  const digits = 1000 + Math.floor(Math.random() * 8000);
+  bru.setVar("cPan", "ABCP" + letter() + digits + letter());
+}
+
+script:post-response {
+  bru.setVar("cJustSubmitted", res.status === 201);
+}
+
+tests {
+  test("201 Submitted, or 409 once C is Verified", function () {
+    expect(res.status).to.be.oneOf([201, 409]);
+  });
+}

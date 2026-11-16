@@ -1,0 +1,34 @@
+meta {
+  name: To myself
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{aHandle}}",
+    "amount": "1.00",
+    "currency": "INR"
+  }
+}
+
+docs {
+  Not a Transfer: nothing is recorded.
+}
+
+tests {
+  test("422 WALLET_SELF_TRANSFER", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("WALLET_SELF_TRANSFER");
+  });
+}

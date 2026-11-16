@@ -1,0 +1,35 @@
+meta {
+  name: Invalid: three decimals
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{bHandle}}",
+    "amount": "1.001",
+    "currency": "INR"
+  }
+}
+
+docs {
+  INR has paise, two decimals. A third is refused, never rounded: rounding would move a different
+  amount from the one the Customer typed.
+}
+
+tests {
+  test("422 VALIDATION_FAILED", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("VALIDATION_FAILED");
+  });
+}

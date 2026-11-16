@@ -1,0 +1,22 @@
+meta {
+  name: Activity with a forged cursor (A)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/activity?cursor=not-a-cursor
+  body: none
+  auth: inherit
+}
+
+docs {
+  A cursor the service never handed out is refused like any other bad parameter.
+}
+
+tests {
+  test("422 VALIDATION_FAILED", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("VALIDATION_FAILED");
+  });
+}

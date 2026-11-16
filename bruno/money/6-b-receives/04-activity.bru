@@ -1,0 +1,28 @@
+meta {
+  name: Activity (B)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/activity
+  body: none
+  auth: inherit
+}
+
+tests {
+  const items = res.body.items || [];
+  const ids = items.map((item) => item.id);
+
+  test("the ₹100 from A, IN", function () {
+    expect(res.status).to.equal(200);
+    const received = items.find((item) => item.id === bru.getVar("transferId"));
+    expect(received, "the Transfer from A").to.exist;
+    expect(received.direction).to.equal("IN");
+    expect(received.counterpartyHandle).to.equal(bru.getVar("aHandle"));
+  });
+
+  test("not A's Declined Transfer", function () {
+    expect(ids).to.not.include(bru.getVar("declinedToBId"));
+  });
+}

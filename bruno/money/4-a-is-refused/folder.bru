@@ -1,0 +1,27 @@
+meta {
+  name: 4. Customer A is refused
+  seq: 4
+}
+
+auth {
+  mode: inherit
+}
+
+docs {
+  # Customer A is refused
+
+  Customer A again. Every refusal has its code, and none of them moves money:
+
+  | Request | Answer |
+  |---|---|
+  | above the Transfer Maximum (₹50,000.01) | 422 `WALLET_TRANSFER_MAXIMUM_EXCEEDED` with `limitValue`, recorded |
+  | more than A's Main Balance | 422 `WALLET_INSUFFICIENT_MAIN_BALANCE`, recorded |
+  | to C, who is full | 422 `WALLET_RECIPIENT_CANNOT_RECEIVE`, recorded; the precise reason (C's Balance Cap) is C's business |
+  | an unknown Handle | 404 `WALLET_HANDLE_NOT_FOUND`, nothing recorded |
+  | A's own Handle | 422 `WALLET_SELF_TRANSFER`, nothing recorded |
+  | zero, three decimals, USD | 422 `VALIDATION_FAILED` |
+  | no `Idempotency-Key` | 400 `IDEMPOTENCY_KEY_MISSING` |
+
+  The last request checks A's balance is still what it was after the ₹100. Needs folder 3 (A's
+  balance) and C's Handle from folder 2.
+}

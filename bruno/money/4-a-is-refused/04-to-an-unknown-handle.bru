@@ -1,0 +1,34 @@
+meta {
+  name: To an unknown Handle
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "no.such.99999@flowpay",
+    "amount": "1.00",
+    "currency": "INR"
+  }
+}
+
+docs {
+  Not a Transfer: nothing is recorded, so nothing shows in Activity.
+}
+
+tests {
+  test("404 WALLET_HANDLE_NOT_FOUND", function () {
+    expect(res.status).to.equal(404);
+    expect(res.body.code).to.equal("WALLET_HANDLE_NOT_FOUND");
+  });
+}

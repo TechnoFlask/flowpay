@@ -1,0 +1,30 @@
+meta {
+  name: Invalid: a zero amount
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{bHandle}}",
+    "amount": "0",
+    "currency": "INR"
+  }
+}
+
+tests {
+  test("422 VALIDATION_FAILED on amount", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("VALIDATION_FAILED");
+  });
+}

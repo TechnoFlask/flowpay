@@ -46,4 +46,6 @@ dependencies {
     // And a Kafka like compose's, with the topics of infra/kafka/topics.txt.
     testFixturesApi("org.testcontainers:testcontainers-kafka")
     testFixturesImplementation("org.apache.kafka:kafka-clients")
+    // RecordingSpanExporter, for tests that check what a trace contains.
+    testFixturesImplementation("io.opentelemetry:opentelemetry-sdk")
 }

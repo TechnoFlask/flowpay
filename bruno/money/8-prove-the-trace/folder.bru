@@ -1,0 +1,27 @@
+meta {
+  name: 8. Prove the trace
+  seq: 8
+}
+
+auth {
+  mode: none
+}
+
+docs {
+  # Prove the trace
+
+  #39's acceptance criteria, checked against the running stack through Grafana's datasource proxy
+  (local Grafana lets anyone in, so no auth).
+
+  1. **Find the Transfer's trace in Tempo**: searches for the span wallet-service tagged with
+     `flowpay.transfer.id` = the ₹100 Transfer, then checks the trace has spans from wallet-service
+     and notification-service: the request, the outbox, Debezium and Kafka, then the Notification.
+     Saves its `traceId`.
+  2. **Find its logs in Loki**: the log lines carrying that `traceId`, from both services.
+
+  Search lags ingestion by a few seconds, so each request polls for up to 90 seconds first.
+
+  The response carries no `traceId`, on purpose: a Customer has no use for one. The Transfer's ID
+  is what finds the trace. In Grafana by hand: **Explore → Tempo → TraceQL**,
+  `{ span.flowpay.transfer.id = "<transferId>" }`.
+}

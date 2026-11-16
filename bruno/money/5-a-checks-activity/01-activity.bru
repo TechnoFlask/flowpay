@@ -1,0 +1,44 @@
+meta {
+  name: Activity (A)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/activity
+  body: none
+  auth: inherit
+}
+
+docs {
+  A's money movements, newest first, 10 a page: the Declined Transfers, the ₹100 to B and the
+  Funding. Declined ones carry the reason A may see; the unknown Handle and the self-Transfer were
+  never Transfers, so they are not here.
+}
+
+tests {
+  const items = res.body.items || [];
+  const byId = (id) => items.find((item) => item.id === id);
+
+  test("200", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("the ₹100 to B, OUT and Completed", function () {
+    const sent = byId(bru.getVar("transferId"));
+    expect(sent, "the Transfer to B").to.exist;
+    expect(sent.kind).to.equal("TRANSFER");
+    expect(sent.direction).to.equal("OUT");
+    expect(sent.status).to.equal("COMPLETED");
+    expect(sent.counterpartyHandle).to.equal(bru.getVar("bHandle"));
+  });
+
+  test("the Declined ones, with A's reasons", function () {
+    expect(byId(bru.getVar("declinedToBId")).declineReason).to.equal(
+      "WALLET_TRANSFER_MAXIMUM_EXCEEDED"
+    );
+    expect(byId(bru.getVar("declinedToCId")).declineReason).to.equal(
+      "WALLET_RECIPIENT_CANNOT_RECEIVE"
+    );
+  });
+}

@@ -1,0 +1,31 @@
+meta {
+  name: Without an Idempotency-Key
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "recipientHandle": "{{bHandle}}",
+    "amount": "1.00",
+    "currency": "INR"
+  }
+}
+
+docs {
+  A money-moving POST without a key could not be retried safely, so it is refused before anything
+  runs.
+}
+
+tests {
+  test("400 IDEMPOTENCY_KEY_MISSING", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.code).to.equal("IDEMPOTENCY_KEY_MISSING");
+  });
+}

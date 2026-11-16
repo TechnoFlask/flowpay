@@ -1,0 +1,45 @@
+meta {
+  name: Above the Transfer Maximum
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{walletUrl}}/v1/transfers
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "recipientHandle": "{{bHandle}}",
+    "amount": "50000.01",
+    "currency": "INR"
+  }
+}
+
+script:post-response {
+  // B must never see this one (folder 6).
+  bru.setVar("declinedToBId", res.body.transferId);
+}
+
+docs {
+  The first check, before any lock and before the balance: whatever A holds, ₹50,000.01 is over
+  REGULAR's Transfer Maximum. A sees their own Limit's value.
+}
+
+tests {
+  test("422 WALLET_TRANSFER_MAXIMUM_EXCEEDED, recorded", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("WALLET_TRANSFER_MAXIMUM_EXCEEDED");
+    expect(res.body.transferId).to.be.a("string");
+  });
+
+  test("with A's Transfer Maximum", function () {
+    expect(res.body.limitValue).to.deep.equal({ amount: "50000.00", currency: "INR" });
+  });
+}

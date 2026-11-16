@@ -6,14 +6,43 @@ meta {
 docs {
   # Money (M2)
 
-  Run after **Onboarding**, once **My Wallet** returns 200.
+  P2P money end to end (#39) with three Customers:
 
-  1. **Fund my Wallet (dev)**: 201 `COMPLETED`. Adds ₹500.00 from nowhere. The endpoint exists
-     only under wallet-service's `dev` profile, which `bootRun` turns on; elsewhere it is a 404.
-  2. **My Wallet**: `mainBalance` has grown by the amount.
-  3. **Notifications**: "₹500.00 was added to your Wallet."
+  - **A**, the collection's Customer, who has run **Onboarding**: funds and sends.
+  - **B**, who receives.
+  - **C**, kept full at the Balance Cap, who can never receive. Being full is a stable state, so
+    C's checks pass on every run. C is also the stranger who can't read A's Transfers.
 
-  Money-moving POSTs need an `Idempotency-Key`. Each request generates a fresh one; to see a
-  replay, tick `idempotencyKey` in the Vars tab with a fixed value and send twice: the second
-  answer carries `Idempotent-Replayed: true`, and the money is added once.
+  B's and C's subfolders have their own OAuth2 config. The first time, open each one's Auth tab,
+  click **Get Access Token** and **Register** a new Customer on Keycloak's page. Their tokens are
+  kept apart from A's (`credentials_id`), so after that the whole folder runs in one go.
+
+  Run the folder in order (the Runner, or request by request):
+
+  1. **B signs up**: KYC, then B's Wallet. B's Handle is saved for A.
+  2. **C signs up and fills up**: C's Wallet, funded up to ₹2,00,000 (skipped once full); ₹0.01 more
+     is declined `WALLET_BALANCE_CAP_EXCEEDED`.
+  3. **A sends**: funds ₹500, sends ₹100 to B and replays it with the same key (the money moves
+     once); A's balance dropped by exactly ₹100 and A reads the Transfer as `SENT`.
+  4. **A is refused**: every refusal, each with its code: Transfer Maximum, Insufficient Main
+     Balance, a full recipient (C), an unknown Handle, A's own Handle, invalid amounts and a missing
+     `Idempotency-Key`. A's balance hasn't moved.
+  5. **A checks Activity**: Activity and Notifications show the sent and the Declined Transfers;
+     Activity pages 2 at a time through its cursor, and a forged cursor is refused.
+  6. **B receives**: B's balance grew by ₹100; B reads the Transfer, sees it in Activity and gets
+     "received"; A's Declined Transfer to B is invisible to B (404, and not in B's Activity).
+  7. **C, a stranger**: C can't read A's Transfer, and A's Declined Transfer to C is not in C's
+     Activity.
+  8. **Prove the trace**: finds the ₹100 Transfer's trace in Tempo by `flowpay.transfer.id`, checks
+     it spans wallet-service and notification-service, and finds that trace's logs in Loki.
+
+  Tests compare against values read just before (balances, IDs), never totals, so the folder reruns.
+  Each run sends ₹100 of A's ₹1,00,000 daily Outflow Limit; after ~1,000 runs in 24 hours, step 3
+  is declined `WALLET_OUTFLOW_LIMIT_EXCEEDED`.
+
+  Not covered here: the Outflow and Inflow Limits (tripping a 24-hour window on real time locks the
+  Customer for a day) and a frozen or closed Wallet (M2 cannot freeze or close one). wallet-service's
+  integration tests cover both, with a controlled clock.
+
+  Money-moving POSTs need an `Idempotency-Key`; `{{newKey}}` is a fresh one per request.
 }

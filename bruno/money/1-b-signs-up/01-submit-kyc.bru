@@ -1,0 +1,37 @@
+meta {
+  name: Submit KYC (B)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{kycUrl}}/v1/kyc/applications
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "legalName": "Rohan Mehta",
+    "dateOfBirth": "1992-08-21",
+    "pan": "{{bPan}}"
+  }
+}
+
+script:pre-request {
+  // A fresh ordinary PAN, which the simulator verifies (see Onboarding's docs).
+  const letter = () => String.fromCharCode(65 + Math.floor(Math.random() * 25));
+  const digits = 1000 + Math.floor(Math.random() * 8000);
+  bru.setVar("bPan", "ABCP" + letter() + digits + letter());
+}
+
+script:post-response {
+  // My Wallet (B) waits for verification only after a new submission.
+  bru.setVar("bJustSubmitted", res.status === 201);
+}
+
+tests {
+  test("201 Submitted, or 409 once B is Verified", function () {
+    expect(res.status).to.be.oneOf([201, 409]);
+  });
+}

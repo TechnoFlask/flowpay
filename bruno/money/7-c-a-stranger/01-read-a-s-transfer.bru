@@ -1,0 +1,18 @@
+meta {
+  name: Read A's Transfer to B (C)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{walletUrl}}/v1/transfers/{{transferId}}
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("404 NOT_FOUND: only its parties can read it", function () {
+    expect(res.status).to.equal(404);
+    expect(res.body.code).to.equal("NOT_FOUND");
+  });
+}

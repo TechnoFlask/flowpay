@@ -33,6 +33,14 @@ script:pre-request {
   );
 }
 
+script:post-response {
+  // When the last Transfer was attempted, so a Notifications read waits only for what is still on
+  // its way through Debezium and Kafka.
+  if (req.getMethod() === "POST" && req.getUrl().endsWith("/v1/transfers")) {
+    bru.setVar("lastTransferAt", Date.now());
+  }
+}
+
 docs {
   # FlowPay
 

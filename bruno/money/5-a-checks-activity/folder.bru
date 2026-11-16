@@ -14,4 +14,7 @@ docs {
 
   1. **Activity (A)**: the ₹100 to B, and the recorded Declined Transfers with their reasons.
   2. **Notifications (A)**: "sent" and "declined".
+  3. **Activity, page 1**: the newest 2 movements and a `nextCursor`.
+  4. **Activity, page 2**: through that cursor, older movements and none from page 1.
+  5. **Activity with a forged cursor**: 422 `VALIDATION_FAILED`.
 }

@@ -11,8 +11,12 @@ get {
 }
 
 script:pre-request {
-  // Notifications arrive through Debezium and Kafka, usually within a second.
-  await bru.sleep(2000);
+  // A Transfer's Notifications arrive through Debezium and Kafka within a second (measured
+  // 0.3-0.8s). Wait only for what is left of 1.5s since the last Transfer: none when run by hand.
+  const left = 1500 - (Date.now() - (bru.getVar("lastTransferAt") || 0));
+  if (left > 0) {
+    await bru.sleep(left);
+  }
 }
 
 docs {

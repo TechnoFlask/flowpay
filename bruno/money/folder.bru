@@ -27,7 +27,8 @@ docs {
   4. **A is refused**: every refusal, each with its code: Transfer Maximum, Insufficient Main
      Balance, a full recipient (C), an unknown Handle, A's own Handle, invalid amounts and a missing
      `Idempotency-Key`. A's balance hasn't moved.
-  5. **A checks Activity**: Activity and Notifications show the sent and the Declined Transfers.
+  5. **A checks Activity**: Activity and Notifications show the sent and the Declined Transfers;
+     Activity pages 2 at a time through its cursor, and a forged cursor is refused.
   6. **B receives**: B's balance grew by ₹100; B reads the Transfer, sees it in Activity and gets
      "received"; A's Declined Transfer to B is invisible to B (404, and not in B's Activity).
   7. **C, a stranger**: C can't read A's Transfer, and A's Declined Transfer to C is not in C's

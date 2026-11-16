@@ -71,7 +71,7 @@ Start everything as in the M1 demo (steps 1 and 2) and onboard Customer A (steps
    | zero, three decimals, USD | 422 `VALIDATION_FAILED` |
    | no `Idempotency-Key` | 400 `IDEMPOTENCY_KEY_MISSING` |
 
-5. **A checks Activity** (folder 5): A's **Activity** shows the ₹100 and the Declined Transfers, and A's **Notifications** have "sent" and "declined".
+5. **A checks Activity** (folder 5): A's **Activity** shows the ₹100 and the Declined Transfers, and A's **Notifications** have "sent" and "declined". Activity then pages 2 at a time: page 2, read through page 1's `nextCursor`, is older and repeats nothing, and a forged cursor is 422 `VALIDATION_FAILED`.
 6. **B receives** (folder 6): B's balance grew by ₹100. B reads the Transfer as `RECEIVED` and gets "You received ₹100.00 from …". A's Declined Transfer to B is a 404 for B and is not in B's Activity.
 7. **C, a stranger** (folder 7): C can't read A's Transfer (404), and A's Declined ₹1 is not in C's Activity.
 8. **Prove the trace** (folder 8): finds the ₹100 Transfer's trace in Tempo by its ID and checks it has spans from wallet-service and notification-service. Then it finds that trace's log lines in Loki, from both services. By hand in Grafana:

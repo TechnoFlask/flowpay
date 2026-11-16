@@ -1,0 +1,16 @@
+package io.github.technoflask.flowpay.wallet.wallet.usecase;
+
+/**
+ * The caller has no Wallet yet: their KYC is not Verified, or provisioning has not run. Thrown by
+ * every money movement the caller starts (a Funding, a Transfer), never recorded: it clears once
+ * the Wallet exists, so a retry with the same idempotency key then runs afresh.
+ *
+ * <p>Answered everywhere by {@link io.github.technoflask.flowpay.wallet.wallet.api.WalletProblems
+ * #notProvisioned}.
+ */
+public class WalletNotProvisionedException extends RuntimeException {
+
+    public WalletNotProvisionedException() {
+        super("The caller has no Wallet");
+    }
+}

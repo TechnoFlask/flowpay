@@ -2,11 +2,8 @@ package io.github.technoflask.flowpay.wallet.funding.persistence;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Funding.FUNDING;
 
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
@@ -36,15 +33,7 @@ public class FundingRepository {
                         FUNDING.LIMIT_VALUE,
                         funding.limitValue() == null ? null : funding.limitValue().amount())
                 .set(FUNDING.JOURNAL_ENTRY_ID, funding.journalEntryId())
-                .set(FUNDING.CREATED_AT, column(funding.createdAt()))
+                .set(FUNDING.CREATED_AT, Timestamps.toColumn(funding.createdAt()))
                 .execute();
-    }
-
-    private static OffsetDateTime column(Instant instant) {
-        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
-            throw new IllegalArgumentException(
-                    "Timestamps are stored to the microsecond; truncate before saving");
-        }
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

@@ -6,12 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.github.technoflask.flowpay.wallet.TestHttp;
+import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -143,13 +144,14 @@ class DevFundingAcceptanceTest {
 
     /** Thrown, so nothing is stored: a retry once the Wallet exists runs afresh. */
     @Test
-    void aCustomerWithoutAWalletGetsANotFoundThatIsNotStored() {
+    void aCustomerWithoutAWalletGetsAConflictThatIsNotStored() {
         UUID stranger = UUID.randomUUID();
 
         Response response = fund(stranger, key(), "{\"amount\":\"100\",\"currency\":\"INR\"}");
 
-        assertThat(response.status()).isEqualTo(404);
-        assertThat(json.readTree(response.body()).get("code").asString()).isEqualTo("NOT_FOUND");
+        assertThat(response.status()).isEqualTo(409);
+        assertThat(json.readTree(response.body()).get("code").asString())
+                .isEqualTo("WALLET_NOT_PROVISIONED");
         assertThat(dsl.fetchCount(IDEMPOTENCY_KEY, IDEMPOTENCY_KEY.CUSTOMER_ID.eq(stranger)))
                 .isZero();
     }
@@ -198,7 +200,7 @@ class DevFundingAcceptanceTest {
      */
     @Test
     void aLockTimeoutIsA503AndTheRetryFunds() throws Exception {
-        UUID mainBalance = ledger.mainBalanceId(wallet.id()).orElseThrow();
+        UUID mainBalance = ledger.mainBalanceId(wallet.id());
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         CompletableFuture<Void> holder =
@@ -264,12 +266,7 @@ class DevFundingAcceptanceTest {
         if (key != null) {
             request.header("Idempotency-Key", key);
         }
-        return request.exchange(
-                (req, res) ->
-                        new Response(
-                                res.getStatusCode().value(),
-                                res.getHeaders(),
-                                new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+        return request.exchange(TestHttp::read);
     }
 
     private String mainBalance(UUID customer) {
@@ -287,6 +284,4 @@ class DevFundingAcceptanceTest {
     private static String key() {
         return UUID.randomUUID().toString();
     }
-
-    record Response(int status, HttpHeaders headers, String body) {}
 }

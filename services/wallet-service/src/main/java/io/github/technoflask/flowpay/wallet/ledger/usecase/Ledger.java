@@ -13,7 +13,6 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -24,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The ledger's domain service (ADR-0006): the only code that changes a Ledger Account's balance.
- * Wallet, Funding and (from #36) Transfer use it; it never learns what they are.
+ * Wallet, Funding and Transfer use it; it never learns what they are.
  *
  * <p>A money movement is two calls in the caller's transaction:
  *
@@ -49,25 +48,42 @@ import org.springframework.transaction.annotation.Transactional;
 public class Ledger {
 
     /**
-     * The lock wait when the caller has not set one (I-12.7). An idempotent request already has its
-     * own; a money movement started elsewhere (an event handler) gets this one, so a stuck lock
-     * never holds a pooled connection for long.
+     * The lock wait when the caller has not set one. An idempotent request already has its own; a
+     * money movement started elsewhere (an event handler) gets this one, so a stuck lock never
+     * holds a pooled connection for long.
      */
     static final Duration DEFAULT_LOCK_TIMEOUT = Duration.ofSeconds(2);
 
     private final LedgerAccountRepository accounts;
     private final JournalEntryRepository journalEntries;
 
-    /** The Wallet's Main Balance account id; empty if the Wallet does not exist. */
+    /**
+     * The id of the Wallet's Main Balance account, to {@link #lock} it.
+     *
+     * @throws IllegalStateException if it has none: every Wallet gets its Main Balance in the
+     *     transaction that provisions it, so the caller passed an id that is not a Wallet's
+     */
     @Transactional(readOnly = true)
-    public Optional<UUID> mainBalanceId(UUID walletId) {
-        return accounts.findMainBalance(walletId).map(LedgerAccount::id);
+    public UUID mainBalanceId(UUID walletId) {
+        return mainBalanceAccount(walletId).id();
     }
 
-    /** The Wallet's Main Balance as last committed, unlocked: for display, never for a check. */
+    /**
+     * The Wallet's Main Balance as last committed, unlocked: for display, never for a check.
+     *
+     * @throws IllegalStateException as {@link #mainBalanceId}
+     */
     @Transactional(readOnly = true)
-    public Optional<Money> mainBalance(UUID walletId) {
-        return accounts.findMainBalance(walletId).map(LedgerAccount::balance);
+    public Money mainBalance(UUID walletId) {
+        return mainBalanceAccount(walletId).balance();
+    }
+
+    private LedgerAccount mainBalanceAccount(UUID walletId) {
+        return accounts.findMainBalance(walletId)
+                .orElseThrow(
+                        () ->
+                                new IllegalStateException(
+                                        "Wallet " + walletId + " has no Main Balance"));
     }
 
     /**
@@ -116,28 +132,34 @@ public class Ledger {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public List<LedgerAccount> post(LockedLedgerAccounts locked, JournalEntry entry) {
+        // apply returns one account per Posting, in Posting order: pair them by position.
         List<LedgerAccount> after = locked.apply(entry);
         journalEntries.insert(entry);
         for (int i = 0; i < after.size(); i++) {
-            Posting posting = entry.postings().get(i);
-            Money expected = after.get(i).balance();
-            Money stored =
-                    accounts.addToBalance(posting.ledgerAccountId(), posting.amount())
-                            .orElseThrow(
-                                    () ->
-                                            new IllegalStateException(
-                                                    "Ledger Account "
-                                                            + posting.ledgerAccountId()
-                                                            + " not found in "
-                                                            + posting.amount().currency()
-                                                            + " under its lock"));
-            if (stored.compareTo(expected) != 0) {
-                throw new IllegalStateException(
-                        "Ledger Account "
-                                + posting.ledgerAccountId()
-                                + " changed since it was locked; is the lock held?");
-            }
+            writeBalance(entry.postings().get(i), after.get(i).balance());
         }
         return after;
+    }
+
+    /**
+     * Adds the Posting to its account's stored balance and checks the result is the balance the
+     * locked snapshot computed. A difference means someone changed the row without the lock.
+     */
+    private void writeBalance(Posting posting, Money expected) {
+        UUID accountId = posting.ledgerAccountId();
+        Money stored =
+                accounts.addToBalance(accountId, posting.amount())
+                        .orElseThrow(
+                                () ->
+                                        new IllegalStateException(
+                                                "Ledger Account "
+                                                        + accountId
+                                                        + " vanished under its lock"));
+        if (stored.compareTo(expected) != 0) {
+            throw new IllegalStateException(
+                    "Ledger Account "
+                            + accountId
+                            + " changed since it was locked; is the lock held?");
+        }
     }
 }

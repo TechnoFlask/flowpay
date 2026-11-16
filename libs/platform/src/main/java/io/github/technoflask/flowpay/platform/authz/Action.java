@@ -13,7 +13,8 @@ import lombok.experimental.Accessors;
 @Accessors(fluent = true)
 @RequiredArgsConstructor
 public enum Action {
-    ;
+    /** Read one Transfer by its id: its sender, or the recipient of a Completed one. */
+    VIEW_TRANSFER(TransferResource.class, TransferPolicies::view);
 
     private final Class<? extends Resource> resourceType;
     private final Policy policy;

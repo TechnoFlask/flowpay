@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.wallet.domain;
 
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -17,6 +18,18 @@ public record Handle(String value) {
         if (!FORMAT.matcher(value).matches()) {
             throw new IllegalArgumentException("Not a Handle: " + value);
         }
+    }
+
+    /**
+     * A Handle as a Customer typed it: surrounding spaces dropped and lowercased, so {@code "
+     * Lucky.Comet.04217@FlowPay "} finds {@code lucky.comet.04217@flowpay}, as payment addresses
+     * usually ignore case. The {@code @flowpay} part stays required.
+     *
+     * @throws IllegalArgumentException if it is not a Handle even then
+     */
+    public static Handle fromInput(String input) {
+        Objects.requireNonNull(input, "input");
+        return new Handle(input.strip().toLowerCase(Locale.ROOT));
     }
 
     /** {@code <adjective>.<noun>.<5 digits, zero-padded>@flowpay}. */

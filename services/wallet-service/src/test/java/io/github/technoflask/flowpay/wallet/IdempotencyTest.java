@@ -6,26 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.platform.Problems;
-import io.github.technoflask.flowpay.platform.idempotency.Idempotent;
-import io.github.technoflask.flowpay.platform.outbox.Outbox;
-import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import io.github.technoflask.flowpay.platform.retention.RetentionPurge;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
-import java.math.BigDecimal;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.time.Clock;
+import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,24 +21,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ProblemDetail;
-import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -64,11 +40,11 @@ import tools.jackson.databind.ObjectMapper;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         // Pinned: the 503 test waits for it, the other concurrency tests must release within it.
         properties = "flowpay.idempotency.lock-timeout=2s")
-@Import({IdempotencyTest.Endpoints.class, IdempotencyTest.TestClock.class})
+@Import({IdempotencyTestEndpoints.class, MutableClock.Config.class})
 class IdempotencyTest {
 
     private static final TestTokens tokens = new TestTokens();
-    private static final String BASE = "/test/idempotency";
+    private static final String BASE = IdempotencyTestEndpoints.BASE;
 
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
@@ -77,7 +53,7 @@ class IdempotencyTest {
     }
 
     @LocalServerPort private int port;
-    @Autowired private Endpoints endpoints;
+    @Autowired private IdempotencyTestEndpoints endpoints;
     @Autowired private MutableClock clock;
     @Autowired private DSLContext dsl;
     @Autowired private ObjectMapper json;
@@ -468,19 +444,14 @@ class IdempotencyTest {
                         .uri(BASE + path)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(customer))
                         // Side effects are counted per Customer.
-                        .header("X-Test-Customer", customer.toString());
+                        .header(IdempotencyTestEndpoints.CUSTOMER_HEADER, customer.toString());
         if (key != null) {
             request.header("Idempotency-Key", key);
         }
         if (body != null) {
             request.contentType(MediaType.APPLICATION_JSON).body(body);
         }
-        return request.exchange(
-                (req, res) ->
-                        new Response(
-                                res.getStatusCode().value(),
-                                res.getHeaders(),
-                                new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+        return request.exchange(TestHttp::read);
     }
 
     private String code(Response response) {
@@ -502,192 +473,5 @@ class IdempotencyTest {
                                 + " WHERE wait_event_type = 'Lock' AND wait_event = 'transactionid'"
                                 + " AND datname = 'wallet' AND query ILIKE '%idempotency_key%'")
                 .get(0, Integer.class);
-    }
-
-    record Response(int status, HttpHeaders headers, String body) {}
-
-    record Payment(
-            @jakarta.validation.constraints.Positive BigDecimal amount,
-            @jakarta.validation.constraints.NotBlank String note) {}
-
-    /** Test-only endpoints; the side effect is an outbox row keyed by the Customer. */
-    @RestController
-    @RequestMapping(BASE)
-    static class Endpoints {
-
-        private final Outbox outbox;
-        private final TransactionTemplate transactions;
-        final AtomicInteger calls = new AtomicInteger();
-        volatile CountDownLatch entered = new CountDownLatch(1);
-        volatile CountDownLatch release = new CountDownLatch(1);
-        volatile boolean failSlow;
-
-        Endpoints(Outbox outbox, PlatformTransactionManager transactionManager) {
-            this.outbox = outbox;
-            this.transactions = new TransactionTemplate(transactionManager);
-        }
-
-        // The test sees a CGLIB proxy, whose own fields are unset: it reads these through methods.
-        int calls() {
-            return calls.get();
-        }
-
-        CountDownLatch entered() {
-            return entered;
-        }
-
-        CountDownLatch release() {
-            return release;
-        }
-
-        void failSlow(boolean fail) {
-            failSlow = fail;
-        }
-
-        void reset() {
-            calls.set(0);
-            entered = new CountDownLatch(1);
-            release = new CountDownLatch(1);
-            failSlow = false;
-        }
-
-        @Idempotent
-        @PostMapping("/payments")
-        ResponseEntity<Map<String, Object>> pay(
-                @org.springframework.web.bind.annotation.RequestHeader("X-Test-Customer")
-                        UUID customer,
-                @jakarta.validation.Valid @RequestBody Payment payment) {
-            UUID id = sideEffect(customer);
-            return ResponseEntity.created(URI.create(BASE + "/payments/" + id))
-                    .body(Map.of("id", id, "amount", payment.amount(), "note", payment.note()));
-        }
-
-        @Idempotent
-        @PostMapping("/declined")
-        ResponseEntity<ProblemDetail> declined(
-                @org.springframework.web.bind.annotation.RequestHeader("X-Test-Customer")
-                        UUID customer,
-                @jakarta.validation.Valid @RequestBody Payment payment) {
-            sideEffect(customer);
-            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
-                    .body(
-                            Problems.of(
-                                    HttpStatus.UNPROCESSABLE_CONTENT,
-                                    "INSUFFICIENT_FUNDS",
-                                    "Not enough money."));
-        }
-
-        @Idempotent
-        @PostMapping("/failing")
-        ResponseEntity<Void> failing(
-                @org.springframework.web.bind.annotation.RequestHeader("X-Test-Customer")
-                        UUID customer,
-                @RequestBody Payment payment) {
-            sideEffect(customer);
-            throw new IllegalStateException("Failed after the side effect");
-        }
-
-        @Idempotent
-        @PostMapping("/unavailable")
-        ResponseEntity<Void> unavailable(
-                @org.springframework.web.bind.annotation.RequestHeader("X-Test-Customer")
-                        UUID customer) {
-            sideEffect(customer);
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-        }
-
-        /** A joined "use case" fails and the caller hides it, leaving the transaction doomed. */
-        @Idempotent
-        @PostMapping("/swallowed")
-        ResponseEntity<Void> swallowed(
-                @org.springframework.web.bind.annotation.RequestHeader("X-Test-Customer")
-                        UUID customer) {
-            transactions.executeWithoutResult(
-                    status -> {
-                        sideEffect(customer);
-                        status.setRollbackOnly();
-                    });
-            return ResponseEntity.status(HttpStatus.CREATED).build();
-        }
-
-        @Idempotent
-        @PostMapping("/empty")
-        ResponseEntity<Void> empty(
-                @org.springframework.web.bind.annotation.RequestHeader("X-Test-Customer")
-                        UUID customer) {
-            sideEffect(customer);
-            return ResponseEntity.noContent().build();
-        }
-
-        @Idempotent
-        @PostMapping("/slow")
-        ResponseEntity<Map<String, Object>> slow(
-                @org.springframework.web.bind.annotation.RequestHeader("X-Test-Customer")
-                        UUID customer,
-                @RequestBody Payment payment)
-                throws InterruptedException {
-            UUID id = sideEffect(customer);
-            boolean fail = failSlow;
-            entered.countDown();
-            release.await(10, TimeUnit.SECONDS);
-            if (fail) {
-                throw new IllegalStateException("Failed while a duplicate waits");
-            }
-            return ResponseEntity.created(URI.create(BASE + "/payments/" + id))
-                    .body(Map.of("id", id));
-        }
-
-        /**
-         * Needs the transaction the interceptor opened: Outbox.append refuses to run outside one.
-         */
-        private UUID sideEffect(UUID customer) {
-            calls.incrementAndGet();
-            return outbox.append(
-                    new OutboxEvent(
-                            "idempotencytest",
-                            customer,
-                            "flowpay.test.Paid",
-                            1,
-                            Map.of("customer", customer)));
-        }
-    }
-
-    /** A Clock tests move forward; it replaces the service's UTC clock. */
-    static final class MutableClock extends Clock {
-
-        private volatile Instant now = Instant.now();
-
-        void reset() {
-            now = Instant.now();
-        }
-
-        void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-    }
-
-    @TestConfiguration
-    static class TestClock {
-
-        @Bean
-        @Primary
-        MutableClock testClock() {
-            return new MutableClock();
-        }
     }
 }

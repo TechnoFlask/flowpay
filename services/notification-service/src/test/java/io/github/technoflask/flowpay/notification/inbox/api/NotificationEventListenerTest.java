@@ -207,6 +207,110 @@ class NotificationEventListenerTest extends ServiceTest {
                         "₹1,500.00 was added to your Wallet.");
     }
 
+    /**
+     * One Completed Transfer tells both Customers, each from their side, with the note; one handled
+     * twice still tells each once. A Declined one tells only its sender.
+     */
+    @Test
+    void transferEventsTellTheSenderAndOnlyACompletedOneTellsTheRecipient() {
+        UUID sender = UUID.randomUUID();
+        UUID recipient = UUID.randomUUID();
+        String senderHandle = "brave.otter.00001@flowpay";
+        String recipientHandle = "quiet.lake.00002@flowpay";
+        UUID transfer = UUID.randomUUID();
+        ProducerRecord<String, String> completed =
+                Events.transferCompleted(
+                        transfer,
+                        UUID.randomUUID(),
+                        Events.now(),
+                        sender,
+                        senderHandle,
+                        recipient,
+                        recipientHandle,
+                        "1500.00",
+                        "dinner 🍕");
+        UUID completedEvent = Events.send(completed);
+        Events.send(completed);
+        // Same key, so the same partition: once this one is in, the replay before it was handled.
+        Events.send(
+                Events.transferDeclined(
+                        transfer,
+                        UUID.randomUUID(),
+                        Events.now(),
+                        sender,
+                        recipientHandle,
+                        "250.00",
+                        "WALLET_RECIPIENT_CANNOT_RECEIVE"));
+        awaitNotifications(sender, 2);
+
+        assertThat(dsl.fetchCount(NOTIFICATION, NOTIFICATION.SOURCE_EVENT_ID.eq(completedEvent)))
+                .isEqualTo(2);
+        MvcTestResult senderInbox = inbox(sender);
+        assertThat(senderInbox)
+                .bodyJson()
+                .extractingPath("$.items[*].type")
+                .asArray()
+                .containsExactly("TRANSFER_DECLINED", "TRANSFER_SENT");
+        assertThat(senderInbox)
+                .bodyJson()
+                .extractingPath("$.items[*].body")
+                .asArray()
+                .containsExactly(
+                        "We couldn't send ₹250.00 to quiet.lake.00002@flowpay: the recipient"
+                                + " can't receive it.",
+                        "You sent ₹1,500.00 to quiet.lake.00002@flowpay. Note: \"dinner 🍕\"");
+
+        MvcTestResult recipientInbox = inbox(recipient);
+        assertThat(recipientInbox)
+                .bodyJson()
+                .extractingPath("$.items[*].type")
+                .asArray()
+                .containsExactly("TRANSFER_RECEIVED");
+        assertThat(recipientInbox)
+                .bodyJson()
+                .extractingPath("$.items[*].body")
+                .asArray()
+                .containsExactly(
+                        "brave.otter.00001@flowpay sent you ₹1,500.00. Note: \"dinner 🍕\"");
+    }
+
+    /** Without a note there is no note line; an unknown reason gets the message without one. */
+    @Test
+    void aTransferWithoutANoteAndAnUnknownReasonStillReadWell() {
+        UUID sender = UUID.randomUUID();
+        UUID recipient = UUID.randomUUID();
+        Events.send(
+                Events.transferCompleted(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        Events.now(),
+                        sender,
+                        "brave.otter.00001@flowpay",
+                        recipient,
+                        "quiet.lake.00002@flowpay",
+                        "1.00",
+                        null));
+        awaitNotifications(recipient, 1);
+        Events.send(
+                Events.transferDeclined(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        Events.now(),
+                        sender,
+                        "quiet.lake.00002@flowpay",
+                        "2.00",
+                        "WALLET_SOMETHING_NEW"));
+        awaitNotifications(sender, 2);
+
+        assertThat(inbox(sender))
+                .bodyJson()
+                .extractingPath("$.items[*].body")
+                .asArray()
+                .containsExactly(
+                        "We couldn't send ₹2.00 to quiet.lake.00002@flowpay.",
+                        "You sent ₹1.00 to quiet.lake.00002@flowpay.");
+    }
+
     @Test
     void aFundingWithAMalformedAmountGoesToTheDltAtOnce() {
         UUID customer = UUID.randomUUID();

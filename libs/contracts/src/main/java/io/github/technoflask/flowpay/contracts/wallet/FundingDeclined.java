@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * Payload of {@code flowpay.wallet.FundingDeclined} v1, on topic {@code flowpay.wallet.wallet},
  * keyed by the Wallet id (also {@code ce_subject}). notification-service tells the owner why the
- * money was not added (S-11.13).
+ * money was not added.
  *
  * @param amount a plain decimal string in the currency's scale, e.g. {@code "500.00"} (ADR-0004)
  * @param currency ISO 4217, e.g. {@code INR}

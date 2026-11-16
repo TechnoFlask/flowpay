@@ -4,14 +4,11 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LED
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.LedgerAccountRecord;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -42,7 +39,7 @@ public class LedgerAccountRepository {
                 .set(LEDGER_ACCOUNT.WALLET_ID, account.walletId())
                 .set(LEDGER_ACCOUNT.CURRENCY, account.currency().name())
                 .set(LEDGER_ACCOUNT.BALANCE, account.balance().amount())
-                .set(LEDGER_ACCOUNT.CREATED_AT, column(account.createdAt()))
+                .set(LEDGER_ACCOUNT.CREATED_AT, Timestamps.toColumn(account.createdAt()))
                 .execute();
     }
 
@@ -86,7 +83,7 @@ public class LedgerAccountRepository {
 
     /**
      * Sets {@code lock_timeout} for the rest of the transaction, unless it is already set: a caller
-     * that chose its own (the idempotent request, I-12.7) keeps it.
+     * that chose its own (the idempotent request) keeps it.
      */
     public void limitLockWaitUnlessSet(Duration timeout) {
         dsl.execute(
@@ -116,13 +113,5 @@ public class LedgerAccountRepository {
                 row.getWalletId(),
                 new Money(row.getBalance(), Currency.valueOf(row.getCurrency())),
                 row.getCreatedAt().toInstant());
-    }
-
-    private static OffsetDateTime column(Instant instant) {
-        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
-            throw new IllegalArgumentException(
-                    "Timestamps are stored to the microsecond; truncate before saving");
-        }
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

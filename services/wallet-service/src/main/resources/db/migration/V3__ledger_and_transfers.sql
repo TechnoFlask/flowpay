@@ -215,6 +215,11 @@ CREATE TABLE transfer (
     id                  uuid        NOT NULL DEFAULT uuidv7(),
     sender_wallet_id    uuid        NOT NULL,
     recipient_wallet_id uuid        NOT NULL,
+    -- Each party's Handle when the Transfer was made: what the other party is shown, then and later.
+    -- Never the current one: a Customer who changed their Handle to get away from someone must not
+    -- have the new one shown on an old Transfer.
+    sender_handle       text        NOT NULL,
+    recipient_handle    text        NOT NULL,
     amount              numeric     NOT NULL,
     currency            text        NOT NULL,
     status              text        NOT NULL,
@@ -222,9 +227,17 @@ CREATE TABLE transfer (
     -- The broken Limit's value at the time, so a later change doesn't make the decline look wrong.
     limit_value         numeric,
     journal_entry_id    uuid,
+    -- The sender's optional note to the recipient: trimmed, absent rather than blank.
+    note                text,
     -- When the Transfer was decided (Completed or Declined); one transaction, one instant.
     created_at          timestamptz NOT NULL,
     CONSTRAINT pk_transfer PRIMARY KEY (id),
+    -- char_length counts characters (code points), as Java's validation does, not bytes. The control
+    -- characters are spelled out (Unicode Cc, as Java's check), not [[:cntrl:]], whose meaning
+    -- depends on the database's locale.
+    CONSTRAINT ck_transfer_note CHECK (
+        char_length(note) BETWEEN 1 AND 100 AND note = btrim(note)
+        AND note !~ '[\x01-\x1f\x7f-\x9f]'),
     CONSTRAINT ck_transfer_not_self CHECK (sender_wallet_id <> recipient_wallet_id),
     CONSTRAINT ck_transfer_amount_positive CHECK (amount > 0),
     CONSTRAINT ck_transfer_currency CHECK (currency IN ('INR')),
@@ -244,6 +257,9 @@ CREATE TABLE transfer (
     CONSTRAINT uq_transfer_journal_entry UNIQUE (journal_entry_id),
     CONSTRAINT fk_transfer_sender_wallet FOREIGN KEY (sender_wallet_id) REFERENCES wallet (id),
     CONSTRAINT fk_transfer_recipient_wallet FOREIGN KEY (recipient_wallet_id) REFERENCES wallet (id),
+    -- A Handle is never deleted or reassigned, so it identifies its Wallet for ever.
+    CONSTRAINT fk_transfer_sender_handle FOREIGN KEY (sender_handle) REFERENCES handle (handle),
+    CONSTRAINT fk_transfer_recipient_handle FOREIGN KEY (recipient_handle) REFERENCES handle (handle),
     CONSTRAINT fk_transfer_journal_entry FOREIGN KEY (journal_entry_id) REFERENCES journal_entry (id)
 );
 

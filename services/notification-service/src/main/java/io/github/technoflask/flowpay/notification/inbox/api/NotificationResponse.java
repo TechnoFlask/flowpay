@@ -8,7 +8,7 @@ import java.util.UUID;
 
 /**
  * One Notification in the Inbox. Times are {@link Instant}s, so they serialise as UTC ({@code …Z})
- * whatever the server's time zone, as in every FlowPay API (I-2.4).
+ * whatever the server's time zone, as in every FlowPay API.
  *
  * @param readAt {@code null} while unread
  */

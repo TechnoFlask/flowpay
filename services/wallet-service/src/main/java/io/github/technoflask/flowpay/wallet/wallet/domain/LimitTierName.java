@@ -12,7 +12,7 @@ public record LimitTierName(String value) {
     /** Same rule as {@code ck_limit_tier_name}. Declared first: {@link #REGULAR} needs it. */
     static final Pattern FORMAT = Pattern.compile("^[A-Z][A-Z_]{1,31}$");
 
-    /** Every Wallet's tier in M2 (S-11.9). */
+    /** Every Wallet's tier in M2. */
     public static final LimitTierName REGULAR = new LimitTierName("REGULAR");
 
     public LimitTierName {

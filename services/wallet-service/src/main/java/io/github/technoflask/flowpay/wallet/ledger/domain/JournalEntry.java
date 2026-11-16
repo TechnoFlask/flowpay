@@ -13,7 +13,7 @@ import java.util.UUID;
 /**
  * One atomic, immutable movement of money: Postings in one currency that sum to zero, at most one
  * per Ledger Account. It knows nothing of Transfers, Funding or Pots; the business record that
- * caused it points to it (S-11.3).
+ * caused it points to it.
  *
  * <p>The constructor holds the rules of {@code trg_posting_balanced} and {@code
  * trg_journal_entry_has_postings}, so an unbalanced entry fails here, not at commit.

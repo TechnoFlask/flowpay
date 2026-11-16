@@ -13,6 +13,7 @@ import io.github.technoflask.flowpay.contracts.wallet.FundingDeclined;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
@@ -24,6 +25,7 @@ import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -88,7 +90,7 @@ class FundWalletTest {
         assertThat(funding.walletId()).isEqualTo(wallet.id());
         assertThat(funding.amount()).isEqualTo(inr("500.25"));
 
-        assertThat(ledger.mainBalance(wallet.id())).contains(inr("500.25"));
+        assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("500.25"));
         assertThat(balance(clearing))
                 .isEqualByComparingTo(clearingBefore.subtract(amount("500.25")));
 
@@ -100,7 +102,7 @@ class FundWalletTest {
         assertThat(row.getJournalEntryId()).isEqualTo(funding.journalEntryId());
         assertThat(row.getCreatedAt().toInstant()).isEqualTo(funding.createdAt());
 
-        UUID mainBalance = ledger.mainBalanceId(wallet.id()).orElseThrow();
+        UUID mainBalance = ledger.mainBalanceId(wallet.id());
         assertThat(
                         dsl.select(POSTING.LEDGER_ACCOUNT_ID, POSTING.AMOUNT)
                                 .from(POSTING)
@@ -143,7 +145,7 @@ class FundWalletTest {
         assertThat(result).isInstanceOf(FundWallet.Declined.class);
         Funding funding = result.funding();
         assertThat(funding.declineReason()).isEqualTo(FundingDeclineReason.WALLET_NOT_OPEN);
-        assertThat(ledger.mainBalance(wallet.id())).contains(inr("0"));
+        assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("0"));
         assertThat(balance(clearing)).isEqualByComparingTo(clearingBefore);
 
         FundingRecord row = dsl.fetchSingle(FUNDING, FUNDING.ID.eq(funding.id()));
@@ -176,7 +178,7 @@ class FundWalletTest {
         int fundings = dsl.fetchCount(FUNDING);
 
         assertThatThrownBy(() -> fundWallet.fund(UUID.randomUUID(), inr("100")))
-                .isInstanceOf(WalletNotFoundException.class);
+                .isInstanceOf(WalletNotProvisionedException.class);
 
         assertThat(dsl.fetchCount(FUNDING)).isEqualTo(fundings);
     }
@@ -210,7 +212,7 @@ class FundWalletTest {
                 fundings.add(
                         CompletableFuture.supplyAsync(
                                 () -> {
-                                    await(start);
+                                    TestBarriers.awaitAll(start);
                                     return fundWallet.fund(target.customerId(), inr("10.01"));
                                 },
                                 threads));
@@ -227,7 +229,7 @@ class FundWalletTest {
                 .allSatisfy(f -> assertThat(f.get()).isInstanceOf(FundWallet.Completed.class));
         BigDecimal expected = amount("10.01").multiply(BigDecimal.valueOf(perWallet));
         for (Wallet target : List.of(wallet, other)) {
-            UUID main = ledger.mainBalanceId(target.id()).orElseThrow();
+            UUID main = ledger.mainBalanceId(target.id());
             assertThat(balance(main)).isEqualByComparingTo(expected);
             assertThat(sumOfPostings(main)).isEqualByComparingTo(expected);
         }
@@ -257,14 +259,6 @@ class FundWalletTest {
                 .where(POSTING.LEDGER_ACCOUNT_ID.eq(account))
                 .fetchSingle()
                 .value1();
-    }
-
-    private static void await(CyclicBarrier barrier) {
-        try {
-            barrier.await(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static Money inr(String amount) {

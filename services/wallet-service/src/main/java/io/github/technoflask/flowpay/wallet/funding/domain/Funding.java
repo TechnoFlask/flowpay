@@ -7,9 +7,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Money entering a Wallet from outside FlowPay (S-11.4): Completed, with the Journal Entry that
- * moved it from Funding Clearing to the Main Balance, or Declined, with its reason and no Journal
- * Entry. Decided in one transaction; there is no Pending (S-11.5). Never a Transfer.
+ * Money entering a Wallet from outside FlowPay: Completed, with the Journal Entry that moved it
+ * from Funding Clearing to the Main Balance, or Declined, with its reason and no Journal Entry.
+ * Decided in one transaction; there is no Pending. Never a Transfer.
  *
  * <p>The constructor holds the rules of {@code funding}'s CHECKs.
  *

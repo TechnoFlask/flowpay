@@ -20,8 +20,8 @@ class ArchitectureTest {
     @ArchTest static final ArchTests common = ArchTests.in(ArchitectureRules.class);
 
     /**
-     * ADR-0005, ADR-0006, S-11.3: the ledger posts Journal Entries and never learns what a Wallet,
-     * a Funding or a Transfer is. The dependency runs from them to the ledger, never back.
+     * ADR-0005, ADR-0006: the ledger posts Journal Entries and never learns what a Wallet, a
+     * Funding or a Transfer is. The dependency runs from them to the ledger, never back.
      */
     @ArchTest
     static final ArchRule ledgerKnowsNoBusinessFeature =

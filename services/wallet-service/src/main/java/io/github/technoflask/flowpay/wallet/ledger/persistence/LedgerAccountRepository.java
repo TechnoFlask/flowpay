@@ -2,19 +2,24 @@ package io.github.technoflask.flowpay.wallet.ledger.persistence;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.LedgerAccountRecord;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -36,12 +41,12 @@ public class LedgerAccountRepository {
                 .set(LEDGER_ACCOUNT.KIND, account.kind().name())
                 .set(LEDGER_ACCOUNT.WALLET_ID, account.walletId())
                 .set(LEDGER_ACCOUNT.CURRENCY, account.currency().name())
-                .set(LEDGER_ACCOUNT.BALANCE, account.balance())
+                .set(LEDGER_ACCOUNT.BALANCE, account.balance().amount())
                 .set(LEDGER_ACCOUNT.CREATED_AT, column(account.createdAt()))
                 .execute();
     }
 
-    /** The Wallet's Main Balance; empty only if the Wallet does not exist. */
+    /** The Wallet's Main Balance, unlocked; empty only if the Wallet does not exist. */
     public Optional<LedgerAccount> findMainBalance(UUID walletId) {
         return dsl.selectFrom(LEDGER_ACCOUNT)
                 .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
@@ -49,13 +54,67 @@ public class LedgerAccountRepository {
                 .fetchOptional(LedgerAccountRepository::account);
     }
 
+    /** The System Ledger Account of a kind in a currency ({@code uq_ledger_account_system}). */
+    public Optional<UUID> findSystemAccountId(LedgerAccountKind kind, Currency currency) {
+        if (kind.isCustomer()) {
+            throw new IllegalArgumentException(kind + " is not a System kind");
+        }
+        return dsl.select(LEDGER_ACCOUNT.ID)
+                .from(LEDGER_ACCOUNT)
+                .where(LEDGER_ACCOUNT.KIND.eq(kind.name()))
+                .and(LEDGER_ACCOUNT.CURRENCY.eq(currency.name()))
+                .and(LEDGER_ACCOUNT.WALLET_ID.isNull())
+                .fetchOptional(LEDGER_ACCOUNT.ID);
+    }
+
+    /**
+     * Locks the accounts with {@code SELECT … FOR UPDATE} and reads them under the locks. Postgres
+     * locks rows as they leave the sort, so every caller takes them in ascending {@code id} order
+     * (ADR-0006): two transactions wanting the same accounts queue instead of deadlocking. The
+     * order is the database's uuid order; it is never re-sorted in Java, whose {@code
+     * UUID.compareTo} orders differently.
+     *
+     * @return the accounts found, in lock order; fewer than asked if some do not exist
+     */
+    public List<LedgerAccount> lockInIdOrder(Collection<UUID> ids) {
+        return dsl.selectFrom(LEDGER_ACCOUNT)
+                .where(LEDGER_ACCOUNT.ID.in(ids))
+                .orderBy(LEDGER_ACCOUNT.ID)
+                .forUpdate()
+                .fetch(LedgerAccountRepository::account);
+    }
+
+    /**
+     * Sets {@code lock_timeout} for the rest of the transaction, unless it is already set: a caller
+     * that chose its own (the idempotent request, I-12.7) keeps it.
+     */
+    public void limitLockWaitUnlessSet(Duration timeout) {
+        dsl.execute(
+                "SELECT set_config('lock_timeout', {0}, true)"
+                        + " WHERE current_setting('lock_timeout') = '0'",
+                DSL.inline(timeout.toMillis() + "ms"));
+    }
+
+    /**
+     * Adds the amount to the stored balance, relative to what is in the row.
+     *
+     * @return the balance after the update; empty if the account does not exist
+     */
+    public Optional<Money> addToBalance(UUID id, Money amount) {
+        return dsl.update(LEDGER_ACCOUNT)
+                .set(LEDGER_ACCOUNT.BALANCE, LEDGER_ACCOUNT.BALANCE.plus(amount.amount()))
+                .where(LEDGER_ACCOUNT.ID.eq(id))
+                .and(LEDGER_ACCOUNT.CURRENCY.eq(amount.currency().name()))
+                .returning(LEDGER_ACCOUNT.BALANCE)
+                .fetchOptional(row -> new Money(row.getBalance(), amount.currency()));
+    }
+
     private static LedgerAccount account(LedgerAccountRecord row) {
         return new LedgerAccount(
                 row.getId(),
                 LedgerAccountKind.valueOf(row.getKind()),
                 row.getWalletId(),
-                Currency.valueOf(row.getCurrency()),
-                row.getBalance(),
+                new Money(row.getBalance(), Currency.valueOf(row.getCurrency())),
                 row.getCreatedAt().toInstant());
     }
 

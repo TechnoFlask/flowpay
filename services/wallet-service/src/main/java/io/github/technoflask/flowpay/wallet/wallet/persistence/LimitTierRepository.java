@@ -2,7 +2,7 @@ package io.github.technoflask.flowpay.wallet.wallet.persistence;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LimitTier.LIMIT_TIER;
 
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
+import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
 import java.util.Optional;

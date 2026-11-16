@@ -22,6 +22,14 @@ final class NotificationTemplates {
             """
             Your Wallet is ready. Your Handle is %s: share it to get paid.""";
 
+    private static final String FUNDING_COMPLETED =
+            """
+            %s was added to your Wallet.""";
+
+    private static final String FUNDING_DECLINED =
+            """
+            We couldn't add %s to your Wallet%s""";
+
     private NotificationTemplates() {}
 
     static String kycVerified() {
@@ -34,5 +42,24 @@ final class NotificationTemplates {
 
     static String walletProvisioned(String handle) {
         return WALLET_PROVISIONED.formatted(handle);
+    }
+
+    static String fundingCompleted(Amount amount) {
+        return FUNDING_COMPLETED.formatted(amount.display());
+    }
+
+    /**
+     * @param reason the owner-facing reason from {@code FundingDeclined}; one this version does not
+     *     know gets the message without a reason, so a new reason never breaks the consumer
+     */
+    static String fundingDeclined(Amount amount, String reason) {
+        String because =
+                switch (reason) {
+                    case "WALLET_NOT_OPEN" -> ": your Wallet is not open.";
+                    case "WALLET_BALANCE_CAP_EXCEEDED" ->
+                            ": it would take your Wallet over its Balance Cap.";
+                    case null, default -> ".";
+                };
+        return FUNDING_DECLINED.formatted(amount.display(), because);
     }
 }

@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet.wallet.domain;
 
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
+import io.github.technoflask.flowpay.money.Currency;
 import java.math.BigDecimal;
 import java.util.Objects;
 

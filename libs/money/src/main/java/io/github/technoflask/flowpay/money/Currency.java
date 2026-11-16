@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.ledger.domain;
+package io.github.technoflask.flowpay.money;
 
 import java.math.BigDecimal;
 import java.util.Objects;

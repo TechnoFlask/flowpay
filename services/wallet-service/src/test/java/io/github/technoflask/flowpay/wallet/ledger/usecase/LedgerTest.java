@@ -1,0 +1,317 @@
+package io.github.technoflask.flowpay.wallet.ledger.usecase;
+
+import static io.github.technoflask.flowpay.wallet.jooq.tables.JournalEntry.JOURNAL_ENTRY;
+import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
+import static io.github.technoflask.flowpay.wallet.jooq.tables.Posting.POSTING;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestWallets;
+import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
+import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
+import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
+import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * The Ledger against the wallet database, as {@code wallet_app}: locking in id order, posting, and
+ * its own invariants. Funding Clearing is shared by every test in the JVM, so its balance is only
+ * ever compared before and after.
+ */
+@SpringBootTest
+class LedgerTest {
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        ServicePostgres.register(registry, "wallet");
+    }
+
+    @Autowired private Ledger ledger;
+    @Autowired private ProvisionWallet provision;
+    @Autowired private TransactionTemplate tx;
+    @Autowired private DSLContext dsl;
+
+    private UUID clearing;
+    private UUID mainA;
+    private UUID mainB;
+
+    @BeforeEach
+    void setUp() {
+        clearing = ledger.systemAccountId(LedgerAccountKind.FUNDING_CLEARING, Currency.INR);
+        mainA = ledger.mainBalanceId(TestWallets.provision(provision, tx).id()).orElseThrow();
+        mainB = ledger.mainBalanceId(TestWallets.provision(provision, tx).id()).orElseThrow();
+    }
+
+    @Test
+    void postsAJournalEntryAndMovesBothBalances() {
+        Money clearingBefore = balance(clearing);
+        JournalEntry entry = JournalEntry.move(inr("150.75"), clearing, mainA, now());
+
+        List<LedgerAccount> after =
+                tx.execute(status -> ledger.post(ledger.lock(List.of(clearing, mainA)), entry));
+
+        assertThat(after)
+                .extracting(LedgerAccount::balance)
+                .containsExactly(clearingBefore.minus(inr("150.75")), inr("150.75"));
+        assertThat(balance(mainA)).isEqualTo(inr("150.75"));
+        assertThat(balance(clearing)).isEqualTo(clearingBefore.minus(inr("150.75")));
+        assertThat(dsl.fetchCount(JOURNAL_ENTRY, JOURNAL_ENTRY.ID.eq(entry.id()))).isEqualTo(1);
+        assertThat(
+                        dsl.select(POSTING.LEDGER_ACCOUNT_ID, POSTING.AMOUNT)
+                                .from(POSTING)
+                                .where(POSTING.JOURNAL_ENTRY_ID.eq(entry.id()))
+                                .fetchMap(POSTING.LEDGER_ACCOUNT_ID, POSTING.AMOUNT))
+                .hasSize(2)
+                .hasEntrySatisfying(clearing, a -> assertThat(a).isEqualByComparingTo("-150.75"))
+                .hasEntrySatisfying(mainA, a -> assertThat(a).isEqualByComparingTo("150.75"));
+        assertThat(balance(mainA).amount()).isEqualByComparingTo(sumOfPostings(mainA));
+    }
+
+    @Test
+    void locksAndReadsTheAccountsInIdOrder() {
+        LockedLedgerAccounts locked = tx.execute(status -> ledger.lock(List.of(mainB, mainA)));
+
+        assertThat(locked.get(mainA).id()).isEqualTo(mainA);
+        assertThat(locked.get(mainB).balance()).isEqualTo(inr("0"));
+    }
+
+    @Test
+    void neverTakesACustomerLedgerAccountBelowZeroAndWritesNothing() {
+        JournalEntry overdraft = JournalEntry.move(inr("0.01"), mainA, mainB, now());
+
+        assertThatIllegalStateException()
+                .isThrownBy(
+                        () ->
+                                tx.executeWithoutResult(
+                                        status ->
+                                                ledger.post(
+                                                        ledger.lock(List.of(mainA, mainB)),
+                                                        overdraft)));
+
+        assertThat(balance(mainA)).isEqualTo(inr("0"));
+        assertThat(balance(mainB)).isEqualTo(inr("0"));
+        assertThat(dsl.fetchCount(JOURNAL_ENTRY, JOURNAL_ENTRY.ID.eq(overdraft.id()))).isZero();
+    }
+
+    @Test
+    void refusesToPostOnAnAccountItDidNotLock() {
+        JournalEntry entry = JournalEntry.move(inr("1"), clearing, mainA, now());
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(
+                        () ->
+                                tx.executeWithoutResult(
+                                        status -> ledger.post(ledger.lock(List.of(mainA)), entry)));
+        assertThat(balance(mainA)).isEqualTo(inr("0"));
+    }
+
+    /** A second post from the same locked snapshot is stale; the stored balance says so. */
+    @Test
+    void refusesAStaleSnapshot() {
+        assertThatIllegalStateException()
+                .isThrownBy(
+                        () ->
+                                tx.executeWithoutResult(
+                                        status -> {
+                                            LockedLedgerAccounts locked =
+                                                    ledger.lock(List.of(clearing, mainA));
+                                            ledger.post(
+                                                    locked,
+                                                    JournalEntry.move(
+                                                            inr("1"), clearing, mainA, now()));
+                                            ledger.post(
+                                                    locked,
+                                                    JournalEntry.move(
+                                                            inr("1"), clearing, mainA, now()));
+                                        }))
+                .withMessageContaining("changed since it was locked");
+        assertThat(balance(mainA)).isEqualTo(inr("0"));
+    }
+
+    @Test
+    void refusesAnAccountThatDoesNotExist() {
+        UUID missing = UUID.randomUUID();
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> tx.execute(status -> ledger.lock(List.of(mainA, missing))))
+                .withMessageContaining(missing.toString());
+    }
+
+    @Test
+    void needsATransaction() {
+        assertThatThrownBy(() -> ledger.lock(List.of(mainA)))
+                .isInstanceOf(IllegalTransactionStateException.class);
+    }
+
+    /**
+     * Two movements over the same accounts, asked for in opposite orders, at the same moment: both
+     * lock in id order, so one waits for the other instead of deadlocking.
+     */
+    @Test
+    void oppositeOrdersQueueInsteadOfDeadlocking() throws Exception {
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            CompletableFuture<Void> forward =
+                    CompletableFuture.runAsync(
+                            () -> lockAndHold(List.of(mainA, mainB), start), threads);
+            CompletableFuture<Void> backward =
+                    CompletableFuture.runAsync(
+                            () -> lockAndHold(List.of(mainB, mainA), start), threads);
+
+            CompletableFuture.allOf(forward, backward).get(20, TimeUnit.SECONDS);
+        } finally {
+            threads.shutdownNow();
+        }
+    }
+
+    /** A caller that set no lock timeout gets the Ledger's, so a stuck lock fails fast (55P03). */
+    @Test
+    void aLockWaitWithoutATimeoutGetsTheLedgersDefault() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> holder = holdLock(mainA, locked, release);
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            long started = System.nanoTime();
+
+            assertThatThrownBy(() -> tx.execute(status -> ledger.lock(List.of(mainA))))
+                    .satisfies(e -> assertThat(sqlState(e)).isEqualTo("55P03"));
+
+            Duration waited = Duration.ofNanos(System.nanoTime() - started);
+            assertThat(waited)
+                    .isGreaterThanOrEqualTo(Ledger.DEFAULT_LOCK_TIMEOUT.minusMillis(100))
+                    .isLessThan(Ledger.DEFAULT_LOCK_TIMEOUT.plusSeconds(3));
+        } finally {
+            release.countDown();
+            holder.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    /** A caller's own lock timeout (the idempotent request's) is kept, not replaced. */
+    @Test
+    void keepsTheCallersOwnLockTimeout() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> holder = holdLock(mainA, locked, release);
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            long started = System.nanoTime();
+
+            assertThatThrownBy(
+                            () ->
+                                    tx.execute(
+                                            status -> {
+                                                dsl.execute("SET LOCAL lock_timeout = '200ms'");
+                                                return ledger.lock(List.of(mainA));
+                                            }))
+                    .satisfies(e -> assertThat(sqlState(e)).isEqualTo("55P03"));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started))
+                    .isLessThan(Ledger.DEFAULT_LOCK_TIMEOUT);
+        } finally {
+            release.countDown();
+            holder.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private void lockAndHold(List<UUID> ids, CyclicBarrier start) {
+        tx.executeWithoutResult(
+                status -> {
+                    await(start);
+                    ledger.lock(ids);
+                    sleep(Duration.ofMillis(300));
+                });
+    }
+
+    private CompletableFuture<Void> holdLock(
+            UUID account, CountDownLatch locked, CountDownLatch release) {
+        return CompletableFuture.runAsync(
+                () ->
+                        tx.executeWithoutResult(
+                                status -> {
+                                    ledger.lock(List.of(account));
+                                    locked.countDown();
+                                    try {
+                                        release.await(20, TimeUnit.SECONDS);
+                                    } catch (InterruptedException e) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                }));
+    }
+
+    private Money balance(UUID account) {
+        return dsl.selectFrom(LEDGER_ACCOUNT)
+                .where(LEDGER_ACCOUNT.ID.eq(account))
+                .fetchSingle(row -> new Money(row.getBalance(), Currency.INR));
+    }
+
+    private BigDecimal sumOfPostings(UUID account) {
+        return dsl.select(DSL.sum(POSTING.AMOUNT))
+                .from(POSTING)
+                .where(POSTING.LEDGER_ACCOUNT_ID.eq(account))
+                .fetchSingle()
+                .value1();
+    }
+
+    private static String sqlState(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && sql.getSQLState() != null) {
+                return sql.getSQLState();
+            }
+        }
+        return null;
+    }
+
+    private static void await(CyclicBarrier barrier) {
+        try {
+            barrier.await(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void sleep(Duration duration) {
+        try {
+            Thread.sleep(duration);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private static Money inr(String amount) {
+        return Money.parse(amount, Currency.INR);
+    }
+}

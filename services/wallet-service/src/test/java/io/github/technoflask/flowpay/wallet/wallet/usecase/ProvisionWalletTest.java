@@ -10,10 +10,11 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
 import io.github.technoflask.flowpay.contracts.wallet.WalletProvisioned;
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.persistence.LedgerAccountRepository;
@@ -23,7 +24,6 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.LimitTierRepository;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -135,7 +135,7 @@ class ProvisionWalletTest {
         assertThat(main.kind()).isEqualTo(LedgerAccountKind.MAIN_BALANCE);
         assertThat(main.walletId()).isEqualTo(wallet.id());
         assertThat(main.currency()).isEqualTo(Currency.INR);
-        assertThat(main.balance()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(main.balance()).isEqualTo(Money.zero(Currency.INR));
         assertThat(main.createdAt()).isEqualTo(wallet.provisionedAt());
         assertThat(ledgerAccountCount(wallet.id())).isEqualTo(1);
     }

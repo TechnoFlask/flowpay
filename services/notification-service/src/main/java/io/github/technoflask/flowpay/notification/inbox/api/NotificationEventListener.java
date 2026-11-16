@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.notification.inbox.api;
 
+import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.FundingCompleted;
+import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.FundingDeclined;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.KycRejected;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.KycVerified;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.WalletProvisioned;
@@ -15,8 +17,9 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Turns KYC and Wallet events into Notifications, through the platform's inbox: a redelivered event
- * is skipped by {@code pk_inbox}, and other event types on these topics are skipped (ADR-0011).
+ * Turns KYC and Wallet events (onboarding, Funding) into Notifications, through the platform's
+ * inbox: a redelivered event is skipped by {@code pk_inbox}, and other event types on these topics
+ * are skipped (ADR-0011).
  *
  * <p>Failures are retried in place, then sent to the DLT, by the platform's error handler. Ordering
  * does not matter here, so {@code @RetryableTopic} would also do; staying on the platform's handler
@@ -64,6 +67,29 @@ public class NotificationEventListener {
                                                         occurredAt(event),
                                                         event.payload().customerId(),
                                                         event.payload().handle())))
+                        .on(
+                                ConsumedPayloads.FUNDING_COMPLETED,
+                                1,
+                                FundingCompleted.class,
+                                event ->
+                                        notifyCustomer.notify(
+                                                NewNotification.fundingCompleted(
+                                                        event.id(),
+                                                        occurredAt(event),
+                                                        event.payload().customerId(),
+                                                        event.payload().shown())))
+                        .on(
+                                ConsumedPayloads.FUNDING_DECLINED,
+                                1,
+                                FundingDeclined.class,
+                                event ->
+                                        notifyCustomer.notify(
+                                                NewNotification.fundingDeclined(
+                                                        event.id(),
+                                                        occurredAt(event),
+                                                        event.payload().customerId(),
+                                                        event.payload().shown(),
+                                                        event.payload().reason())))
                         .build();
     }
 

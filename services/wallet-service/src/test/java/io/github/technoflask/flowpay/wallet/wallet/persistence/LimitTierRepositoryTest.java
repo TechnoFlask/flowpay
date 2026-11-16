@@ -2,8 +2,8 @@ package io.github.technoflask.flowpay.wallet.wallet.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
-import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
 import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
 import org.junit.jupiter.api.Test;

@@ -1,0 +1,19 @@
+meta {
+  name: Money
+  seq: 2
+}
+
+docs {
+  # Money (M2)
+
+  Run after **Onboarding**, once **My Wallet** returns 200.
+
+  1. **Fund my Wallet (dev)**: 201 `COMPLETED`. Adds ₹500.00 from nowhere. The endpoint exists
+     only under wallet-service's `dev` profile, which `bootRun` turns on; elsewhere it is a 404.
+  2. **My Wallet**: `mainBalance` has grown by the amount.
+  3. **Notifications**: "₹500.00 was added to your Wallet."
+
+  Money-moving POSTs need an `Idempotency-Key`. Each request generates a fresh one; to see a
+  replay, tick `idempotencyKey` in the Vars tab with a fixed value and send twice: the second
+  answer carries `Idempotent-Replayed: true`, and the money is added once.
+}

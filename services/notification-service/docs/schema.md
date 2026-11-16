@@ -45,6 +45,18 @@ One listener, consumer group `notification-service.notify-customer`, on `flowpay
 | `flowpay.kyc.KycRejected` v1 | `KYC_REJECTED` | Could not verify, open KYC for the next step. No Rejection Reason |
 | `flowpay.wallet.WalletProvisioned` v1 | `WALLET_PROVISIONED` | Wallet ready, with the Handle |
 
+### M2 (added by [V2](../src/main/resources/db/migration/V2__m2_notification_types.sql), #33)
+
+`type` is per Notification, not per event: `TransferCompleted` notifies two Customers with different messages. Topics and the listener's subscriptions are wired in #35/#36.
+
+| Event | Recipient (`customerId` field) | `type` | Body |
+|---|---|---|---|
+| `TransferCompleted` v1 | `senderCustomerId` | `TRANSFER_SENT` | ₹… sent to the recipient's Handle |
+| `TransferCompleted` v1 | `recipientCustomerId` | `TRANSFER_RECEIVED` | ₹… received from the sender's Handle |
+| `TransferDeclined` v1 | `senderCustomerId` | `TRANSFER_DECLINED` | ₹… to the Handle was declined, with the sender-facing reason. The recipient is never notified |
+| `FundingCompleted` v1 | `customerId` | `FUNDING_COMPLETED` | ₹… added to your Wallet |
+| `FundingDeclined` v1 | `customerId` | `FUNDING_DECLINED` | ₹… could not be added, with the reason |
+
 ## Deferred
 
 - **Unread count**, if the client needs a badge: a partial index `(recipient_customer_id) WHERE read_at IS NULL`.

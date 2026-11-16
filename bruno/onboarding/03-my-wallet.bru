@@ -12,12 +12,17 @@ get {
 
 docs {
   404 until KYC is Verified and wallet-service has consumed `KycVerified`; then the Wallet with its
-  random Handle, e.g. `lucky.comet.04217@flowpay`.
+  random Handle, e.g. `lucky.comet.04217@flowpay`, its status (`OPEN`) and Limit Tier (`REGULAR`).
 }
 
 tests {
   test("200 with a Handle", function () {
     expect(res.status).to.equal(200);
     expect(res.body.handle).to.match(/^[a-z]+\.[a-z]+\.\d{5}@flowpay$/);
+  });
+
+  test("a new Wallet is OPEN on REGULAR", function () {
+    expect(res.body.status).to.equal("OPEN");
+    expect(res.body.limitTier).to.equal("REGULAR");
   });
 }

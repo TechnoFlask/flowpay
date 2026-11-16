@@ -1,19 +1,31 @@
 package io.github.technoflask.flowpay.wallet.wallet.usecase;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Handle.HANDLE;
+import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
+import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
 import io.github.technoflask.flowpay.contracts.wallet.WalletProvisioned;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
+import io.github.technoflask.flowpay.wallet.ledger.domain.Currency;
+import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
+import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
+import io.github.technoflask.flowpay.wallet.ledger.persistence.LedgerAccountRepository;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
+import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
+import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
+import io.github.technoflask.flowpay.wallet.wallet.persistence.LimitTierRepository;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
+import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -46,6 +58,9 @@ class ProvisionWalletTest {
     }
 
     @Autowired private WalletRepository wallets;
+    @Autowired private LimitTierRepository limitTiers;
+    @Autowired private LedgerAccountRepository ledgerAccounts;
+    @Autowired private LimitTierPolicy tierPolicy;
     @Autowired private Outbox outbox;
     @Autowired private Supplier<Handle> generator;
     @Autowired private Clock clock;
@@ -60,15 +75,20 @@ class ProvisionWalletTest {
     void setUp() {
         // The script first, then the real generator once it runs out.
         provision =
-                new ProvisionWallet(
-                        wallets,
-                        outbox,
-                        () -> script.isEmpty() ? generator.get() : script.pop(),
-                        clock);
+                provisioner(tierPolicy, () -> script.isEmpty() ? generator.get() : script.pop());
+    }
+
+    private ProvisionWallet provisioner(LimitTierPolicy policy, Supplier<Handle> handles) {
+        return new ProvisionWallet(
+                wallets, limitTiers, ledgerAccounts, policy, outbox, handles, clock);
     }
 
     private ProvisionWallet.Result provision(UUID customer) {
-        return tx.execute(status -> provision.provision(customer));
+        return tx.execute(status -> provision.provision(verified(customer)));
+    }
+
+    private static KycVerified verified(UUID customer) {
+        return new KycVerified(customer, Instant.now());
     }
 
     @Test
@@ -82,6 +102,8 @@ class ProvisionWalletTest {
         assertThat(result).isInstanceOf(ProvisionWallet.Provisioned.class);
         Wallet wallet = ((ProvisionWallet.Provisioned) result).wallet();
         assertThat(wallet.handle()).isEqualTo(handle);
+        assertThat(wallet.status()).isEqualTo(WalletStatus.OPEN);
+        assertThat(wallet.limitTier()).isEqualTo(LimitTierName.REGULAR);
         assertThat(wallets.findByCustomer(customer)).contains(wallet);
 
         List<OutboxRecord> events = events(wallet.id());
@@ -102,6 +124,45 @@ class ProvisionWalletTest {
                                         "handle", handle.value())));
     }
 
+    /** In the same transaction: an empty Main Balance in the tier's currency, and nothing else. */
+    @Test
+    void opensTheWalletsEmptyMainBalance() {
+        UUID customer = UUID.randomUUID();
+
+        Wallet wallet = ((ProvisionWallet.Provisioned) provision(customer)).wallet();
+
+        LedgerAccount main = ledgerAccounts.findMainBalance(wallet.id()).orElseThrow();
+        assertThat(main.kind()).isEqualTo(LedgerAccountKind.MAIN_BALANCE);
+        assertThat(main.walletId()).isEqualTo(wallet.id());
+        assertThat(main.currency()).isEqualTo(Currency.INR);
+        assertThat(main.balance()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(main.createdAt()).isEqualTo(wallet.provisionedAt());
+        assertThat(ledgerAccountCount(wallet.id())).isEqualTo(1);
+    }
+
+    /**
+     * The policy picked a tier no migration created: a bug, so nothing is written and it throws.
+     */
+    @Test
+    void anUnknownTierWritesNothing() {
+        UUID customer = UUID.randomUUID();
+        LimitTierPolicy unknown =
+                new LimitTierPolicy() {
+                    @Override
+                    public LimitTierName tierFor(KycVerified verified) {
+                        return new LimitTierName("NO_SUCH_TIER");
+                    }
+                };
+        ProvisionWallet withUnknownTier = provisioner(unknown, generator);
+
+        assertThatIllegalStateException()
+                .isThrownBy(
+                        () -> tx.execute(status -> withUnknownTier.provision(verified(customer))))
+                .withMessageContaining("NO_SUCH_TIER");
+
+        assertThat(walletCount(customer)).isZero();
+    }
+
     /** A second KycVerified for the Customer (another application, a re-drive) changes nothing. */
     @Test
     void aCustomerWhoHasAWalletGetsNoSecond() {
@@ -114,6 +175,7 @@ class ProvisionWalletTest {
         UUID walletId = wallets.findByCustomer(customer).orElseThrow().id();
         assertThat(events(walletId)).hasSize(1);
         assertThat(handleCount(walletId)).isEqualTo(1);
+        assertThat(ledgerAccountCount(walletId)).isEqualTo(1);
     }
 
     @Test
@@ -157,7 +219,7 @@ class ProvisionWalletTest {
     @Test
     void concurrentProvisioningForOneCustomerMakesOneWallet() throws Exception {
         UUID customer = UUID.randomUUID();
-        ProvisionWallet real = new ProvisionWallet(wallets, outbox, generator, clock);
+        ProvisionWallet real = provisioner(tierPolicy, generator);
         CyclicBarrier start = new CyclicBarrier(2);
         Supplier<ProvisionWallet.Result> race =
                 () ->
@@ -168,7 +230,7 @@ class ProvisionWalletTest {
                                     } catch (Exception e) {
                                         throw new IllegalStateException(e);
                                     }
-                                    return real.provision(customer);
+                                    return real.provision(verified(customer));
                                 });
 
         CompletableFuture<ProvisionWallet.Result> first = CompletableFuture.supplyAsync(race);
@@ -178,7 +240,9 @@ class ProvisionWalletTest {
                 .extracting(r -> r.getClass().getSimpleName())
                 .containsExactlyInAnyOrder("Provisioned", "AlreadyProvisioned");
         assertThat(walletCount(customer)).isEqualTo(1);
-        assertThat(events(wallets.findByCustomer(customer).orElseThrow().id())).hasSize(1);
+        UUID walletId = wallets.findByCustomer(customer).orElseThrow().id();
+        assertThat(events(walletId)).hasSize(1);
+        assertThat(ledgerAccountCount(walletId)).isEqualTo(1);
     }
 
     /** Handles outlive a test, so a scripted one must be new. */
@@ -193,6 +257,10 @@ class ProvisionWalletTest {
 
     private int handleCount(UUID walletId) {
         return dsl.fetchCount(HANDLE, HANDLE.WALLET_ID.eq(walletId));
+    }
+
+    private int ledgerAccountCount(UUID walletId) {
+        return dsl.fetchCount(LEDGER_ACCOUNT, LEDGER_ACCOUNT.WALLET_ID.eq(walletId));
     }
 
     private List<OutboxRecord> events(UUID walletId) {

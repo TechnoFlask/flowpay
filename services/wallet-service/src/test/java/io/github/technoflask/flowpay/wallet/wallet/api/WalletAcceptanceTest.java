@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.wallet.api;
 
+import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -37,9 +38,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The acceptance criteria of #11, end to end: a {@code KycVerified} record in (sent by hand, as
- * Debezium would), the Wallet out through {@code GET /v1/wallets/me} and the outbox. A forced
- * Handle collision and concurrent provisioning are in {@code ProvisionWalletTest}.
+ * The acceptance criteria of #11 (with M2's status, Limit Tier and Main Balance), end to end: a
+ * {@code KycVerified} record in (sent by hand, as Debezium would), the Wallet out through {@code
+ * GET /v1/wallets/me} and the outbox. A forced Handle collision and concurrent provisioning are in
+ * {@code ProvisionWalletTest}.
  */
 @SpringBootTest(
         properties = {
@@ -87,7 +89,17 @@ class WalletAcceptanceTest {
         assertThat(found).hasStatus(HttpStatus.OK);
         JsonNode body = json.readTree(found.getResponse().getContentAsByteArray());
         assertThat(body.get("handle").asString()).matches("^[a-z]+\\.[a-z]+\\.\\d{5}@flowpay$");
+        assertThat(body.get("status").asString()).isEqualTo("OPEN");
+        assertThat(body.get("limitTier").asString()).isEqualTo("REGULAR");
         UUID walletId = UUID.fromString(body.get("id").asString());
+        assertThat(
+                        dsl.fetchCount(
+                                LEDGER_ACCOUNT,
+                                LEDGER_ACCOUNT
+                                        .WALLET_ID
+                                        .eq(walletId)
+                                        .and(LEDGER_ACCOUNT.KIND.eq("MAIN_BALANCE"))))
+                .isEqualTo(1);
 
         assertThat(
                         dsl.fetchCount(

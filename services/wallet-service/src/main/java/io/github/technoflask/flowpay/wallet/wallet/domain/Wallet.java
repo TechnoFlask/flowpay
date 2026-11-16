@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.wallet.wallet.domain;
 
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;

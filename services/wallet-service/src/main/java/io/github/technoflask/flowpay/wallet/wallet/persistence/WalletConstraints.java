@@ -59,6 +59,7 @@ public class WalletConstraints {
                     entry("ck_limit_tier_positive", INVARIANT_BREACH),
                     entry("ck_limit_tier_scale", INVARIANT_BREACH),
                     entry("ck_limit_tier_order", INVARIANT_BREACH),
+                    entry("ck_limit_tier_window", INVARIANT_BREACH),
                     entry("pk_ledger_account", INVARIANT_BREACH),
                     entry("ck_ledger_account_kind", INVARIANT_BREACH),
                     entry("ck_ledger_account_owner", INVARIANT_BREACH),

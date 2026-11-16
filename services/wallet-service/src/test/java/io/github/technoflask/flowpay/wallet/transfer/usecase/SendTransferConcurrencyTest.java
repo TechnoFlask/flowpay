@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
+import static io.github.technoflask.flowpay.wallet.TestBarriers.runAtOnce;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Posting.POSTING;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -7,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
-import io.github.technoflask.flowpay.wallet.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
@@ -19,11 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
@@ -129,35 +124,6 @@ class SendTransferConcurrencyTest {
         Wallet to = TestWallets.provision(provision, tx);
         fund(from, "1");
         assertThat(send(from, to, "1")).isInstanceOf(SendTransfer.Completed.class);
-    }
-
-    /** Runs every send on its own thread, all released together, and waits for them all. */
-    private List<SendTransfer.Result> runAtOnce(List<Supplier<SendTransfer.Result>> sends)
-            throws Exception {
-        CyclicBarrier start = new CyclicBarrier(sends.size());
-        // One thread each: the barrier needs every party running at once.
-        ExecutorService threads = Executors.newFixedThreadPool(sends.size());
-        List<CompletableFuture<SendTransfer.Result>> futures = new ArrayList<>();
-        for (Supplier<SendTransfer.Result> send : sends) {
-            futures.add(
-                    CompletableFuture.supplyAsync(
-                            () -> {
-                                TestBarriers.awaitAll(start);
-                                return send.get();
-                            },
-                            threads));
-        }
-        try {
-            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
-                    .get(60, TimeUnit.SECONDS);
-        } finally {
-            threads.shutdownNow();
-        }
-        List<SendTransfer.Result> results = new ArrayList<>();
-        for (CompletableFuture<SendTransfer.Result> future : futures) {
-            results.add(future.get());
-        }
-        return results;
     }
 
     /** The stored balance, and the sum of the Postings that made it, are both this amount. */

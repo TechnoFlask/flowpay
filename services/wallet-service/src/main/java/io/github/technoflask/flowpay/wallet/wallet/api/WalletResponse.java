@@ -11,6 +11,7 @@ import java.util.UUID;
  * @param status {@code OPEN}, {@code FROZEN} or {@code CLOSED}
  * @param limitTier the name of the Wallet's Limit Tier, e.g. {@code REGULAR}
  * @param mainBalance the spendable money; M3's Pots will be listed apart from it
+ * @param limits the Wallet's Limits and how much of each is used
  */
 record WalletResponse(
         UUID id,
@@ -18,6 +19,7 @@ record WalletResponse(
         String status,
         String limitTier,
         MoneyResponse mainBalance,
+        LimitsResponse limits,
         Instant provisionedAt) {
 
     static WalletResponse of(MyWallet mine) {
@@ -28,6 +30,7 @@ record WalletResponse(
                 wallet.status().name(),
                 wallet.limitTier().value(),
                 MoneyResponse.of(mine.mainBalance()),
+                LimitsResponse.of(mine.limits()),
                 wallet.provisionedAt());
     }
 }

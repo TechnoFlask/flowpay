@@ -142,6 +142,21 @@ class DevFundingAcceptanceTest {
         assertThat(mainBalance(wallet.customerId())).isEqualTo("0.00");
     }
 
+    /** Up to the Balance Cap is fine; past it the owner sees the precise reason and the cap. */
+    @Test
+    void fundingPastTheBalanceCapIsDeclinedWithTheCapsValue() {
+        assertThat(fund(wallet.customerId(), key(), amount("200000")).status()).isEqualTo(201);
+
+        Response declined = fund(wallet.customerId(), key(), amount("0.01"));
+
+        assertThat(declined.status()).isEqualTo(422);
+        JsonNode problem = json.readTree(declined.body());
+        assertThat(problem.get("code").asString()).isEqualTo("WALLET_BALANCE_CAP_EXCEEDED");
+        assertThat(problem.get("limitValue").get("amount").asString()).isEqualTo("200000.00");
+        assertThat(problem.get("limitValue").get("currency").asString()).isEqualTo("INR");
+        assertThat(mainBalance(wallet.customerId())).isEqualTo("200000.00");
+    }
+
     /** Thrown, so nothing is stored: a retry once the Wallet exists runs afresh. */
     @Test
     void aCustomerWithoutAWalletGetsAConflictThatIsNotStored() {
@@ -283,5 +298,9 @@ class DevFundingAcceptanceTest {
 
     private static String key() {
         return UUID.randomUUID().toString();
+    }
+
+    private static String amount(String amount) {
+        return "{\"amount\":\"" + amount + "\",\"currency\":\"INR\"}";
     }
 }

@@ -63,6 +63,12 @@ _Avoid_: Statement (reserved for a periodic document), transaction history, pass
 
 ### Limits
 
+A Limit is reached, not exceeded, by a total that lands exactly on it: only going over it is refused. Customers can see their own Limits and how much of each they have used.
+
+**Limit Tier**:
+A named set of the four Limits and the Limit Window, shared by every Wallet on it (every Wallet is `REGULAR` for now). Changed only by migration, and a change applies to all its Wallets at once.
+_Avoid_: Plan, level, KYC tier (KYC decides the tier; the tier is not KYC)
+
 **Limit Window**:
 A rolling period looking back from the current instant (e.g. the last 24 hours) over which Transfer totals are measured. It never resets at a calendar boundary.
 _Avoid_: Daily limit (implies midnight reset)
@@ -72,7 +78,7 @@ The maximum total a Wallet may send in Transfers within a Limit Window.
 _Avoid_: Debit limit, spend limit
 
 **Inflow Limit**:
-The maximum total a Wallet may receive in Transfers within a Limit Window. It is higher than the Outflow Limit because the Customer cannot control incoming money.
+The maximum total a Wallet may receive in Transfers within a Limit Window. It is higher than the Outflow Limit because the Customer cannot control incoming money. Funding does not count towards it: money from the Customer's own bank carries a different risk from money sent by others, and the Balance Cap bounds it.
 _Avoid_: Credit limit (means borrowing capacity), receive limit
 
 **Transfer Maximum**:

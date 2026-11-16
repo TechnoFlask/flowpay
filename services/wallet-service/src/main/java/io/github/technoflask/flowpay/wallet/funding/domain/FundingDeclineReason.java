@@ -5,7 +5,7 @@ package io.github.technoflask.flowpay.wallet.funding.domain;
  * code its owner sees: a Funding has no counterparty to hide anything from.
  */
 public enum FundingDeclineReason {
-    /** The Wallet would hold more than its Balance Cap (#37). */
+    /** The Wallet would hold more than its Balance Cap. */
     WALLET_BALANCE_CAP_EXCEEDED,
     /** The Wallet is FROZEN or CLOSED. */
     WALLET_NOT_OPEN

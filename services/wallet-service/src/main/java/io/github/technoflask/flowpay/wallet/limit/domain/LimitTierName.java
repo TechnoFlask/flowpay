@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.wallet.domain;
+package io.github.technoflask.flowpay.wallet.limit.domain;
 
 import java.util.Objects;
 import java.util.regex.Pattern;

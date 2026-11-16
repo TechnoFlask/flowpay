@@ -53,7 +53,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 
 | Table | Holds |
 |---|---|
-| `limit_tier` | One row per tier with the four Limits. Seeded with `REGULAR`; changed only by migrations. |
+| `limit_tier` | One row per tier with the four Limits and the rolling Limit Window (`limit_window`, an `interval`) that Outflow and Inflow are measured over. Seeded with `REGULAR` (24 hours); changed only by migrations. |
 | `wallet` (+2 columns) | `status` (`OPEN`, `FROZEN`, `CLOSED`; anything but OPEN blocks all money movement) and `limit_tier`. Nothing changes either in M2. |
 | `ledger_account` | One balance. `kind` `MAIN_BALANCE` (Customer, has `wallet_id`) or `FUNDING_CLEARING` (System, no Wallet, may go negative). M3 adds `POT`. The stored `balance` is the sum of its Postings, updated under `FOR UPDATE`. |
 | `journal_entry` | One atomic, immutable money movement: just an id and `posted_at`. |
@@ -65,7 +65,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 
 **Ownership.** A Ledger Account records its Wallet (`ledger_account.wallet_id`), never the reverse. The Balance Cap is `SUM(balance)` over a Wallet's accounts, so M3's Pot accounts count without changing it. The Main Balance is found by `kind`, and Funding Clearing by `kind` and currency.
 
-**Posting (#35).** The `Ledger` service is the only writer of balances. A movement locks every account it touches in one `SELECT … ORDER BY id FOR UPDATE` (ascending id, so movements queue rather than deadlock), checks its business rules against the locked balances, then inserts the Journal Entry and Postings and updates each balance relatively (`balance = balance + amount … RETURNING`), checking the result against what it computed. Without a `lock_timeout` from the caller it sets 2 s for the transaction. Every Funding locks the single Funding Clearing row, so Fundings queue on it.
+**Posting (#35).** The `Ledger` service is the only writer of balances. A movement locks every account it touches in one `SELECT … ORDER BY id FOR UPDATE` (ascending id, so movements queue rather than deadlock), checks its business rules against the locked balances (a movement that adds money to a Wallet locks all of that Wallet's Customer accounts, so the Balance Cap sees everything it holds), then inserts the Journal Entry and Postings and updates each balance relatively (`balance = balance + amount … RETURNING`), checking the result against what it computed. Without a `lock_timeout` from the caller it sets 2 s for the transaction. Every Funding locks the single Funding Clearing row, so Fundings queue on it.
 
 **Privacy of decline reasons.** `transfer.decline_reason` is precise. The sender sees `WALLET_RECIPIENT_CANNOT_RECEIVE` in place of `WALLET_RECIPIENT_NOT_OPEN`, `WALLET_INFLOW_LIMIT_EXCEEDED` and `WALLET_BALANCE_CAP_EXCEEDED`, in the API and in `TransferDeclined`. The recipient is never told about a declined incoming Transfer.
 

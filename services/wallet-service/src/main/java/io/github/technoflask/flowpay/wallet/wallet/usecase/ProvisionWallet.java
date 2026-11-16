@@ -9,11 +9,10 @@ import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.persistence.LedgerAccountRepository;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
+import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
-import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTier;
-import io.github.technoflask.flowpay.wallet.wallet.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
-import io.github.technoflask.flowpay.wallet.wallet.persistence.LimitTierRepository;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -75,7 +74,7 @@ public class ProvisionWallet implements EventHandler<KycVerified> {
     public Result provision(KycVerified verified) {
         UUID customerId = verified.customerId();
         Instant now = Timestamps.now(clock);
-        LimitTier tier = tier(tierPolicy.tierFor(verified));
+        LimitTier tier = limitTiers.get(tierPolicy.tierFor(verified));
         Wallet wallet = Wallet.provision(customerId, handles.get(), tier.name(), now);
         if (!wallets.insertIfNoneForCustomer(wallet)) {
             log.info("Customer {} already has a Wallet; nothing to provision", customerId);
@@ -113,11 +112,5 @@ public class ProvisionWallet implements EventHandler<KycVerified> {
                 WalletProvisioned.TYPE,
                 WalletProvisioned.VERSION,
                 payload);
-    }
-
-    private LimitTier tier(LimitTierName name) {
-        return limitTiers
-                .find(name)
-                .orElseThrow(() -> new IllegalStateException("No Limit Tier " + name));
     }
 }

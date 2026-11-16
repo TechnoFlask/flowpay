@@ -5,7 +5,7 @@ DDD guidance is to modify one aggregate per transaction. A Transfer, though, mus
 1. **Lock**: the Ledger locks every Ledger Account the movement touches, in one `SELECT … ORDER BY id FOR UPDATE` (ascending ID order), and returns their balances as read under those locks.
 2. **Post**: the caller checks its business rules against those locked balances (enough Main Balance, the Balance Cap, the Transfer Limits) and, if they pass, hands the Ledger a Journal Entry. The Ledger checks its own invariants (the Postings sum to zero in one currency, every account was locked, a Customer Ledger Account never goes negative) and writes the Journal Entry, its Postings and the balances.
 
-Business rules stay with the feature that owns them; the Ledger knows no Wallet, Funding or Transfer. Because the checks run under the Ledger's locks, they still hold when it posts. Wallet (which contains its Pots), Funding and Transfer *use* the Ledger.
+Business rules stay with the feature that owns them; the Ledger knows no Funding or Transfer, and of a Wallet only its id: a Ledger Account records its owner's id (a Wallet's), so the Ledger can lock or sum all of one Wallet's accounts, but it never loads or interprets a Wallet. Because the checks run under the Ledger's locks, they still hold when it posts. Wallet (which contains its Pots), Funding and Transfer *use* the Ledger.
 
 ## Considered Options
 

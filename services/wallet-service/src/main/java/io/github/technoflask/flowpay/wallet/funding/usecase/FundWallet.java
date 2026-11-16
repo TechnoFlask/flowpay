@@ -10,6 +10,8 @@ import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
+import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
@@ -31,14 +33,18 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>In one transaction, after the caller's idempotency key, {@link #fund} runs these steps:
  *
  * <ol>
- *   <li>find the caller's Wallet;
- *   <li>{@code lockAccounts}: Funding Clearing and the Main Balance, in one call (ADR-0006);
+ *   <li>find the caller's Wallet and its Limit Tier (changed only by migration, so read unlocked);
+ *   <li>{@code lockAccounts}: Funding Clearing and the whole Wallet, in one call (ADR-0006), so
+ *       what the Wallet holds cannot change under the Balance Cap check;
  *   <li>read the Wallet's status under those locks, and Decline unless OPEN;
- *   <li>(#37) Decline above the Balance Cap, against the locked balance;
+ *   <li>Decline if what the Wallet holds plus the amount would go over its Balance Cap;
  *   <li>{@code complete} or {@code decline}: record the outcome and append its event.
  * </ol>
  *
- * A Declined Funding is a committed outcome, returned rather than thrown.
+ * Funding does not count towards the Inflow Limit, which is about money received in Transfers; the
+ * Balance Cap is what bounds it.
+ *
+ * <p>A Declined Funding is a committed outcome, returned rather than thrown.
  *
  * <p>Every Funding locks the one Funding Clearing account per currency, so Fundings queue on it
  * (each holds it for a few milliseconds). Accepted for M2; lifting it would mean sharding Funding
@@ -50,6 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class FundWallet {
 
     private final WalletRepository wallets;
+    private final LimitTierRepository limitTiers;
     private final Ledger ledger;
     private final FundingRepository fundings;
     private final Outbox outbox;
@@ -65,7 +72,9 @@ public class FundWallet {
     /** Nothing moved; the Funding is recorded with its reason. */
     public record Declined(Funding funding) implements Result {}
 
-    /** Funding Clearing and the Wallet's Main Balance, locked and read under their locks. */
+    /**
+     * Funding Clearing and all the Wallet's Customer Ledger Accounts, locked and read under them.
+     */
     private record LockedAccounts(
             UUID clearingAccountId, UUID mainBalanceAccountId, LockedLedgerAccounts locked) {}
 
@@ -80,6 +89,7 @@ public class FundWallet {
         requirePositive(amount);
         Wallet wallet =
                 wallets.findByCustomer(customerId).orElseThrow(WalletNotProvisionedException::new);
+        Money balanceCap = limitTiers.get(wallet.limitTier()).balanceCap();
         LockedAccounts accounts = lockAccounts(wallet, amount);
         // Taken once the locks are held, so it is the instant of the decision, never earlier than
         // a movement that committed ahead of it.
@@ -90,7 +100,15 @@ public class FundWallet {
         if (!wallets.statusOf(wallet.id()).movesMoney()) {
             return decline(wallet, amount, FundingDeclineReason.WALLET_NOT_OPEN, now);
         }
-        // #37: Decline above the Balance Cap here, against the locked Main Balance.
+        Money held = accounts.locked().heldBy(wallet.id(), amount.currency());
+        if (LimitTier.wouldExceed(held, amount, balanceCap)) {
+            return declineAtLimit(
+                    wallet,
+                    amount,
+                    FundingDeclineReason.WALLET_BALANCE_CAP_EXCEEDED,
+                    balanceCap,
+                    now);
+        }
         return complete(wallet, amount, accounts, now);
     }
 
@@ -100,13 +118,17 @@ public class FundWallet {
         }
     }
 
-    /** Locks both accounts in one call, and checks both hold the Funding's currency. */
+    /**
+     * Locks Funding Clearing and the whole Wallet in one call, and checks they all hold the
+     * Funding's currency.
+     */
     private LockedAccounts lockAccounts(Wallet wallet, Money amount) {
         UUID clearingAccountId =
                 ledger.systemAccountId(LedgerAccountKind.FUNDING_CLEARING, amount.currency());
-        UUID mainBalanceAccountId = ledger.mainBalanceId(wallet.id());
-        LockedLedgerAccounts locked = ledger.lock(List.of(clearingAccountId, mainBalanceAccountId));
+        LockedLedgerAccounts locked =
+                ledger.lockWithWholeWallet(wallet.id(), List.of(clearingAccountId));
         locked.requireCurrency(amount.currency());
+        UUID mainBalanceAccountId = locked.mainBalanceOf(wallet.id()).id();
         return new LockedAccounts(clearingAccountId, mainBalanceAccountId, locked);
     }
 
@@ -123,13 +145,25 @@ public class FundWallet {
         return new Completed(funding);
     }
 
-    /**
-     * Records the Declined Funding and appends its event; nothing moves. #37's Balance Cap will
-     * pass the Limit's value here.
-     */
+    /** Declines for a reason that is not a Limit, so no Limit value is recorded. */
     private Declined decline(
             Wallet wallet, Money amount, FundingDeclineReason reason, Instant now) {
-        Funding funding = Funding.declined(wallet.id(), amount, reason, null, now);
+        return record(wallet, Funding.declined(wallet.id(), amount, reason, null, now));
+    }
+
+    /** Declines by a Limit, recording the Limit's value at the time. */
+    private Declined declineAtLimit(
+            Wallet wallet,
+            Money amount,
+            FundingDeclineReason reason,
+            Money limitValue,
+            Instant now) {
+        return record(wallet, Funding.declined(wallet.id(), amount, reason, limitValue, now));
+    }
+
+    /** Records the Declined Funding and appends its event; nothing moves. */
+    private Declined record(Wallet wallet, Funding funding) {
+        FundingDeclineReason reason = funding.declineReason();
         fundings.insert(funding);
         outbox.append(FundingEvents.declined(funding, wallet));
         log.info("Funding {} to Wallet {} declined: {}", funding.id(), wallet.id(), reason);

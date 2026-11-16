@@ -28,10 +28,11 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>A money movement is two calls in the caller's transaction:
  *
  * <ol>
- *   <li>{@link #lock} the accounts it touches, all at once. They are locked in ascending id order
- *       and read under the locks, so the balances it returns stay current until commit.
- *   <li>The caller checks its business rules against those balances (enough Main Balance, the
- *       Balance Cap) and, if one fails, records a Declined outcome without posting.
+ *   <li>{@link #lock} the accounts it touches, all at once, or {@link #lockWithWholeWallet} when it
+ *       needs everything one Wallet holds. They are locked in ascending id order and read under the
+ *       locks, so the balances it returns stay current until commit.
+ *   <li>The caller checks its business rules against those balances (enough Main Balance, a limit
+ *       on what a Wallet holds) and, if one fails, records a Declined outcome without posting.
  *   <li>{@link #post} the Journal Entry: the Postings and the new balances.
  * </ol>
  *
@@ -78,6 +79,16 @@ public class Ledger {
         return mainBalanceAccount(walletId).balance();
     }
 
+    /**
+     * What the Wallet holds across all its Customer Ledger Accounts, as last committed, unlocked:
+     * for display, never for a check (a check uses {@link LockedLedgerAccounts#heldBy} after {@link
+     * #lockWithWholeWallet}).
+     */
+    @Transactional(readOnly = true)
+    public Money held(UUID walletId, Currency currency) {
+        return accounts.sumCustomerBalances(walletId, currency);
+    }
+
     private LedgerAccount mainBalanceAccount(UUID walletId) {
         return accounts.findMainBalance(walletId)
                 .orElseThrow(
@@ -109,17 +120,52 @@ public class Ledger {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public LockedLedgerAccounts lock(Collection<UUID> ids) {
-        Set<UUID> wanted = new LinkedHashSet<>(ids);
+        return new LockedLedgerAccounts(lockInIdOrder(new LinkedHashSet<>(ids)));
+    }
+
+    /**
+     * Locks every Customer Ledger Account of the Wallet together with the other accounts, in the
+     * one ascending-id call, so the result can say what the Wallet holds ({@link
+     * LockedLedgerAccounts#heldBy}). A movement that adds money to a Wallet needs this: money can
+     * land in any of its accounts, so a limit on the sum must see all of them unchanged.
+     *
+     * <p>The Wallet's account ids are read before the lock, then again under it. If an account
+     * appeared in between, the sum would miss it, so the call refuses rather than understate it.
+     *
+     * @param others the movement's other accounts (the counterparty's, a System account)
+     * @throws IllegalStateException if the Wallet has no Customer Ledger Account, or gained one
+     *     while it was being locked
+     * @throws IllegalArgumentException as {@link #lock}
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public LockedLedgerAccounts lockWithWholeWallet(UUID walletId, Collection<UUID> others) {
+        List<UUID> walletAccounts = accounts.findCustomerAccountIds(walletId);
+        if (walletAccounts.isEmpty()) {
+            throw new IllegalStateException("Wallet " + walletId + " has no Ledger Account");
+        }
+        Set<UUID> wanted = new LinkedHashSet<>(walletAccounts);
+        wanted.addAll(others);
+        List<LedgerAccount> locked = lockInIdOrder(wanted);
+        if (!wanted.containsAll(accounts.findCustomerAccountIds(walletId))) {
+            throw new IllegalStateException(
+                    "Wallet " + walletId + " gained a Ledger Account while it was being locked");
+        }
+        return new LockedLedgerAccounts(locked, Set.of(walletId));
+    }
+
+    /** Locks exactly these accounts and reads them; refuses a missing one. */
+    private List<LedgerAccount> lockInIdOrder(Set<UUID> wanted) {
         if (wanted.isEmpty()) {
             throw new IllegalArgumentException("Nothing to lock");
         }
         accounts.limitLockWaitUnlessSet(DEFAULT_LOCK_TIMEOUT);
         List<LedgerAccount> locked = accounts.lockInIdOrder(wanted);
         if (locked.size() != wanted.size()) {
-            locked.forEach(account -> wanted.remove(account.id()));
-            throw new IllegalArgumentException("No Ledger Account " + wanted);
+            Set<UUID> missing = new LinkedHashSet<>(wanted);
+            locked.forEach(account -> missing.remove(account.id()));
+            throw new IllegalArgumentException("No Ledger Account " + missing);
         }
-        return new LockedLedgerAccounts(locked);
+        return locked;
     }
 
     /**

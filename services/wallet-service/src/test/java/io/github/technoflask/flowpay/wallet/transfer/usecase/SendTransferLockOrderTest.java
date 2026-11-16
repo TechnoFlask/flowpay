@@ -15,9 +15,6 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -67,21 +64,16 @@ class SendTransferLockOrderTest {
                                 .when(ledger)
                                 .lock(anyCollection()));
 
-        CyclicBarrier start = new CyclicBarrier(2);
-        CompletableFuture<SendTransfer.Result> ashaToRavi =
-                CompletableFuture.supplyAsync(() -> sendAfter(start, asha, ravi));
-        CompletableFuture<SendTransfer.Result> raviToAsha =
-                CompletableFuture.supplyAsync(() -> sendAfter(start, ravi, asha));
-        CompletableFuture.allOf(ashaToRavi, raviToAsha).get(30, TimeUnit.SECONDS);
+        List<SendTransfer.Result> results =
+                TestBarriers.runAtOnce(List.of(() -> send(asha, ravi), () -> send(ravi, asha)));
 
-        assertThat(List.of(ashaToRavi.get(), raviToAsha.get()))
+        assertThat(results)
                 .allSatisfy(r -> assertThat(r).isInstanceOf(SendTransfer.Completed.class));
         assertThat(ledger.mainBalance(asha.id())).isEqualTo(inr("100"));
         assertThat(ledger.mainBalance(ravi.id())).isEqualTo(inr("100"));
     }
 
-    private SendTransfer.Result sendAfter(CyclicBarrier start, Wallet from, Wallet to) {
-        TestBarriers.awaitAll(start);
+    private SendTransfer.Result send(Wallet from, Wallet to) {
         return sendTransfer.send(from.customerId(), to.handle(), inr("10"), Optional.empty());
     }
 

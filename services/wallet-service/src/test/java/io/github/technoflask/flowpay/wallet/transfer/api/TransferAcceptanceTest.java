@@ -19,9 +19,6 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.TimeUnit;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -206,18 +203,13 @@ class TransferAcceptanceTest {
     void theSameKeyTwiceAtOnceMovesTheMoneyOnce() throws Exception {
         String key = key();
         String request = body(ravi.handle().value(), "100", null);
-        CyclicBarrier start = new CyclicBarrier(2);
-        List<CompletableFuture<Response>> both =
-                List.of(
-                        CompletableFuture.supplyAsync(() -> sendAfter(start, key, request)),
-                        CompletableFuture.supplyAsync(() -> sendAfter(start, key, request)));
+        List<Response> both =
+                TestBarriers.runAtOnce(
+                        List.of(() -> send(asha, key, request), () -> send(asha, key, request)));
 
-        CompletableFuture.allOf(both.toArray(CompletableFuture[]::new)).get(30, TimeUnit.SECONDS);
-
-        assertThat(both).allSatisfy(r -> assertThat(r.get().status()).isEqualTo(201));
+        assertThat(both).allSatisfy(r -> assertThat(r.status()).isEqualTo(201));
         assertThat(
                         both.stream()
-                                .map(CompletableFuture::join)
                                 .filter(
                                         r ->
                                                 "true"
@@ -333,11 +325,6 @@ class TransferAcceptanceTest {
                                 + "\",\"amount\":100,\"currency\":\"INR\"}");
 
         assertThat(response.status()).isEqualTo(400);
-    }
-
-    private Response sendAfter(CyclicBarrier start, String key, String request) {
-        TestBarriers.awaitAll(start);
-        return send(asha, key, request);
     }
 
     private Response send(Wallet from, String key, String request) {

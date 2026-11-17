@@ -1348,6 +1348,17 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Also seen: #41 failed once to start the Kafka test container on the runner; a rerun passed.
 - Who: Claude.
 
+## I-18. Cleanup after M2 (branch `cleanup/no-optional-params`)
+
+**I-18.1 No parameter is an `Optional`: not a method's, a constructor's, or a record component's. A value that may be absent is a parameter annotated `@Nullable` (JSpecify, `org.jspecify.annotations.Nullable`, already on the classpath through Spring 7), with "or null" in its javadoc. `Optional` stays where it belongs: as a return type, for "may find nothing".**
+- Why (the user: "none of method arguments should take Optional … a nullable decorated method is still fine"): an `Optional` argument makes every caller wrap and every callee unwrap, and it still doesn't keep out a `null` `Optional`. Here it was worse: `Transfer` stores its note as nullable and every reader checks `== null`, so the `Optional` existed only in transit, built by `TransferRequest` and discarded by `note.orElse(null)` in `Transfer`'s factories.
+- How it happened: `TransferNote.fromInput` rightly returns `Optional`, and Claude passed that result down the chain instead of unwrapping it at the API's edge. Found by the user.
+- Changed: `TransferRequest.transferNote()` unwraps at the edge; `SendTransfer.send` / `complete` / `decline` and `Transfer.completed` / `declined` take `@Nullable TransferNote`; `GetTransfer.View.decline` is a `@Nullable SenderDecline` (it was a record component, which is a constructor parameter); kyc-service's `GetCurrentKycApplication.CurrentApplication.canResubmitAt` is a `@Nullable Instant` (M1, same pattern). Tests pass `null`.
+- Kept: `Optional` return types (`TransferNote.fromInput`, `Transfer.decline()` / `senderDecline()`, `TransferChecks`, repository finders, `GetTransfer.get`, `GetCurrentKycApplication.handle`).
+- Rejected: a "no note" `TransferNote` value (a null object). Absence is not a note, and the database stores it as NULL.
+- Not done: `@Nullable` on fields that were already nullable and documented by javadoc only (`Transfer`'s `note`, `declineReason` and others). That's a separate decision about annotating nullability across the project.
+- Who: the user (the rule); Claude (the change).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1376,3 +1387,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-13: #39 design session. Added S-15 (M2 end to end).
 - 2026-11-13: #39 built on `m2/e2e` (stacked on `m2/activity`). Added I-17; S-15.1 corrected (recipient-cannot-receive is reachable via C).
 - 2026-11-16: the user tested M2 in Bruno, folder by folder, then the whole Money folder: green. Added I-17.5 (eight folders, measured waits, Activity paging; I-17.4 amended). M2's first CI run caught a test-threading bug; added I-17.6 (fix bbbcd8b). PRs #41–#47 merged into `main` in stack order; #33–#39 and milestone M2 closed.
+- 2026-11-17: cleanup after M2 began. Added I-18.1 (no Optional parameters; `@Nullable` instead), on `cleanup/no-optional-params`.

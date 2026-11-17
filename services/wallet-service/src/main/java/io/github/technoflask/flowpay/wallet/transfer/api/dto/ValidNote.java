@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.transfer.api;
+package io.github.technoflask.flowpay.wallet.transfer.api.dto;
 
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import jakarta.validation.Constraint;

@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.activity.api;
+package io.github.technoflask.flowpay.wallet.activity.api.dto;
 
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
  * same string. That rejects every other spelling of a position (padding, stray trailing bits,
  * upper-case UUIDs, extra digits), so a cursor means one thing.
  */
-final class ActivityCursor {
+public final class ActivityCursor {
 
     /**
      * Instants a stored movement can have. Anything outside is refused here, not sent to Postgres,
@@ -33,13 +33,13 @@ final class ActivityCursor {
 
     private ActivityCursor() {}
 
-    static String encode(ActivityPosition position) {
+    public static String encode(ActivityPosition position) {
         String plain = position.occurredAt() + SEPARATOR + position.id();
         return ENCODER.encodeToString(plain.getBytes(StandardCharsets.UTF_8));
     }
 
     /** The position {@code cursor} names; empty for anything {@link #encode} did not write. */
-    static Optional<ActivityPosition> decode(String cursor) {
+    public static Optional<ActivityPosition> decode(String cursor) {
         try {
             String plain = new String(DECODER.decode(cursor), StandardCharsets.UTF_8);
             int at = plain.indexOf(SEPARATOR);
@@ -61,9 +61,9 @@ final class ActivityCursor {
     /**
      * The position a validated {@code cursor} names, or null for none (the first page).
      *
-     * @throws IllegalArgumentException if it is not valid; {@link ValidCursor} refuses those first
+     * @throws IllegalArgumentException if it is not valid; {@code ValidCursor} refuses those first
      */
-    static @Nullable ActivityPosition positionOf(@Nullable String cursor) {
+    public static @Nullable ActivityPosition positionOf(@Nullable String cursor) {
         if (cursor == null) {
             return null;
         }

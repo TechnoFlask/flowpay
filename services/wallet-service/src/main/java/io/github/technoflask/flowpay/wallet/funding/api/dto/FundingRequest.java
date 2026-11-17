@@ -1,8 +1,8 @@
-package io.github.technoflask.flowpay.wallet.funding.api;
+package io.github.technoflask.flowpay.wallet.funding.api.dto;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
-import io.github.technoflask.flowpay.wallet.wallet.api.AmountInput;
+import io.github.technoflask.flowpay.wallet.wallet.api.dto.AmountInput;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import tools.jackson.databind.annotation.JsonDeserialize;
@@ -13,7 +13,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
  * @param amount a decimal string, never a JSON number (ADR-0004)
  * @param currency ISO 4217; only {@code INR} for now
  */
-record FundingRequest(
+public record FundingRequest(
         @NotNull
                 @JsonDeserialize(using = AmountInput.JsonStringOnly.class)
                 @Pattern(regexp = AmountInput.PATTERN, message = AmountInput.MESSAGE)
@@ -22,7 +22,7 @@ record FundingRequest(
                 String currency) {
 
     /** The amount as Money; valid once Bean Validation has passed. */
-    Money money() {
+    public Money money() {
         return Money.parse(amount, Currency.valueOf(currency));
     }
 }

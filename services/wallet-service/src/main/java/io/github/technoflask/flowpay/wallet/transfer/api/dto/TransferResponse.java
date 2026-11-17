@@ -1,11 +1,11 @@
-package io.github.technoflask.flowpay.wallet.transfer.api;
+package io.github.technoflask.flowpay.wallet.transfer.api.dto;
 
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.GetTransfer;
-import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
+import io.github.technoflask.flowpay.wallet.wallet.api.dto.MoneyResponse;
 import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * @param declineReason for a Declined Transfer, the reason as its sender may see it; else null
  * @param limitValue the sender's own broken Limit, for a Limit decline; else null
  */
-record TransferResponse(
+public record TransferResponse(
         UUID id,
         String direction,
         String counterpartyHandle,
@@ -31,7 +31,7 @@ record TransferResponse(
         @Nullable MoneyResponse limitValue,
         Instant createdAt) {
 
-    static TransferResponse of(GetTransfer.View view) {
+    public static TransferResponse of(GetTransfer.View view) {
         Transfer transfer = view.transfer();
         TransferNote note = transfer.note();
         SenderDecline decline = view.decline();
@@ -49,7 +49,7 @@ record TransferResponse(
     }
 
     /** A Transfer the caller just sent, as they would read it back. */
-    static TransferResponse sent(Transfer transfer) {
+    public static TransferResponse sent(Transfer transfer) {
         return of(GetTransfer.View.forSender(transfer));
     }
 }

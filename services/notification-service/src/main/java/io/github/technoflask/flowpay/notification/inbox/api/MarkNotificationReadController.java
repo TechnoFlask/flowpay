@@ -1,7 +1,7 @@
 package io.github.technoflask.flowpay.notification.inbox.api;
 
 import io.github.technoflask.flowpay.notification.inbox.usecase.MarkNotificationRead;
-import io.github.technoflask.flowpay.notification.inbox.usecase.NotificationNotFoundException;
+import io.github.technoflask.flowpay.notification.inbox.usecase.exception.NotificationNotFoundException;
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import io.github.technoflask.flowpay.platform.Problems;
 import java.util.UUID;

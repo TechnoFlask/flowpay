@@ -3,6 +3,8 @@ package io.github.technoflask.flowpay.wallet.transfer.api;
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.platform.idempotency.Idempotent;
+import io.github.technoflask.flowpay.wallet.transfer.api.dto.TransferRequest;
+import io.github.technoflask.flowpay.wallet.transfer.api.dto.TransferResponse;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.GetTransfer;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import jakarta.validation.Valid;

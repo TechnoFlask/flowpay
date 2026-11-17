@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.kyc.application.api;
+package io.github.technoflask.flowpay.kyc.application.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
 
@@ -9,7 +9,7 @@ import jakarta.validation.constraints.NotBlank;
  * @param dateOfBirth {@code yyyy-MM-dd}; a string, so a bad date is a 422 on its field rather than
  *     an unreadable body
  */
-record SubmitKycApplicationRequest(
+public record SubmitKycApplicationRequest(
         @NotBlank String legalName, @NotBlank String dateOfBirth, @NotBlank String pan) {
 
     /** The fields are PII: never printed. */

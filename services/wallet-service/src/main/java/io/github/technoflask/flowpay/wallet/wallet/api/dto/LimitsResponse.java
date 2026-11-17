@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.wallet.api;
+package io.github.technoflask.flowpay.wallet.wallet.api.dto;
 
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
@@ -11,7 +11,7 @@ import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
  * @param transferMaximum the largest single Transfer
  * @param balanceCap {@code held} is what the Wallet holds across its Main Balance and Pots
  */
-record LimitsResponse(
+public record LimitsResponse(
         String window,
         MoneyResponse transferMaximum,
         WindowedLimit outflow,
@@ -23,7 +23,7 @@ record LimitsResponse(
      *
      * @param remaining how much more fits in the window now; never below zero
      */
-    record WindowedLimit(MoneyResponse limit, MoneyResponse used, MoneyResponse remaining) {
+    public record WindowedLimit(MoneyResponse limit, MoneyResponse used, MoneyResponse remaining) {
 
         static WindowedLimit of(LimitUse use) {
             return new WindowedLimit(
@@ -40,7 +40,7 @@ record LimitsResponse(
      *
      * @param remaining how much more the Wallet can take in; never below zero
      */
-    record HeldLimit(MoneyResponse limit, MoneyResponse held, MoneyResponse remaining) {
+    public record HeldLimit(MoneyResponse limit, MoneyResponse held, MoneyResponse remaining) {
 
         static HeldLimit of(LimitUse use) {
             return new HeldLimit(
@@ -50,7 +50,7 @@ record LimitsResponse(
         }
     }
 
-    static LimitsResponse of(WalletLimits limits) {
+    public static LimitsResponse of(WalletLimits limits) {
         return new LimitsResponse(
                 limits.window().toString(),
                 MoneyResponse.of(limits.transferMaximum()),

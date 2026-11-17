@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.activity.api;
+package io.github.technoflask.flowpay.wallet.activity.api.dto;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;

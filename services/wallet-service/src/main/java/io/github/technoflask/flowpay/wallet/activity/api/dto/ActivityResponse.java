@@ -1,9 +1,9 @@
-package io.github.technoflask.flowpay.wallet.activity.api;
+package io.github.technoflask.flowpay.wallet.activity.api.dto;
 
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPage;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
-import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
+import io.github.technoflask.flowpay.wallet.wallet.api.dto.MoneyResponse;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.time.Instant;
 import java.util.List;
@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
  *     WALLET_NOT_OPEN}, {@code WALLET_BALANCE_CAP_EXCEEDED}. A received Transfer is never Declined
  * @param counterpartyHandle for a Transfer, the other party's Handle when it was made; else null
  */
-record ActivityResponse(
+public record ActivityResponse(
         UUID id,
         String kind,
         String direction,
@@ -56,9 +56,9 @@ record ActivityResponse(
      *     Transfer Maximum decline dated before the locks) is not on a later page. It is never
      *     lost: refreshing starts again without a cursor and shows it.
      */
-    record Page(List<ActivityResponse> items, @Nullable String nextCursor) {
+    public record Page(List<ActivityResponse> items, @Nullable String nextCursor) {
 
-        static Page of(ActivityPage page) {
+        public static Page of(ActivityPage page) {
             ActivityPosition next = page.next();
             return new Page(
                     page.items().stream().map(ActivityResponse::of).toList(),

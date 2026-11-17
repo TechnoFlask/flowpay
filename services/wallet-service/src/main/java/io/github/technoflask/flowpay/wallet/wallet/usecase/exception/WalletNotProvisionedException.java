@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.wallet.usecase;
+package io.github.technoflask.flowpay.wallet.wallet.usecase.exception;
 
 /**
  * The caller has no Wallet yet: their KYC is not Verified, or provisioning has not run. Thrown by

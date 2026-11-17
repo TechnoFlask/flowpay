@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.notification.inbox.api;
+package io.github.technoflask.flowpay.notification.inbox.api.dto;
 
 import io.github.technoflask.flowpay.notification.inbox.domain.Notification;
 import java.time.Instant;
@@ -13,10 +13,10 @@ import org.jspecify.annotations.Nullable;
  *
  * @param readAt {@code null} while unread
  */
-record NotificationResponse(
+public record NotificationResponse(
         UUID id, String type, String body, Instant occurredAt, @Nullable Instant readAt) {
 
-    static NotificationResponse of(Notification notification) {
+    public static NotificationResponse of(Notification notification) {
         return new NotificationResponse(
                 notification.id(),
                 notification.type().name(),
@@ -34,5 +34,5 @@ record NotificationResponse(
      *
      * @param nextCursor pass as {@code cursor} for the next page; {@code null} on the last page
      */
-    record Page(List<NotificationResponse> items, @Nullable UUID nextCursor) {}
+    public record Page(List<NotificationResponse> items, @Nullable UUID nextCursor) {}
 }

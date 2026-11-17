@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.notification.inbox.usecase;
+package io.github.technoflask.flowpay.notification.inbox.usecase.exception;
 
 /**
  * The Customer has no such Notification: it does not exist, or it belongs to someone else. The two

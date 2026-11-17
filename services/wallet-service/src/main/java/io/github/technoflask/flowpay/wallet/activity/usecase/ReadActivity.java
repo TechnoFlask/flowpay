@@ -6,7 +6,7 @@ import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
 import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;

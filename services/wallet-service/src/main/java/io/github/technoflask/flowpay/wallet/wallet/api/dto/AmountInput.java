@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.wallet.api;
+package io.github.technoflask.flowpay.wallet.wallet.api.dto;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;

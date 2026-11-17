@@ -1,6 +1,8 @@
 package io.github.technoflask.flowpay.wallet.activity.api;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
+import io.github.technoflask.flowpay.wallet.activity.api.dto.ActivityCursor;
+import io.github.technoflask.flowpay.wallet.activity.api.dto.ActivityResponse;
 import io.github.technoflask.flowpay.wallet.activity.usecase.ReadActivity;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;

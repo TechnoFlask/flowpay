@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.wallet.api;
+package io.github.technoflask.flowpay.wallet.wallet.api.dto;
 
 import io.github.technoflask.flowpay.money.Money;
 

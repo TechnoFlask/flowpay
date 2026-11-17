@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.wallet.usecase;
+package io.github.technoflask.flowpay.wallet.wallet.usecase.exception;
 
 /**
  * Every Handle generated for a Wallet was taken. With about 900 crore combinations this means the
@@ -7,7 +7,7 @@ package io.github.technoflask.flowpay.wallet.wallet.usecase;
  */
 public class HandlesExhaustedException extends IllegalStateException {
 
-    HandlesExhaustedException(int attempts) {
+    public HandlesExhaustedException(int attempts) {
         super("No free Handle in " + attempts + " attempts");
     }
 }

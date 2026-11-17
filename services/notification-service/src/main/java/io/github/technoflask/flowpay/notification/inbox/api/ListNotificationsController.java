@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.notification.inbox.api;
 
+import io.github.technoflask.flowpay.notification.inbox.api.dto.NotificationResponse;
 import io.github.technoflask.flowpay.notification.inbox.usecase.ListNotifications;
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import jakarta.validation.constraints.Max;

@@ -2,6 +2,8 @@ package io.github.technoflask.flowpay.wallet.funding.api;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import io.github.technoflask.flowpay.platform.idempotency.Idempotent;
+import io.github.technoflask.flowpay.wallet.funding.api.dto.FundingRequest;
+import io.github.technoflask.flowpay.wallet.funding.api.dto.FundingResponse;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import jakarta.validation.Valid;
 import java.util.UUID;

@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.wallet.api;
+package io.github.technoflask.flowpay.wallet.wallet.api.dto;
 
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.GetMyWallet.MyWallet;
@@ -13,7 +13,7 @@ import java.util.UUID;
  * @param mainBalance the spendable money; M3's Pots will be listed apart from it
  * @param limits the Wallet's Limits and how much of each is used
  */
-record WalletResponse(
+public record WalletResponse(
         UUID id,
         String handle,
         String status,
@@ -22,7 +22,7 @@ record WalletResponse(
         LimitsResponse limits,
         Instant provisionedAt) {
 
-    static WalletResponse of(MyWallet mine) {
+    public static WalletResponse of(MyWallet mine) {
         Wallet wallet = mine.wallet();
         return new WalletResponse(
                 wallet.id(),

@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.kyc.application.api;
+package io.github.technoflask.flowpay.kyc.application.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  * @param canResubmitAt the end of the current Cooldown, if there is one
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-record KycApplicationResponse(
+public record KycApplicationResponse(
         UUID id,
         KycStatus status,
         Instant submittedAt,
@@ -28,14 +28,14 @@ record KycApplicationResponse(
         @Nullable Instant canResubmitAt) {
 
     /** Shown for every reason that is not Customer-visible. */
-    static final String GENERIC_REJECTION = "We couldn't verify your identity.";
+    public static final String GENERIC_REJECTION = "We couldn't verify your identity.";
 
     /**
      * @param code only for a Customer-visible reason: a hidden one such as {@code DUPLICATE_PAN}
      *     would reveal that the PAN is Verified for another Customer
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Rejection(@Nullable String code, String message) {
+    public record Rejection(@Nullable String code, String message) {
 
         static Rejection of(RejectionReason reason) {
             return reason.customerMessage()
@@ -45,11 +45,11 @@ record KycApplicationResponse(
     }
 
     /** A just-submitted application: it is open, so there is no Cooldown and no review. */
-    static KycApplicationResponse submitted(KycApplication application) {
+    public static KycApplicationResponse submitted(KycApplication application) {
         return of(application, false, null);
     }
 
-    static KycApplicationResponse current(CurrentApplication current) {
+    public static KycApplicationResponse current(CurrentApplication current) {
         return of(current.application(), current.reviewRequired(), current.canResubmitAt());
     }
 

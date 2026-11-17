@@ -1,9 +1,15 @@
 package io.github.technoflask.flowpay.architecture;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Package boundaries every service shares (ADR-0005). Role sub-packages make classes public, so the
@@ -36,6 +42,49 @@ public final class ArchitectureRules {
                     .dependOnClassesThat()
                     .resideInAPackage(GENERATED_JOOQ)
                     .because("only persistence maps between domain objects and rows (ADR-0005)");
+
+    /**
+     * Request and response shapes live in {@code api.dto}, a sub-package, so they are public; this
+     * keeps them where package-private would have: only the HTTP edge (any feature's) uses them.
+     */
+    @ArchTest
+    public static final ArchRule apiDtosStayInTheApi =
+            noClasses()
+                    .that()
+                    .resideOutsideOfPackage("..api..")
+                    .should()
+                    .dependOnClassesThat()
+                    .resideInAPackage("..api.dto..")
+                    .because("the wire shapes belong to the HTTP edge, not to use cases or domain");
+
+    /**
+     * NullAway checks only {@code @NullMarked} code and says nothing about a package that is not,
+     * so a new package without its {@code package-info.java} would silently go unchecked.
+     */
+    @ArchTest
+    public static final ArchRule everyPackageIsNullMarked =
+            classes()
+                    .that()
+                    .resideOutsideOfPackage(GENERATED_JOOQ)
+                    .should(beInANullMarkedPackage())
+                    .because("NullAway skips unmarked code without a warning");
+
+    private static ArchCondition<JavaClass> beInANullMarkedPackage() {
+        return new ArchCondition<>("be in a @NullMarked package") {
+            @Override
+            public void check(JavaClass javaClass, ConditionEvents events) {
+                if (!javaClass.getPackage().isAnnotatedWith(NullMarked.class)) {
+                    events.add(
+                            SimpleConditionEvent.violated(
+                                    javaClass,
+                                    javaClass.getPackageName()
+                                            + " has no @NullMarked package-info.java ("
+                                            + javaClass.getName()
+                                            + ")"));
+                }
+            }
+        };
+    }
 
     private ArchitectureRules() {}
 }

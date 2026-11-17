@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.kyc.application.api;
 
+import io.github.technoflask.flowpay.kyc.application.api.dto.KycApplicationResponse;
+import io.github.technoflask.flowpay.kyc.application.api.dto.SubmitKycApplicationRequest;
 import io.github.technoflask.flowpay.kyc.application.usecase.GetCurrentKycApplication;
 import io.github.technoflask.flowpay.kyc.application.usecase.SubmitKycApplication;
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;

@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.transfer.usecase;
+package io.github.technoflask.flowpay.wallet.transfer.usecase.exception;
 
 /**
  * No Wallet has this Handle as its current one: it never existed, or it was retired. Both answer

@@ -3,7 +3,7 @@ package io.github.technoflask.flowpay.wallet.funding.api;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
-import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
+import io.github.technoflask.flowpay.wallet.wallet.api.dto.MoneyResponse;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;

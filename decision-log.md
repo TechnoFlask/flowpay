@@ -1359,6 +1359,29 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Not done: `@Nullable` on fields that were already nullable and documented by javadoc only (`Transfer`'s `note`, `declineReason` and others). That's a separate decision about annotating nullability across the project.
 - Who: the user (the rule); Claude (the change).
 
+**I-18.2 `@Nullable` goes only where null is a legitimate value. Every main package is `@NullMarked`, so an unannotated type means non-null, and NullAway enforces it at compile time.**
+- The rule (the user): annotate `@Nullable` only where absence is a real case: a business absence ("no note", "no cooldown", "not decided yet") or an optional input (an optional query parameter, an unset config property). Where null could only come from a bug, leave the parameter unannotated and fail fast (`Objects.requireNonNull`). Claude added: null means "absent" only. A state ("unlimited", "pending") gets its own type, not a null.
+- `@NullMarked` placement (the user asked for "the top-most level"): JSpecify's `@NullMarked` applies to a package, a class or a JPMS module. Java packages aren't hierarchical, so annotating `io.github.technoflask.flowpay` doesn't reach its sub-packages, and the project uses no `module-info.java`. So there's one `package-info.java` per main package: 50 in all (48 new, 2 that already existed edited). Test code isn't marked: tests pass null on purpose to test the guards.
+- Enforcement (Claude's tooling call): NullAway 0.14.4 on Error Prone 2.52.0 (Gradle plugin `net.ltgt.errorprone` 5.2.0), configured in `java-conventions`. `disableAllChecks` turns off every other Error Prone check, so the build gains this one check and no other. `NullAway:OnlyNullMarked` keeps unmarked code, such as jOOQ's generated classes, out of scope. It runs on `compileJava` only, and a violation is an error. Without a checker, `@NullMarked` is documentation only: javac ignores it. JSpecify 1.0.1 is now an explicit `implementation` dependency of every module. `libs/money` stays framework-free (ADR-0004): JSpecify is annotations only.
+- What it found, before any fix: 23 reports in `libs/platform`, then 46 in the services, plus 6 more that appeared after the first fixes. Nearly all were documented-nullable fields with no annotation: `Transfer`/`Funding` decline reason, limit value, note, journal entry; `KycApplication.rejectionReason` and `decidedAt`; `Notification.readAt`; the Activity and Inbox paging cursors (`before`, `next`, `nextCursor`); response DTO fields; `ConstraintViolation.constraint` and `table`; `ConsumedEvent.time`; `Environment.clientIp`; the `TransferCompleted.note` contract field; and the KYC crypto properties, which are unset until validated.
+- Fixes that were more than an annotation:
+  - Idempotency: `StoredKey`'s response columns are honestly nullable (that's how the table is). `replay` now checks them and builds a non-null `StoredResponse`, and the codec decodes that instead. Encode and decode are now symmetric.
+  - `PlatformExceptionHandler.handleUnexpected`: there was a real bug-in-waiting. `Optional.map(respond(...))` turned Spring's null (the response was already committed) into "no answer", which would log a database failure as unhandled. It's now an `if`.
+  - `ValidationViolations`: a constraint without a message gets "is invalid", and a parameter without a name gets `arg<index>`. Before, a null went out in the JSON. Both are unreachable today: every constraint has a message, and the build compiles with `-parameters`.
+  - `Pan.parse(null)` throws "is required" itself.
+  - `ResilientIdentityRegistry` unwraps `requireNonNullElse(e.getCause(), e)`.
+  - `RetentionPurgeSchedule.executor` is `@Nullable` (null means stopped). It's assigned only after scheduling succeeds.
+  - Micrometer's `Propagator.Setter` gets a lambda instead of `Map::put`, because its carrier argument is `@Nullable`.
+  - `Funding.requireDeclineReason()` gives code paths that know a Funding is Declined its reason. For "this Limit decline carries its value", the `*DeclinedProblem` classes use `requireNonNull`.
+- Rejected:
+  - One `@NullMarked` at the root package: it doesn't cover sub-packages.
+  - A `module-info.java` per module, just for `@NullMarked`: it would bring in JPMS, which Spring Boot apps here don't use.
+  - `@Nullable` without a checker: the annotations would drift from the truth again.
+  - Running Error Prone's full default check set alongside: that's a separate decision, and with `-Werror` it would turn unrelated warnings into a broken build.
+  - NullAway's JSpecify mode (generics): stricter than needed for now.
+- Cost: about 1–2 s of compile time per module. A new package needs its own `package-info.java`, and NullAway doesn't remind you if it's missing, because unmarked code is simply unchecked. Request DTOs are still a boundary: Jackson can put null into a non-null component, and `@NotNull` validation is what guards them.
+- Who: the user (the rule, top-level coverage, fix the warnings); Claude (`package-info` per package, NullAway, the fixes).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1388,3 +1411,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-13: #39 built on `m2/e2e` (stacked on `m2/activity`). Added I-17; S-15.1 corrected (recipient-cannot-receive is reachable via C).
 - 2026-11-16: the user tested M2 in Bruno, folder by folder, then the whole Money folder: green. Added I-17.5 (eight folders, measured waits, Activity paging; I-17.4 amended). M2's first CI run caught a test-threading bug; added I-17.6 (fix bbbcd8b). PRs #41–#47 merged into `main` in stack order; #33–#39 and milestone M2 closed.
 - 2026-11-17: cleanup after M2 began. Added I-18.1 (no Optional parameters; `@Nullable` instead), on `cleanup/no-optional-params`.
+- 2026-11-17: Added I-18.2 (`@Nullable` only for legitimate null; every main package `@NullMarked`; NullAway enforces), on `cleanup/no-optional-params`.

@@ -43,7 +43,7 @@ final class FundingEvents {
                         wallet.customerId(),
                         funding.amount().toPlainString(),
                         funding.amount().currency().name(),
-                        funding.declineReason().name());
+                        funding.requireDeclineReason().name());
         return new OutboxEvent(
                 AGGREGATE_TYPE,
                 wallet.id(),

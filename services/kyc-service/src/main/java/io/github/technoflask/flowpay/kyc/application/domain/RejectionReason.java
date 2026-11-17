@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.kyc.application.domain;
 
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Why a KYC Application was Rejected: a fixed set of codes, stored by name ({@code
@@ -15,7 +16,7 @@ public enum RejectionReason {
     /** Never shown: it would reveal that the PAN is Verified for another Customer. */
     DUPLICATE_PAN(null);
 
-    private final String customerMessage;
+    private final @Nullable String customerMessage;
 
     /** Empty when the reason is not Customer-visible. */
     public Optional<String> customerMessage() {

@@ -16,6 +16,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -30,7 +31,7 @@ public class FundingActivity implements ActivitySource {
     private final DSLContext dsl;
 
     @Override
-    public List<ActivityItem> page(UUID walletId, ActivityPosition before, int limit) {
+    public List<ActivityItem> page(UUID walletId, @Nullable ActivityPosition before, int limit) {
         return dsl.select(
                         FUNDING.ID,
                         FUNDING.AMOUNT,

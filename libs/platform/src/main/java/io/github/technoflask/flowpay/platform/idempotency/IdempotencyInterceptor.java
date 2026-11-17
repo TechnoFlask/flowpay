@@ -12,6 +12,8 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
+import org.jooq.JSONB;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.TransactionStatus;
@@ -116,14 +118,16 @@ final class IdempotencyInterceptor implements MethodInterceptor {
         if (!MessageDigest.isEqual(stored.requestHash(), request.hash())) {
             throw IdempotencyProblems.reused();
         }
-        if (stored.status() == null) {
+        Short status = stored.status();
+        JSONB headers = stored.headers();
+        if (status == null || headers == null) {
             // ck_idempotency_key_response and the single transaction make this unreachable.
             throw new IllegalStateException("A committed idempotency key has no response");
         }
-        return codec.decode(stored);
+        return codec.decode(new StoredResponse(status, stored.body(), headers));
     }
 
-    private static ResponseEntity<?> asResponseEntity(Object result) {
+    private static ResponseEntity<?> asResponseEntity(@Nullable Object result) {
         if (!(result instanceof ResponseEntity<?> response)) {
             // The startup check makes this unreachable.
             throw new IllegalStateException("An @Idempotent method must return a ResponseEntity");

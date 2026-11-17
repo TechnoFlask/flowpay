@@ -15,6 +15,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -65,7 +66,7 @@ public class NotificationRepository {
      *
      * @param before the cursor: a Notification ID, or {@code null} for the newest
      */
-    public List<Notification> page(UUID recipientCustomerId, UUID before, int limit) {
+    public List<Notification> page(UUID recipientCustomerId, @Nullable UUID before, int limit) {
         Condition older = before == null ? noCondition() : NOTIFICATION.ID.lt(before);
         return dsl.select(
                         NOTIFICATION.ID,

@@ -2,10 +2,13 @@ package io.github.technoflask.flowpay.wallet.activity.api;
 
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPage;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One movement in the caller's Activity. Data only: the app writes the wording, and opens the
@@ -29,11 +32,12 @@ record ActivityResponse(
         String direction,
         MoneyResponse amount,
         String status,
-        String declineReason,
-        String counterpartyHandle,
+        @Nullable String declineReason,
+        @Nullable String counterpartyHandle,
         Instant occurredAt) {
 
     static ActivityResponse of(ActivityItem item) {
+        Handle counterparty = item.counterpartyHandle();
         return new ActivityResponse(
                 item.id(),
                 item.kind().name(),
@@ -41,7 +45,7 @@ record ActivityResponse(
                 MoneyResponse.of(item.amount()),
                 item.status().name(),
                 item.declineReason(),
-                item.counterpartyHandle() == null ? null : item.counterpartyHandle().value(),
+                counterparty == null ? null : counterparty.value(),
                 item.occurredAt());
     }
 
@@ -52,12 +56,13 @@ record ActivityResponse(
      *     Transfer Maximum decline dated before the locks) is not on a later page. It is never
      *     lost: refreshing starts again without a cursor and shows it.
      */
-    record Page(List<ActivityResponse> items, String nextCursor) {
+    record Page(List<ActivityResponse> items, @Nullable String nextCursor) {
 
         static Page of(ActivityPage page) {
+            ActivityPosition next = page.next();
             return new Page(
                     page.items().stream().map(ActivityResponse::of).toList(),
-                    page.next() == null ? null : ActivityCursor.encode(page.next()));
+                    next == null ? null : ActivityCursor.encode(next));
         }
     }
 }

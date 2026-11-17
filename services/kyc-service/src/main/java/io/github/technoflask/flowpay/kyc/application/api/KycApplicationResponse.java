@@ -7,6 +7,7 @@ import io.github.technoflask.flowpay.kyc.application.domain.RejectionReason;
 import io.github.technoflask.flowpay.kyc.application.usecase.GetCurrentKycApplication.CurrentApplication;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A KYC Application as the Customer sees it (D7): its status and timestamps, never the identity
@@ -21,10 +22,10 @@ record KycApplicationResponse(
         UUID id,
         KycStatus status,
         Instant submittedAt,
-        Instant decidedAt,
-        Rejection rejection,
+        @Nullable Instant decidedAt,
+        @Nullable Rejection rejection,
         boolean reviewRequired,
-        Instant canResubmitAt) {
+        @Nullable Instant canResubmitAt) {
 
     /** Shown for every reason that is not Customer-visible. */
     static final String GENERIC_REJECTION = "We couldn't verify your identity.";
@@ -34,7 +35,7 @@ record KycApplicationResponse(
      *     would reveal that the PAN is Verified for another Customer
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Rejection(String code, String message) {
+    record Rejection(@Nullable String code, String message) {
 
         static Rejection of(RejectionReason reason) {
             return reason.customerMessage()
@@ -49,14 +50,11 @@ record KycApplicationResponse(
     }
 
     static KycApplicationResponse current(CurrentApplication current) {
-        return of(
-                current.application(),
-                current.reviewRequired(),
-                current.canResubmitAt().orElse(null));
+        return of(current.application(), current.reviewRequired(), current.canResubmitAt());
     }
 
     private static KycApplicationResponse of(
-            KycApplication application, boolean reviewRequired, Instant canResubmitAt) {
+            KycApplication application, boolean reviewRequired, @Nullable Instant canResubmitAt) {
         return new KycApplicationResponse(
                 application.id(),
                 application.status(),

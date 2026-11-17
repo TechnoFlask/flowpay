@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.wallet.transfer.domain;
 
 import io.github.technoflask.flowpay.money.Money;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A Declined Transfer as its sender may see it: the one mapping from the precise reason, used by
@@ -14,7 +15,7 @@ import java.util.Objects;
  * @param limitValue the sender's own broken Limit's value, for the sender's Limit reasons; null
  *     otherwise (and always for the recipient's: their Limits are theirs)
  */
-public record SenderDecline(Reason reason, Money limitValue) {
+public record SenderDecline(Reason reason, @Nullable Money limitValue) {
 
     /** The codes a sender sees, as problem {@code code}s and in {@code TransferDeclined}. */
     public enum Reason {
@@ -32,7 +33,7 @@ public record SenderDecline(Reason reason, Money limitValue) {
     /**
      * @param limitValue the value recorded with the decline, or null
      */
-    public static SenderDecline of(TransferDeclineReason precise, Money limitValue) {
+    public static SenderDecline of(TransferDeclineReason precise, @Nullable Money limitValue) {
         Reason reason = reasonFor(precise);
         boolean sendersOwnLimit =
                 reason == Reason.WALLET_TRANSFER_MAXIMUM_EXCEEDED

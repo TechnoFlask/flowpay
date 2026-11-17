@@ -17,7 +17,6 @@ import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.jooq.DSLContext;
@@ -135,10 +134,7 @@ class SendTransferConcurrencyTest {
 
     private SendTransfer.Result send(Wallet from, Wallet to, String amount) {
         return sendTransfer.send(
-                from.customerId(),
-                to.handle(),
-                Money.parse(amount, Currency.INR),
-                Optional.empty());
+                from.customerId(), to.handle(), Money.parse(amount, Currency.INR), null);
     }
 
     private void fund(Wallet wallet, String amount) {

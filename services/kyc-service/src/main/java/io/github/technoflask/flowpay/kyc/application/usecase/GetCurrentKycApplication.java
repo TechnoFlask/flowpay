@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,14 +28,13 @@ public class GetCurrentKycApplication {
 
     /**
      * @param reviewRequired the Customer cannot submit again until a review
-     * @param canResubmitAt the end of the current Cooldown, if there is one
+     * @param canResubmitAt the end of the current Cooldown, or null if there is none
      */
     public record CurrentApplication(
-            KycApplication application, boolean reviewRequired, Optional<Instant> canResubmitAt) {
+            KycApplication application, boolean reviewRequired, @Nullable Instant canResubmitAt) {
 
         public CurrentApplication {
             Objects.requireNonNull(application, "application");
-            Objects.requireNonNull(canResubmitAt, "canResubmitAt");
         }
     }
 
@@ -55,8 +55,8 @@ public class GetCurrentKycApplication {
                                     latest,
                                     check instanceof SubmissionCheck.ReviewRequired,
                                     check instanceof SubmissionCheck.Cooldown cooldown
-                                            ? Optional.of(cooldown.until())
-                                            : Optional.empty());
+                                            ? cooldown.until()
+                                            : null);
                         });
     }
 }

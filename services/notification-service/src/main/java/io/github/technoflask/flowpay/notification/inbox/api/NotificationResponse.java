@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One Notification in the Inbox. Times are {@link Instant}s, so they serialise as UTC ({@code …Z})
@@ -12,7 +13,8 @@ import java.util.UUID;
  *
  * @param readAt {@code null} while unread
  */
-record NotificationResponse(UUID id, String type, String body, Instant occurredAt, Instant readAt) {
+record NotificationResponse(
+        UUID id, String type, String body, Instant occurredAt, @Nullable Instant readAt) {
 
     static NotificationResponse of(Notification notification) {
         return new NotificationResponse(
@@ -23,7 +25,7 @@ record NotificationResponse(UUID id, String type, String body, Instant occurredA
                 instant(notification.readAt()));
     }
 
-    private static Instant instant(OffsetDateTime time) {
+    private static @Nullable Instant instant(@Nullable OffsetDateTime time) {
         return time == null ? null : time.toInstant();
     }
 
@@ -32,5 +34,5 @@ record NotificationResponse(UUID id, String type, String body, Instant occurredA
      *
      * @param nextCursor pass as {@code cursor} for the next page; {@code null} on the last page
      */
-    record Page(List<NotificationResponse> items, UUID nextCursor) {}
+    record Page(List<NotificationResponse> items, @Nullable UUID nextCursor) {}
 }

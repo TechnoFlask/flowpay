@@ -17,6 +17,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.JSONB;
+import org.jspecify.annotations.Nullable;
 
 /** The {@code idempotency_key} rows. Every method runs in the caller's transaction. */
 @RequiredArgsConstructor
@@ -24,8 +25,17 @@ final class IdempotencyStore {
 
     private final DSLContext dsl;
 
-    /** A committed key: its request's hash and the response to replay. */
-    record StoredKey(byte[] requestHash, Short status, JSONB body, JSONB headers) {}
+    /**
+     * A key as read: its request's hash and the response to replay. The response columns are
+     * nullable in the table, so they are here too; a committed key always has a status and headers.
+     *
+     * @param body null for a response without one
+     */
+    record StoredKey(
+            byte[] requestHash,
+            @Nullable Short status,
+            @Nullable JSONB body,
+            @Nullable JSONB headers) {}
 
     /**
      * Caps every lock wait in the rest of the transaction (ADR-0006): the wait on a concurrent
@@ -83,7 +93,8 @@ final class IdempotencyStore {
     }
 
     /** Stores the response on the key this transaction claimed. */
-    void saveResponse(UUID customerId, String key, short status, JSONB body, JSONB headers) {
+    void saveResponse(
+            UUID customerId, String key, short status, @Nullable JSONB body, JSONB headers) {
         int updated =
                 dsl.update(IDEMPOTENCY_KEY)
                         .set(RESPONSE_STATUS, status)

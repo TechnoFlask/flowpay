@@ -14,7 +14,6 @@ import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -74,7 +73,7 @@ class SendTransferLockOrderTest {
     }
 
     private SendTransfer.Result send(Wallet from, Wallet to) {
-        return sendTransfer.send(from.customerId(), to.handle(), inr("10"), Optional.empty());
+        return sendTransfer.send(from.customerId(), to.handle(), inr("10"), null);
     }
 
     private static Money inr(String amount) {

@@ -5,6 +5,7 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One money movement in a Wallet's Activity, as its owner may see it. The list shows what happened;
@@ -29,8 +30,8 @@ public record ActivityItem(
         Direction direction,
         Money amount,
         Status status,
-        String declineReason,
-        Handle counterpartyHandle,
+        @Nullable String declineReason,
+        @Nullable Handle counterpartyHandle,
         Instant occurredAt) {
 
     /** What moved the money. Pot movements join in M3. */
@@ -75,7 +76,7 @@ public record ActivityItem(
             UUID id,
             Money amount,
             Status status,
-            String shownReason,
+            @Nullable String shownReason,
             Handle recipientHandle,
             Instant occurredAt) {
         return new ActivityItem(
@@ -109,7 +110,7 @@ public record ActivityItem(
      * @param reason the decline, the owner's own to see, or null when Completed
      */
     public static ActivityItem funding(
-            UUID id, Money amount, Status status, String reason, Instant occurredAt) {
+            UUID id, Money amount, Status status, @Nullable String reason, Instant occurredAt) {
         return new ActivityItem(
                 id, Kind.FUNDING, Direction.IN, amount, status, reason, null, occurredAt);
     }

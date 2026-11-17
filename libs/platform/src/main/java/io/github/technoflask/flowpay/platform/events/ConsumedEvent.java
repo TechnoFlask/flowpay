@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.platform.events;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An event read from Kafka, as handed to an {@link EventHandler}.
@@ -16,4 +17,9 @@ import java.util.UUID;
  * @param payload the deserialized and validated payload
  */
 public record ConsumedEvent<T>(
-        UUID id, String type, int version, String subject, OffsetDateTime time, T payload) {}
+        UUID id,
+        String type,
+        int version,
+        String subject,
+        @Nullable OffsetDateTime time,
+        T payload) {}

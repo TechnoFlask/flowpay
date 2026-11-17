@@ -3,13 +3,14 @@ package io.github.technoflask.flowpay.wallet.activity.domain;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One page of a Wallet's Activity, newest first.
  *
  * @param next where the following page starts, or null when this is the last
  */
-public record ActivityPage(List<ActivityItem> items, ActivityPosition next) {
+public record ActivityPage(List<ActivityItem> items, @Nullable ActivityPosition next) {
 
     private static final Comparator<ActivityItem> NEWEST_FIRST =
             Comparator.comparing(ActivityItem::position, ActivityPosition.NEWEST_FIRST);

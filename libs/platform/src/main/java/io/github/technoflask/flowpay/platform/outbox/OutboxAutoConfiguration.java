@@ -92,7 +92,9 @@ public class OutboxAutoConfiguration {
         }
         Span span = currentTracer.currentSpan();
         if (span != null) {
-            currentPropagator.inject(span.context(), carrier, Map::put);
+            // The setter's carrier argument is nullable in Micrometer's API; ours never is.
+            currentPropagator.inject(
+                    span.context(), carrier, (ignored, key, value) -> carrier.put(key, value));
         }
     }
 }

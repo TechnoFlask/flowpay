@@ -1,12 +1,15 @@
 package io.github.technoflask.flowpay.platform;
 
+import io.github.technoflask.flowpay.platform.DatabaseFailureAnswers.Answer;
 import io.github.technoflask.flowpay.platform.Problems.Violation;
 import io.github.technoflask.flowpay.platform.authz.Decision.Deny;
 import io.github.technoflask.flowpay.platform.authz.PolicyDeniedException;
 import java.util.List;
+import java.util.Optional;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -49,7 +52,8 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler {
     private final DatabaseFailureAnswers databaseFailures;
 
     @ExceptionHandler(AuthenticationException.class)
-    ResponseEntity<Object> handleAuthentication(AuthenticationException ex, WebRequest request) {
+    @Nullable ResponseEntity<Object> handleAuthentication(
+            AuthenticationException ex, WebRequest request) {
         return respond(
                 ex,
                 Problems.of(
@@ -60,7 +64,8 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    ResponseEntity<Object> handleAccessDenied(AccessDeniedException ex, WebRequest request) {
+    @Nullable ResponseEntity<Object> handleAccessDenied(
+            AccessDeniedException ex, WebRequest request) {
         return respond(ex, PlatformProblems.forbidden("ACCESS_DENIED"), request);
     }
 
@@ -68,7 +73,8 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler {
      * ADR-0010: a concealed Deny looks exactly like a missing resource; a forbidden one says why.
      */
     @ExceptionHandler(PolicyDeniedException.class)
-    ResponseEntity<Object> handlePolicyDenied(PolicyDeniedException ex, WebRequest request) {
+    @Nullable ResponseEntity<Object> handlePolicyDenied(
+            PolicyDeniedException ex, WebRequest request) {
         Deny deny = ex.deny();
         ProblemDetail problem =
                 switch (deny.exposure()) {
@@ -80,19 +86,19 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** A database failure is answered by its kind; anything else is a logged 500. */
     @ExceptionHandler(Exception.class)
-    ResponseEntity<Object> handleUnexpected(Exception ex, WebRequest request) {
-        return databaseFailures
-                .answer(ex)
-                .map(answer -> respond(ex, answer.problem(), answer.headers(), request))
-                .orElseGet(
-                        () -> {
-                            log.error("Unhandled exception", ex);
-                            return respond(ex, PlatformProblems.internalError(), request);
-                        });
+    @Nullable ResponseEntity<Object> handleUnexpected(Exception ex, WebRequest request) {
+        // Not Optional.map: respond() is null once the response is committed, and map would
+        // turn that into "no answer" and log a database failure as unhandled.
+        Optional<Answer> answer = databaseFailures.answer(ex);
+        if (answer.isPresent()) {
+            return respond(ex, answer.get().problem(), answer.get().headers(), request);
+        }
+        log.error("Unhandled exception", ex);
+        return respond(ex, PlatformProblems.internalError(), request);
     }
 
     @Override
-    protected ResponseEntity<Object> handleMethodArgumentNotValid(
+    protected @Nullable ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex,
             HttpHeaders headers,
             HttpStatusCode status,
@@ -101,7 +107,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleHandlerMethodValidationException(
+    protected @Nullable ResponseEntity<Object> handleHandlerMethodValidationException(
             HandlerMethodValidationException ex,
             HttpHeaders headers,
             HttpStatusCode status,
@@ -109,19 +115,20 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler {
         return validationFailed(ex, ValidationViolations.of(ex), request);
     }
 
-    private ResponseEntity<Object> validationFailed(
+    private @Nullable ResponseEntity<Object> validationFailed(
             Exception ex, List<Violation> violations, WebRequest request) {
         ProblemDetail problem = PlatformProblems.validationFailed();
         problem.setProperty(Problems.ERRORS, violations);
         return respond(ex, problem, request);
     }
 
-    private ResponseEntity<Object> respond(
+    private @Nullable ResponseEntity<Object> respond(
             Exception ex, ProblemDetail problem, WebRequest request) {
         return respond(ex, problem, new HttpHeaders(), request);
     }
 
-    private ResponseEntity<Object> respond(
+    /** Null, as in Spring's handlers, when the response is already committed: nothing to write. */
+    private @Nullable ResponseEntity<Object> respond(
             Exception ex, ProblemDetail problem, HttpHeaders headers, WebRequest request) {
         return handleExceptionInternal(
                 ex, problem, headers, HttpStatusCode.valueOf(problem.getStatus()), request);

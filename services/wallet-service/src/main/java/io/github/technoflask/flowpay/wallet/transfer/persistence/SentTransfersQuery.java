@@ -19,6 +19,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -34,7 +35,7 @@ public class SentTransfersQuery {
 
     private final DSLContext dsl;
 
-    public List<ListedTransfer> page(UUID walletId, ActivityPosition before, int limit) {
+    public List<ListedTransfer> page(UUID walletId, @Nullable ActivityPosition before, int limit) {
         return dsl.select(
                         TRANSFER.ID,
                         TRANSFER.RECIPIENT_HANDLE,
@@ -71,7 +72,8 @@ public class SentTransfersQuery {
         };
     }
 
-    private static String shownToSender(String precise) {
+    /** Null for a Completed Transfer, which has no decline reason. */
+    private static @Nullable String shownToSender(@Nullable String precise) {
         return precise == null
                 ? null
                 : SenderDecline.reasonFor(TransferDeclineReason.valueOf(precise)).name();

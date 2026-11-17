@@ -79,7 +79,7 @@ class GetCurrentKycApplicationTest {
         assertThat(found.application().id()).isEqualTo(id);
         assertThat(found.application().status()).isEqualTo(KycStatus.SUBMITTED);
         assertThat(found.reviewRequired()).isFalse();
-        assertThat(found.canResubmitAt()).isEmpty();
+        assertThat(found.canResubmitAt()).isNull();
     }
 
     @Test
@@ -98,7 +98,7 @@ class GetCurrentKycApplicationTest {
         var found = current.handle(customer).orElseThrow();
 
         assertThat(found.application().id()).isEqualTo(id);
-        assertThat(found.canResubmitAt()).contains(decided.plus(Duration.ofHours(1)));
+        assertThat(found.canResubmitAt()).isEqualTo(decided.plus(Duration.ofHours(1)));
         assertThat(found.reviewRequired()).isFalse();
     }
 
@@ -108,14 +108,14 @@ class GetCurrentKycApplicationTest {
         reject(4, decided);
 
         assertThat(current.handle(customer).orElseThrow().canResubmitAt())
-                .contains(decided.plus(Duration.ofDays(7)));
+                .isEqualTo(decided.plus(Duration.ofDays(7)));
     }
 
     @Test
     void hasNoResubmitTimeOnceTheCooldownIsOver() {
         reject(1, NOW_MICROS.minus(Duration.ofHours(2)));
 
-        assertThat(current.handle(customer).orElseThrow().canResubmitAt()).isEmpty();
+        assertThat(current.handle(customer).orElseThrow().canResubmitAt()).isNull();
     }
 
     @Test
@@ -125,7 +125,7 @@ class GetCurrentKycApplicationTest {
         var found = current.handle(customer).orElseThrow();
 
         assertThat(found.reviewRequired()).isTrue();
-        assertThat(found.canResubmitAt()).isEmpty();
+        assertThat(found.canResubmitAt()).isNull();
     }
 
     @Test

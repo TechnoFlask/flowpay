@@ -16,6 +16,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -31,7 +32,7 @@ public class ReceivedTransfersQuery {
 
     private final DSLContext dsl;
 
-    public List<ListedTransfer> page(UUID walletId, ActivityPosition before, int limit) {
+    public List<ListedTransfer> page(UUID walletId, @Nullable ActivityPosition before, int limit) {
         return dsl.select(
                         TRANSFER.ID,
                         TRANSFER.SENDER_HANDLE,

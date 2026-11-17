@@ -8,4 +8,7 @@
  * <p>Payloads never carry PII. Amounts travel as JSON strings (ADR-0004). A breaking change is a
  * new version of the type ({@code ce_eventversion}), not an edit of an existing record.
  */
+@NullMarked
 package io.github.technoflask.flowpay.contracts;
+
+import org.jspecify.annotations.NullMarked;

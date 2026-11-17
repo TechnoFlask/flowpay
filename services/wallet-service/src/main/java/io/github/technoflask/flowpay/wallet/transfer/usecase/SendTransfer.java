@@ -28,6 +28,7 @@ import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -122,7 +123,7 @@ public class SendTransfer {
 
     /**
      * @param amount positive; the API validates it first
-     * @param note the sender's note, or empty
+     * @param note the sender's note, or null for none
      * @throws WalletNotProvisionedException if the caller has no Wallet
      * @throws HandleNotFoundException if no Wallet has this Handle as its current one
      * @throws SelfTransferException if the Handle is the caller's own
@@ -131,7 +132,7 @@ public class SendTransfer {
      */
     @Transactional
     public Result send(
-            UUID customerId, Handle recipientHandle, Money amount, Optional<TransferNote> note) {
+            UUID customerId, Handle recipientHandle, Money amount, @Nullable TransferNote note) {
         requirePositive(amount);
         Parties parties = findParties(customerId, recipientHandle);
         Optional<TransferDecline> tooLarge =
@@ -220,7 +221,7 @@ public class SendTransfer {
             Parties parties,
             LockedAccounts accounts,
             Money amount,
-            Optional<TransferNote> note,
+            @Nullable TransferNote note,
             Instant now) {
         JournalEntry entry =
                 JournalEntry.move(
@@ -245,7 +246,7 @@ public class SendTransfer {
     private Declined decline(
             Parties parties,
             Money amount,
-            Optional<TransferNote> note,
+            @Nullable TransferNote note,
             TransferDecline decline,
             Instant now) {
         Transfer transfer =

@@ -7,6 +7,7 @@ import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An {@link ActivityPosition} as the API's opaque cursor: base64url of {@code instant|uuid}. The
@@ -62,7 +63,7 @@ final class ActivityCursor {
      *
      * @throws IllegalArgumentException if it is not valid; {@link ValidCursor} refuses those first
      */
-    static ActivityPosition positionOf(String cursor) {
+    static @Nullable ActivityPosition positionOf(@Nullable String cursor) {
         if (cursor == null) {
             return null;
         }

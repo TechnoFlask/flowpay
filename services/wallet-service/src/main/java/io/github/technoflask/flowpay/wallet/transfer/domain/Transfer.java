@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Money moved from one Customer's Main Balance to another's: Completed, with the one Journal Entry
@@ -35,10 +36,10 @@ public record Transfer(
         Handle recipientHandle,
         Money amount,
         TransferStatus status,
-        TransferDeclineReason declineReason,
-        Money limitValue,
-        TransferNote note,
-        UUID journalEntryId,
+        @Nullable TransferDeclineReason declineReason,
+        @Nullable Money limitValue,
+        @Nullable TransferNote note,
+        @Nullable UUID journalEntryId,
         Instant createdAt) {
 
     public Transfer {
@@ -61,7 +62,7 @@ public record Transfer(
         boolean completed = status == TransferStatus.COMPLETED;
         boolean hasJournalEntry = journalEntryId != null;
         boolean hasDeclineReason = declineReason != null;
-        boolean declinedByLimit = hasDeclineReason && declineReason.isLimit();
+        boolean declinedByLimit = declineReason != null && declineReason.isLimit();
         // ck_transfer_outcome
         if (completed != hasJournalEntry || completed == hasDeclineReason) {
             throw new IllegalArgumentException(
@@ -83,7 +84,7 @@ public record Transfer(
             Wallet sender,
             Wallet recipient,
             Money amount,
-            Optional<TransferNote> note,
+            @Nullable TransferNote note,
             UUID journalEntryId,
             Instant now) {
         return new Transfer(
@@ -96,7 +97,7 @@ public record Transfer(
                 TransferStatus.COMPLETED,
                 null,
                 null,
-                note.orElse(null),
+                note,
                 Objects.requireNonNull(journalEntryId, "journalEntryId"),
                 now);
     }
@@ -106,7 +107,7 @@ public record Transfer(
             Wallet sender,
             Wallet recipient,
             Money amount,
-            Optional<TransferNote> note,
+            @Nullable TransferNote note,
             TransferDecline decline,
             Instant now) {
         return new Transfer(
@@ -119,7 +120,7 @@ public record Transfer(
                 TransferStatus.DECLINED,
                 decline.reason(),
                 decline.limitValue(),
-                note.orElse(null),
+                note,
                 null,
                 now);
     }

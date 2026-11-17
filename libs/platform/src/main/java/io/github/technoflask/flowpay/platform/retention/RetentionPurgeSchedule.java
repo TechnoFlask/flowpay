@@ -5,6 +5,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.SmartLifecycle;
 
 /**
@@ -23,7 +24,9 @@ public class RetentionPurgeSchedule implements SmartLifecycle {
     private final RetentionPurge purge;
     private final Duration interval;
     private final Duration startupDelay;
-    private ScheduledExecutorService executor;
+
+    /** Null while stopped. */
+    private @Nullable ScheduledExecutorService executor;
 
     public RetentionPurgeSchedule(RetentionPurge purge, Duration interval) {
         this(purge, interval, Duration.ofMinutes(STARTUP_DELAY_MINUTES));
@@ -38,11 +41,12 @@ public class RetentionPurgeSchedule implements SmartLifecycle {
 
     @Override
     public synchronized void start() {
-        executor =
+        ScheduledExecutorService started =
                 Executors.newSingleThreadScheduledExecutor(
                         Thread.ofPlatform().name(purge.table() + "-purge").daemon().factory());
-        executor.scheduleWithFixedDelay(
+        started.scheduleWithFixedDelay(
                 this::runOnce, startupDelay.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
+        executor = started;
     }
 
     @Override

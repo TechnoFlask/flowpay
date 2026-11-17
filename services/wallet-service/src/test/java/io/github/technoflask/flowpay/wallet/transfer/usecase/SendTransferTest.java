@@ -29,7 +29,6 @@ import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -214,12 +213,7 @@ class SendTransferTest {
         int before = dsl.fetchCount(TRANSFER, TRANSFER.RECIPIENT_WALLET_ID.eq(ravi.id()));
 
         assertThatThrownBy(
-                        () ->
-                                sendTransfer.send(
-                                        UUID.randomUUID(),
-                                        ravi.handle(),
-                                        inr("1"),
-                                        Optional.empty()))
+                        () -> sendTransfer.send(UUID.randomUUID(), ravi.handle(), inr("1"), null))
                 .isInstanceOf(WalletNotProvisionedException.class);
 
         assertThat(dsl.fetchCount(TRANSFER, TRANSFER.RECIPIENT_WALLET_ID.eq(ravi.id())))
@@ -267,7 +261,8 @@ class SendTransferTest {
     }
 
     private SendTransfer.Result send(Wallet from, Handle to, String amount, String note) {
-        return sendTransfer.send(from.customerId(), to, inr(amount), TransferNote.fromInput(note));
+        return sendTransfer.send(
+                from.customerId(), to, inr(amount), TransferNote.fromInput(note).orElse(null));
     }
 
     private void fund(Wallet wallet, String amount) {

@@ -7,4 +7,7 @@
  * that only reads them (notification-service) keeps its own lenient parsing and can't be broken
  * when a producer starts holding a new currency.
  */
+@NullMarked
 package io.github.technoflask.flowpay.money;
+
+import org.jspecify.annotations.NullMarked;

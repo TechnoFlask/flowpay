@@ -55,7 +55,8 @@ final class DatabaseFailureAnswers {
             return Optional.of(constraintViolated(ex, violation.get()));
         }
         String sqlState = sqlState(ex);
-        if (LOCK_NOT_AVAILABLE.equals(sqlState) || DEADLOCK_DETECTED.equals(sqlState)) {
+        if (sqlState != null
+                && (sqlState.equals(LOCK_NOT_AVAILABLE) || sqlState.equals(DEADLOCK_DETECTED))) {
             return Optional.of(lockFailure(ex, sqlState));
         }
         if (isDatabaseError(ex)) {

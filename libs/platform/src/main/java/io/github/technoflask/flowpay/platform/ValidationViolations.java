@@ -3,6 +3,8 @@ package io.github.technoflask.flowpay.platform;
 import io.github.technoflask.flowpay.platform.Problems.Violation;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
@@ -52,17 +54,27 @@ final class ValidationViolations {
                         error ->
                                 violations.add(
                                         Violation.atParameter(
-                                                parameter.getParameterName(),
-                                                error.getDefaultMessage())));
+                                                parameterName(parameter), detail(error))));
         return violations;
     }
 
     private static Violation violation(ObjectError error, MethodParameter parameter) {
         String field = error instanceof FieldError fieldError ? fieldError.getField() : "";
         if (parameter.hasParameterAnnotation(RequestBody.class)) {
-            return Violation.atPointer(Violation.pointerFor(field), error.getDefaultMessage());
+            return Violation.atPointer(Violation.pointerFor(field), detail(error));
         }
-        String name = field.isEmpty() ? parameter.getParameterName() : field;
-        return Violation.atParameter(name, error.getDefaultMessage());
+        String name = field.isEmpty() ? parameterName(parameter) : field;
+        return Violation.atParameter(name, detail(error));
+    }
+
+    /** Every constraint has a message; Spring's API still allows none. */
+    private static String detail(MessageSourceResolvable error) {
+        return Objects.requireNonNullElse(error.getDefaultMessage(), "is invalid");
+    }
+
+    /** Known since the build compiles with {@code -parameters}; the index is a fallback only. */
+    private static String parameterName(MethodParameter parameter) {
+        return Objects.requireNonNullElse(
+                parameter.getParameterName(), "arg" + parameter.getParameterIndex());
     }
 }

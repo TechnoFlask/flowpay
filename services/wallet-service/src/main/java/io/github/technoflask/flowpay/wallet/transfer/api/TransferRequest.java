@@ -7,7 +7,7 @@ import io.github.technoflask.flowpay.wallet.wallet.api.AmountInput;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
@@ -29,7 +29,7 @@ record TransferRequest(
                 String amount,
         @NotNull @Pattern(regexp = AmountInput.CURRENCY_PATTERN, message = "must be INR")
                 String currency,
-        @ValidNote String note) {
+        @ValidNote @Nullable String note) {
 
     /**
      * A Handle as typed: any case, surrounding spaces allowed, {@code @flowpay} required.
@@ -46,7 +46,8 @@ record TransferRequest(
         return Money.parse(amount, Currency.valueOf(currency));
     }
 
-    Optional<TransferNote> transferNote() {
-        return TransferNote.fromInput(note);
+    /** The note, trimmed; null for none or a blank one. */
+    @Nullable TransferNote transferNote() {
+        return TransferNote.fromInput(note).orElse(null);
     }
 }

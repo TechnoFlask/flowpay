@@ -5,6 +5,7 @@ import io.github.technoflask.flowpay.notification.inbox.persistence.Notification
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 /** A page of the Customer's Inbox, newest first. A read-only view (ADR-0005). */
@@ -17,7 +18,7 @@ public class ListNotifications {
     /**
      * @param before the previous page's {@link Page#nextCursor()}, or {@code null} for the first
      */
-    public Page list(UUID customerId, UUID before, int limit) {
+    public Page list(UUID customerId, @Nullable UUID before, int limit) {
         // One extra row says whether another page follows, without a count.
         List<Notification> rows = notifications.page(customerId, before, limit + 1);
         if (rows.size() <= limit) {
@@ -30,5 +31,5 @@ public class ListNotifications {
     /**
      * @param nextCursor the last item's ID when more follow, else {@code null}
      */
-    public record Page(List<Notification> items, UUID nextCursor) {}
+    public record Page(List<Notification> items, @Nullable UUID nextCursor) {}
 }

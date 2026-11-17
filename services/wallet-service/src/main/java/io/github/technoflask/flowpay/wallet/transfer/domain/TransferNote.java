@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.wallet.transfer.domain;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The sender's note to the recipient: at most {@value #MAX_CHARACTERS} characters, trimmed, with no
@@ -26,7 +27,7 @@ public record TransferNote(String value) {
      *
      * @throws IllegalArgumentException if it is too long or has a control character or line break
      */
-    public static Optional<TransferNote> fromInput(String input) {
+    public static Optional<TransferNote> fromInput(@Nullable String input) {
         if (input == null || input.isBlank()) {
             return Optional.empty();
         }
@@ -37,11 +38,11 @@ public record TransferNote(String value) {
      * What is wrong with a sender's input once trimmed, or null if it makes a note (or none). For
      * the API's validation, which answers before anything is written.
      */
-    public static String problemWithInput(String input) {
+    public static @Nullable String problemWithInput(@Nullable String input) {
         return input == null || input.isBlank() ? null : problem(input.strip());
     }
 
-    private static String problem(String value) {
+    private static @Nullable String problem(String value) {
         if (value.isEmpty() || !value.strip().equals(value)) {
             return "be trimmed and not blank";
         }

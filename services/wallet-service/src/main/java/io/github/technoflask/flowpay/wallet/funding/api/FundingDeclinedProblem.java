@@ -1,8 +1,10 @@
 package io.github.technoflask.flowpay.wallet.funding.api;
 
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
+import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 
@@ -19,24 +21,28 @@ final class FundingDeclinedProblem {
         ProblemDetail problem =
                 Problems.of(
                         HttpStatus.UNPROCESSABLE_CONTENT,
-                        funding.declineReason().name(),
+                        funding.requireDeclineReason().name(),
                         detail(funding));
         problem.setProperty("fundingId", funding.id());
-        if (funding.limitValue() != null) {
-            problem.setProperty("limitValue", MoneyResponse.of(funding.limitValue()));
+        Money limitValue = funding.limitValue();
+        if (limitValue != null) {
+            problem.setProperty("limitValue", MoneyResponse.of(limitValue));
         }
         return problem;
     }
 
     private static String detail(Funding funding) {
-        return switch (funding.declineReason()) {
+        return switch (funding.requireDeclineReason()) {
             case WALLET_NOT_OPEN -> "Your Wallet is not open, so money cannot be added to it.";
-            case WALLET_BALANCE_CAP_EXCEEDED ->
-                    "Your Wallet would hold more than its Balance Cap of "
-                            + funding.limitValue().toPlainString()
-                            + " "
-                            + funding.limitValue().currency()
-                            + ".";
+            case WALLET_BALANCE_CAP_EXCEEDED -> {
+                // The constructor guarantees a Balance Cap decline carries the cap.
+                Money cap = Objects.requireNonNull(funding.limitValue(), "limitValue");
+                yield "Your Wallet would hold more than its Balance Cap of "
+                        + cap.toPlainString()
+                        + " "
+                        + cap.currency()
+                        + ".";
+            }
         };
     }
 }

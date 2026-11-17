@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.wallet.activity.domain;
 
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One kind of money movement, as Activity needs it. Activity states what it needs; the feature that
@@ -24,5 +25,5 @@ public interface ActivitySource {
     /**
      * @param before the position of the last item already shown, or null for the newest
      */
-    List<ActivityItem> page(UUID walletId, ActivityPosition before, int limit);
+    List<ActivityItem> page(UUID walletId, @Nullable ActivityPosition before, int limit);
 }

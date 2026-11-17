@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.notification.inbox.domain;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A Notification in a Customer's Inbox, as read back.
@@ -14,4 +15,4 @@ public record Notification(
         NotificationType type,
         String body,
         OffsetDateTime occurredAt,
-        OffsetDateTime readAt) {}
+        @Nullable OffsetDateTime readAt) {}

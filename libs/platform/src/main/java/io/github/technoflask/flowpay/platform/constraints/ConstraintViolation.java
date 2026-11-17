@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
 import org.springframework.util.ClassUtils;
@@ -32,7 +33,8 @@ import org.springframework.util.ClassUtils;
  * @param constraint null when Postgres names none (a NOT NULL violation names the column)
  * @param table null when Postgres names none
  */
-public record ConstraintViolation(String sqlState, String constraint, String table) {
+public record ConstraintViolation(
+        String sqlState, @Nullable String constraint, @Nullable String table) {
 
     /** Services bring the driver; the platform compiles against it but does not ship it. */
     private static final boolean DRIVER_PRESENT =

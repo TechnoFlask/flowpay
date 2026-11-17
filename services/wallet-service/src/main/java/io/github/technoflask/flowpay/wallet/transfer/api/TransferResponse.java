@@ -1,11 +1,14 @@
 package io.github.technoflask.flowpay.wallet.transfer.api;
 
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.GetTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A Transfer from the caller's side. Data only: the app writes the wording.
@@ -22,26 +25,26 @@ record TransferResponse(
         String direction,
         String counterpartyHandle,
         MoneyResponse amount,
-        String note,
+        @Nullable String note,
         String status,
-        String declineReason,
-        MoneyResponse limitValue,
+        @Nullable String declineReason,
+        @Nullable MoneyResponse limitValue,
         Instant createdAt) {
 
     static TransferResponse of(GetTransfer.View view) {
         Transfer transfer = view.transfer();
-        SenderDecline decline = view.decline().orElse(null);
+        TransferNote note = transfer.note();
+        SenderDecline decline = view.decline();
+        Money limitValue = decline == null ? null : decline.limitValue();
         return new TransferResponse(
                 transfer.id(),
                 view.direction().name(),
                 view.counterpartyHandle().value(),
                 MoneyResponse.of(transfer.amount()),
-                transfer.note() == null ? null : transfer.note().value(),
+                note == null ? null : note.value(),
                 transfer.status().name(),
                 decline == null ? null : decline.reason().name(),
-                decline == null || decline.limitValue() == null
-                        ? null
-                        : MoneyResponse.of(decline.limitValue()),
+                limitValue == null ? null : MoneyResponse.of(limitValue),
                 transfer.createdAt());
     }
 

@@ -18,7 +18,6 @@ import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -138,7 +137,7 @@ class ActivitySourceContractTest {
     }
 
     private void send(Wallet from, Wallet to, String amount) {
-        sendTransfer.send(from.customerId(), to.handle(), TestMoney.inr(amount), Optional.empty());
+        sendTransfer.send(from.customerId(), to.handle(), TestMoney.inr(amount), null);
     }
 
     private static String name(ActivitySource source) {

@@ -26,8 +26,8 @@ import org.springframework.stereotype.Repository;
  * The Transfers a Wallet sent, Completed and Declined, for its Activity, served by {@code
  * ix_transfer_sender}. A Declined one shows its reason only through {@link
  * SenderDecline#reasonFor}, the mapping the Transfer's own endpoint and event use: a sender never
- * learns the recipient's precise reason. Each row carries its parties for the {@code VIEW_TRANSFER}
- * policy.
+ * learns the recipient's precise reason. Each row carries its parties and status, for the use case
+ * to check.
  */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -51,7 +51,7 @@ public class SentTransfersQuery {
                 .and(ActivityPaging.olderThan(TRANSFER.CREATED_AT, TRANSFER.ID, before))
                 .orderBy(ActivityPaging.newestFirst(TRANSFER.CREATED_AT, TRANSFER.ID))
                 .limit(limit)
-                .fetch(row -> new ListedTransfer(item(row), TransferParties.resource(row)));
+                .fetch(row -> TransferParties.listed(item(row), row));
     }
 
     private static ActivityItem item(Record row) {

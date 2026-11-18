@@ -3,7 +3,9 @@ package io.github.technoflask.flowpay.wallet.transfer.usecase;
 import io.github.technoflask.flowpay.platform.Authorizer;
 import io.github.technoflask.flowpay.platform.authz.Action;
 import io.github.technoflask.flowpay.platform.authz.Decision;
+import io.github.technoflask.flowpay.platform.authz.TransferResource;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.ListedTransfer;
 import java.util.List;
 import lombok.AccessLevel;
@@ -28,8 +30,9 @@ class ShownTransfers {
     }
 
     private ActivityItem shown(ListedTransfer listed) {
-        if (authorizer.decide(Action.VIEW_TRANSFER, listed.resource())
-                instanceof Decision.Deny deny) {
+        TransferResource resource = resourceOf(listed);
+        Decision decision = authorizer.decide(Action.VIEW_TRANSFER, resource);
+        if (decision instanceof Decision.Deny deny) {
             throw new IllegalStateException(
                     "Transfer "
                             + listed.item().id()
@@ -37,5 +40,12 @@ class ShownTransfers {
                             + deny.reason());
         }
         return listed.item();
+    }
+
+    /** What the {@link Action#VIEW_TRANSFER} policy decides on. */
+    private static TransferResource resourceOf(ListedTransfer listed) {
+        boolean completed = listed.status() == TransferStatus.COMPLETED;
+        return new TransferResource(
+                listed.senderCustomerId(), listed.recipientCustomerId(), completed);
     }
 }

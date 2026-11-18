@@ -1,12 +1,13 @@
 package io.github.technoflask.flowpay.wallet.transfer.persistence;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Transfer.TRANSFER;
-import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
+import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.RECIPIENT;
+import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.SENDER;
+import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.TRANSFER_WITH_PARTIES;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
-import io.github.technoflask.flowpay.wallet.jooq.tables.Wallet;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
@@ -17,6 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Repository;
@@ -67,23 +69,23 @@ public class TransferRepository {
      * see.
      */
     public Optional<WithParties> findForParty(UUID transferId, UUID customerId) {
-        Wallet sender = WALLET.as("sender");
-        Wallet recipient = WALLET.as("recipient");
+        Condition isThisTransfer = TRANSFER.ID.eq(transferId);
+        Condition callerIsAParty =
+                SENDER.CUSTOMER_ID.eq(customerId).or(RECIPIENT.CUSTOMER_ID.eq(customerId));
         return dsl.select(TRANSFER.asterisk())
-                .select(sender.CUSTOMER_ID, recipient.CUSTOMER_ID)
-                .from(TRANSFER)
-                .join(sender)
-                .on(sender.ID.eq(TRANSFER.SENDER_WALLET_ID))
-                .join(recipient)
-                .on(recipient.ID.eq(TRANSFER.RECIPIENT_WALLET_ID))
-                .where(TRANSFER.ID.eq(transferId))
-                .and(sender.CUSTOMER_ID.eq(customerId).or(recipient.CUSTOMER_ID.eq(customerId)))
-                .fetchOptional(
-                        row ->
-                                new WithParties(
-                                        transfer(row),
-                                        row.get(sender.CUSTOMER_ID),
-                                        row.get(recipient.CUSTOMER_ID)));
+                .select(SENDER.CUSTOMER_ID, RECIPIENT.CUSTOMER_ID)
+                .from(TRANSFER_WITH_PARTIES)
+                .where(isThisTransfer)
+                .and(callerIsAParty)
+                .fetchOptional(TransferRepository::withParties);
+    }
+
+    /** The row selected by {@link #findForParty}: the Transfer and both parties' Customers. */
+    private static WithParties withParties(Record row) {
+        Transfer transfer = transfer(row);
+        UUID senderCustomerId = row.get(SENDER.CUSTOMER_ID);
+        UUID recipientCustomerId = row.get(RECIPIENT.CUSTOMER_ID);
+        return new WithParties(transfer, senderCustomerId, recipientCustomerId);
     }
 
     private static Transfer transfer(Record row) {

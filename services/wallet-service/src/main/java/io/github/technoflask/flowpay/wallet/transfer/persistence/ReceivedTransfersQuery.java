@@ -48,7 +48,7 @@ public class ReceivedTransfersQuery {
                 .and(ActivityPaging.olderThan(TRANSFER.CREATED_AT, TRANSFER.ID, before))
                 .orderBy(ActivityPaging.newestFirst(TRANSFER.CREATED_AT, TRANSFER.ID))
                 .limit(limit)
-                .fetch(row -> new ListedTransfer(item(row), TransferParties.resource(row)));
+                .fetch(row -> TransferParties.listed(item(row), row));
     }
 
     private static ActivityItem item(Record row) {

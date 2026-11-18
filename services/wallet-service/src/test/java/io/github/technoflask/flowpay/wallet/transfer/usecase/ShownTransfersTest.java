@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import io.github.technoflask.flowpay.platform.Authorizer;
-import io.github.technoflask.flowpay.platform.authz.TransferResource;
 import io.github.technoflask.flowpay.wallet.TestCallers;
 import io.github.technoflask.flowpay.wallet.TestMoney;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.ListedTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.time.Clock;
@@ -45,7 +45,7 @@ class ShownTransfersTest {
     @Test
     void showsWhatThePolicyAllows() {
         ListedTransfer completed =
-                new ListedTransfer(RECEIVED, new TransferResource(SENDER, RECIPIENT, true));
+                new ListedTransfer(RECEIVED, SENDER, RECIPIENT, TransferStatus.COMPLETED);
 
         assertThat(shown.items(List.of(completed))).containsExactly(RECEIVED);
     }
@@ -54,7 +54,7 @@ class ShownTransfersTest {
     @Test
     void refusesThePageWhenAQueryListedWhatThePolicyDenies() {
         ListedTransfer declined =
-                new ListedTransfer(RECEIVED, new TransferResource(SENDER, RECIPIENT, false));
+                new ListedTransfer(RECEIVED, SENDER, RECIPIENT, TransferStatus.DECLINED);
 
         assertThatIllegalStateException()
                 .isThrownBy(() -> shown.items(List.of(declined)))
@@ -65,7 +65,7 @@ class ShownTransfersTest {
     void refusesATransferOfSomeoneElses() {
         ListedTransfer strangers =
                 new ListedTransfer(
-                        RECEIVED, new TransferResource(UUID.randomUUID(), UUID.randomUUID(), true));
+                        RECEIVED, UUID.randomUUID(), UUID.randomUUID(), TransferStatus.COMPLETED);
 
         assertThatIllegalStateException()
                 .isThrownBy(() -> shown.items(List.of(strangers)))

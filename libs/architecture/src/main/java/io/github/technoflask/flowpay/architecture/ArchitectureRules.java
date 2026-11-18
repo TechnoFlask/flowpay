@@ -21,6 +21,9 @@ public final class ArchitectureRules {
     /** Where the jooq-codegen convention plugin puts each service's generated classes. */
     public static final String GENERATED_JOOQ = "io.github.technoflask.flowpay.*.jooq..";
 
+    private static final String AUTHZ = "io.github.technoflask.flowpay.platform.authz..";
+    private static final String AUTHORIZER = "io.github.technoflask.flowpay.platform.Authorizer";
+
     @ArchTest
     public static final ArchRule domainIsPlainJava =
             noClasses()
@@ -42,6 +45,25 @@ public final class ArchitectureRules {
                     .dependOnClassesThat()
                     .resideInAPackage(GENERATED_JOOQ)
                     .because("only persistence maps between domain objects and rows (ADR-0005)");
+
+    /**
+     * Persistence returns facts from the database; the use case decides what an authorization
+     * policy reads and asks it. Neither seam then knows how the other is built: swapping jOOQ never
+     * touches authorization, and a new policy input never changes a query's return type.
+     */
+    @ArchTest
+    public static final ArchRule persistenceKnowsNoAuthorization =
+            noClasses()
+                    .that()
+                    .resideInAPackage("..persistence..")
+                    .should()
+                    .dependOnClassesThat()
+                    .resideInAPackage(AUTHZ)
+                    .orShould()
+                    .dependOnClassesThat()
+                    .haveFullyQualifiedName(AUTHORIZER)
+                    .because("use cases turn persisted facts into what a policy reads (ADR-0010)")
+                    .allowEmptyShould(true);
 
     /**
      * Request and response shapes live in {@code api.dto}, a sub-package, so they are public; this

@@ -75,19 +75,21 @@ public class GetTransfer {
      */
     @Transactional(readOnly = true)
     public Optional<View> get(UUID customerId, UUID transferId) {
-        return transfers
-                .findForParty(transferId, customerId)
-                .map(
-                        found -> {
-                            Transfer transfer = found.transfer();
-                            authorizer.enforce(
-                                    Action.VIEW_TRANSFER,
-                                    new TransferResource(
-                                            found.senderCustomerId(),
-                                            found.recipientCustomerId(),
-                                            transfer.isCompleted()));
-                            return view(found, customerId);
-                        });
+        Optional<WithParties> found = transfers.findForParty(transferId, customerId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        WithParties transfer = found.get();
+        authorizer.enforce(Action.VIEW_TRANSFER, resourceOf(transfer));
+        return Optional.of(view(transfer, customerId));
+    }
+
+    /** What the {@link Action#VIEW_TRANSFER} policy decides on. */
+    private static TransferResource resourceOf(WithParties found) {
+        return new TransferResource(
+                found.senderCustomerId(),
+                found.recipientCustomerId(),
+                found.transfer().isCompleted());
     }
 
     private static View view(WithParties found, UUID customerId) {

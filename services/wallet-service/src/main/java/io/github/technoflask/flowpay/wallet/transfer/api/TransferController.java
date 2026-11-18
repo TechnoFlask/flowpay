@@ -5,13 +5,16 @@ import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.platform.idempotency.Idempotent;
 import io.github.technoflask.flowpay.wallet.transfer.api.dto.TransferRequest;
 import io.github.technoflask.flowpay.wallet.transfer.api.dto.TransferResponse;
+import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.GetTransfer;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -46,17 +49,26 @@ class TransferController {
     @PostMapping
     ResponseEntity<?> send(
             @CurrentCustomerId UUID customerId, @Valid @RequestBody TransferRequest request) {
-        return switch (sendTransfer.send(
-                customerId, request.handle(), request.money(), request.transferNote())) {
-            case SendTransfer.Completed completed ->
-                    ResponseEntity.created(URI.create("/v1/transfers/" + completed.transfer().id()))
-                            .body(TransferResponse.sent(completed.transfer()));
-            case SendTransfer.Declined declined ->
-                    ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
-                            .body(
-                                    TransferDeclinedProblem.of(
-                                            declined.transfer(), declined.decline()));
+        SendTransfer.Result result =
+                sendTransfer.send(
+                        customerId, request.handle(), request.money(), request.transferNote());
+        return switch (result) {
+            case SendTransfer.Completed completed -> completedAnswer(completed.transfer());
+            case SendTransfer.Declined declined -> declinedAnswer(declined);
         };
+    }
+
+    /** 201, with the new Transfer's URL in {@code Location}. */
+    private static ResponseEntity<TransferResponse> completedAnswer(Transfer transfer) {
+        URI location = URI.create("/v1/transfers/" + transfer.id());
+        TransferResponse body = TransferResponse.sent(transfer);
+        return ResponseEntity.created(location).body(body);
+    }
+
+    /** 422, with what the sender may be told about why. */
+    private static ResponseEntity<ProblemDetail> declinedAnswer(SendTransfer.Declined declined) {
+        ProblemDetail problem = TransferDeclinedProblem.of(declined.transfer(), declined.decline());
+        return ResponseEntity.unprocessableContent().body(problem);
     }
 
     /**
@@ -65,12 +77,11 @@ class TransferController {
      */
     @GetMapping("/{id}")
     ResponseEntity<?> get(@CurrentCustomerId UUID customerId, @PathVariable UUID id) {
-        return getTransfer
-                .get(customerId, id)
-                .<ResponseEntity<?>>map(view -> ResponseEntity.ok(TransferResponse.of(view)))
-                .orElseGet(
-                        () ->
-                                ResponseEntity.status(HttpStatus.NOT_FOUND)
-                                        .body(Problems.notFound()));
+        Optional<GetTransfer.View> view = getTransfer.get(customerId, id);
+        if (view.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Problems.notFound());
+        }
+        TransferResponse body = TransferResponse.of(view.get());
+        return ResponseEntity.ok(body);
     }
 }

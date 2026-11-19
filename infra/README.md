@@ -7,12 +7,22 @@ docker compose -f infra/compose.yaml up -d --wait
 
 | Service | Host address | Notes |
 |---|---|---|
-| Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`; roles `<db>_migrator`, `<db>_app`, `<db>_debezium` |
+| Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `payment`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |
 | Kafka (KRaft) | `localhost:9094` | `kafka:9092` inside the compose network |
 | Kafka Connect + Debezium | `http://localhost:9083` | Connectors `kyc-outbox`, `wallet-outbox` |
+| Temporal | `127.0.0.1:7233` (gRPC) | `temporal:7233` inside the compose network; namespace `default`. Loopback only: clients are not authenticated |
+| Temporal UI | `http://localhost:9233` | Workflows, their histories and the workers polling each task queue |
 | Keycloak | `http://localhost:9080` | Admin console: `admin` / `KEYCLOAK_ADMIN_PASSWORD` |
 | Grafana | `http://localhost:3000` | Tempo, Loki and Prometheus are preconfigured; dashboard FlowPay → Outbox relay |
 | OTLP | `localhost:4317` (gRPC), `localhost:4318` (HTTP) | |
+
+## Temporal (ADR-0013)
+
+On `up`, `temporal-schema` creates or upgrades Temporal's tables with Temporal's own schema tool (`temporal/setup-schema.sh`), the server starts, then `temporal-namespace` registers the `default` namespace. Both jobs are safe to re-run.
+
+The server and UI publish their ports on `127.0.0.1` only. Workers and clients connect without mTLS and Temporal's Authorizer is off, so anyone who reaches port 7233 could call any activity; the network boundary is the only guard locally.
+
+The init script that creates the databases and roles runs only on an empty `postgres-data` volume. A volume created before Temporal and payment-service were added lacks them: recreate it with `docker compose -f infra/compose.yaml down -v` (this deletes all local data).
 
 ## Outbox relay (ADR-0002)
 

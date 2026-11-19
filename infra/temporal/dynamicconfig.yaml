@@ -1,0 +1,3 @@
+# Temporal's dynamic configuration (settings it re-reads every minute). The server requires the
+# file; FlowPay changes no defaults yet.
+{}

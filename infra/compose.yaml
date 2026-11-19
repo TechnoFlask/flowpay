@@ -36,6 +36,9 @@ services:
       NOTIFICATION_MIGRATOR_PASSWORD: ${NOTIFICATION_MIGRATOR_PASSWORD:?}
       NOTIFICATION_APP_PASSWORD: ${NOTIFICATION_APP_PASSWORD:?}
       NOTIFICATION_DEBEZIUM_PASSWORD: ${NOTIFICATION_DEBEZIUM_PASSWORD:?}
+      PAYMENT_MIGRATOR_PASSWORD: ${PAYMENT_MIGRATOR_PASSWORD:?}
+      PAYMENT_APP_PASSWORD: ${PAYMENT_APP_PASSWORD:?}
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -165,6 +168,15 @@ services:
     volumes:
       - ../services/notification-service/src/main/resources/db/migration:/flyway/sql:ro
 
+  migrate-payment:
+    <<: *migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/payment
+      FLYWAY_USER: payment_migrator
+      FLYWAY_PASSWORD: ${PAYMENT_MIGRATOR_PASSWORD:?}
+    volumes:
+      - ../services/payment-service/src/main/resources/db/migration:/flyway/sql:ro
+
   connector-init:
     image: quay.io/debezium/connect:3.7.0.Final
     entrypoint: ["/bin/bash", "/init/register-connectors.sh"]
@@ -181,6 +193,76 @@ services:
       migrate-wallet:
         condition: service_completed_successfully
     restart: "no"
+
+  # Temporal (ADR-0013). Its state lives in this stack's Postgres, in the temporal and
+  # temporal_visibility databases owned by the temporal role (infra/postgres/init).
+  temporal-schema:
+    # Keep in step with the temporal server image.
+    image: temporalio/admin-tools:1.32.2
+    entrypoint: ["/bin/sh", "/init/setup-schema.sh"]
+    environment:
+      SQL_HOST: postgres
+      SQL_PORT: 5432
+      SQL_USER: temporal
+      SQL_PASSWORD: ${TEMPORAL_DB_PASSWORD:?}
+    volumes:
+      - ./temporal:/init:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  temporal:
+    image: temporalio/server:1.32.2
+    environment:
+      DB: postgres12
+      POSTGRES_SEEDS: postgres
+      DB_PORT: 5432
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?}
+      DYNAMIC_CONFIG_FILE_PATH: /etc/temporal/flowpay/dynamicconfig.yaml
+    # The frontend serves the workers and clients on this network. Published on the host's
+    # loopback only, for the services under bootRun and the temporal CLI: workers and clients are
+    # not authenticated (no mTLS, no Authorizer), so nothing outside this machine may reach it.
+    ports:
+      - "127.0.0.1:${TEMPORAL_PORT:-7233}:7233"
+    volumes:
+      - ./temporal/dynamicconfig.yaml:/etc/temporal/flowpay/dynamicconfig.yaml:ro
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
+    mem_limit: 768m
+    healthcheck:
+      <<: *healthcheck-timing
+      # The image has no Temporal CLI; check the frontend accepts connections. It binds to the
+      # container's own address, not localhost.
+      test: ["CMD-SHELL", "nc -z $$(hostname) 7233"]
+      start_period: 60s
+
+  temporal-namespace:
+    image: temporalio/admin-tools:1.32.2
+    entrypoint: ["/bin/sh", "/init/create-namespace.sh"]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    volumes:
+      - ./temporal:/init:ro
+    depends_on:
+      temporal:
+        condition: service_healthy
+    restart: "no"
+
+  temporal-ui:
+    image: temporalio/ui:2.58.1
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:${TEMPORAL_UI_PORT:-9233}
+    # Loopback only, like the frontend: the UI shows every workflow's inputs and results.
+    ports:
+      - "127.0.0.1:${TEMPORAL_UI_PORT:-9233}:8080"
+    depends_on:
+      temporal:
+        condition: service_healthy
+    mem_limit: 256m
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.1

@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: payment-service
+  config:
+    import: classpath:flowpay-platform.yml
+  # ADR-0013. The Temporal Spring Boot starter builds the client and this service's worker; any
+  # @WorkflowImpl or @ActivityImpl bean under the discovery packages is registered on it.
+  temporal:
+    namespace: default
+    workers-auto-discovery:
+      packages:
+        - io.github.technoflask.flowpay.payment
+
+server:
+  port: 8084
+
+---
+# Service running on the host against infra/compose.yaml. Passwords default to .env.example's.
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/payment
+    username: payment_app
+    password: ${PAYMENT_APP_PASSWORD:payment_app}
+  temporal:
+    connection:
+      target: localhost:${TEMPORAL_PORT:7233}
+
+---
+# Service running as a container on the compose network.
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://postgres:5432/payment
+    username: payment_app
+    password: ${PAYMENT_APP_PASSWORD}
+  temporal:
+    connection:
+      target: temporal:7233

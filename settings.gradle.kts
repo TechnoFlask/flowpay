@@ -23,4 +23,5 @@ include(
     "services:kyc-service",
     "services:wallet-service",
     "services:notification-service",
+    "services:payment-service",
 )

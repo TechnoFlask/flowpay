@@ -306,13 +306,13 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Service-to-service auth (client credentials or token relay), and the `aud` check (ADR-0009).
 - The API gateway's design (M4 since S-10.1).
 - Avro/Protobuf and a schema registry (ADR-0002).
-- payment-service sagas for top-up and payout (ADR-0001).
+- ~~payment-service sagas for top-up and payout (ADR-0001).~~ Top-up decided in S-16 (Temporal, ADR-0013); payout still open (S-16.1).
 - A circuit breaker on the Identity Registry.
 - KMS or envelope encryption, and key rotation.
 - The production migration job itself (S-3.7 decides that it exists, not how it runs).
 - Wallet's local view of KYC once KYC can be revoked (ADR-0003).
 - Stacked Limit Windows (a daily and a monthly Limit side by side, as RBI's monthly PPI rules suggest): one row per (tier, Limit, window) instead of columns. Deferred by S-13.1. A "monthly" one must be a rolling 30 days or a calendar month; `LimitTierRepository` refuses month intervals today.
-- M3, real bank Funding: a Declined Funding means "nothing moved", but with a real bank debit the money may already have left the Customer's bank when `FundWallet` declines (Balance Cap, Funding Limit). Pre-check at initiation, or a refund path on decline.
+- ~~M3, real bank Funding: a Declined Funding means "nothing moved", but with a real bank debit the money may already have left the Customer's bank when `FundWallet` declines (Balance Cap, Funding Limit). Pre-check at initiation, or a refund path on decline.~~ Both, decided in S-16.6 and S-16.8.
 
 ## S-10. Roadmap
 
@@ -325,6 +325,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Later, not core (after M4): Customer reports, AI-assisted AML monitoring over those reports, payment links with an embedded amount, recurring payments.
 - Who: you.
 - Src: design discussion 2026-11-10.
+- Amended 2026-11-19 (you): Pots are shelved; M3 is Stripe pay-in only (S-16.1).
 
 **S-10.2 M2 scope: dev-only Funding, Transfers, Limits, Activity, and `Idempotency-Key` on money-moving POSTs. Real bank Funding (a payment gateway such as Stripe) is core but goes in M3, next to Pots. Small features (the one-time Handle change) go at the end.**
 - Funding is in M2 because every Wallet starts empty: without a way for money to come in, a Transfer can't be shown end to end. M2 uses the dev-only Funding trigger and the Funding Clearing System Ledger Account (ADR-0001).
@@ -537,6 +538,7 @@ Already decided and not reopened: values in `limit_tier`, REGULAR amounts (S-11.
 - M3 shape: `limit_tier.funding_limit` over the same `limit_window`, code `WALLET_FUNDING_LIMIT_EXCEEDED`, shown to the owner (no counterparty to protect, I-13.7), next to the name-match and source-of-funds checks that actually stop laundered money.
 - Rejected: Funding inside the Inflow Limit (the user's first answer); a Funding Limit in M2 (a column, an index on `funding` and a code to guard a dev-only endpoint).
 - Who: you (Completed only; Funding must be capped); Claude (a separate load limit, in M3; the user accepted).
+- Kept by S-16.16 (2026-11-19): ₹1,00,000 over the tier's window, next to a new per-top-up maximum.
 - Interview: *"Should top-ups count against the receive limit?"* → no: separate load limit, because own-bank money and third-party money carry different AML risk.
 
 **S-13.3 Reaching a Limit is allowed; only exceeding it is declined. Every check is a strict `>`: `amount > transfer_maximum`, `used + amount > limit`, `held + amount > balance_cap`. Amounts compare with `BigDecimal.compareTo`, never `equals`.**
@@ -630,6 +632,115 @@ Scope from #39: a Bruno Money flow for two Customers, a README demo next to M1's
 
 **S-15.5 Bruno mechanics (Claude's call; the user delegated tooling): the Money folder has one subfolder per Customer (A, B, C), each with its own OAuth2 config and `credentials_id`, and `prompt=login` so Keycloak never reuses the last session. B's Handle passes to A in a variable. Tests assert status codes, statuses and changes relative to a value captured just before, never absolute totals, so the folder reruns until A reaches the Outflow Limit.**
 - Who: Claude.
+
+## S-16. M3 Stripe Funding design (pay-in)
+
+From the M3 design session (2026-11-19). Saga engine recorded as ADR-0013 (draft, `m3/adr-temporal`). Built as issues #49–#56, milestone M3, stacked like M2 (S-16.19). Supersedes S-10.1's "M3 = Pots" and resolves two S-9 items. Guiding rule for the whole milestone, S-16.18: scope by engineering signal, not banking completeness.
+
+**S-16.1 M3 is Stripe pay-in only: cards, one-off payments. Pots are shelved; pay-out, bank debit and saved cards come later.**
+- Why: a top-up is a full end-to-end slice on its own (API → saga → Stripe → webhook → ledger → Activity). Pay-out needs Stripe Connect, a reserve-first saga and fraud holds: a milestone of its own. Bank debit is not realistic yet. Saved cards add the Customer/SetupIntent lifecycle but no new pattern.
+- Rejected: Pots in M3 (S-10.1); pay-in and pay-out together ("a lot of hassle; build incrementally").
+- Who: you.
+- Interview: *"Why only top-ups?"* → pay-in already shows the hard parts (saga, webhooks, idempotency); pay-out adds a different saga (reserve first, then send), designed but not built.
+
+**S-16.2 A new payment-service owns everything Stripe. It is ADR-0001's anti-corruption layer: no Stripe type or id leaks into wallet-service, which only ever sees a top-up id and an amount.**
+- Why: Stripe is an external rail with its own model, failures and vocabulary; wallet-service stays the single owner of money (ADR-0001). Funding is still caused through `FundWallet`, the operation the dev trigger uses.
+- Who: you.
+
+**S-16.3 The top-up is a saga, orchestrated with Temporal (ADR-0013).**
+- Why: a top-up spans our database, wallet-service and Stripe, waits minutes for a human and days for refunds, and must survive crashes mid-way. Without an engine the waiting, timers and retries are hand-built (state tables, schedulers, outbox-driven steps). Temporal makes them durable code. Workflow code is deterministic by design here: all I/O is in activities.
+- Rejected: choreography over Kafka with a state table per step (logic spread across handlers; timeouts hand-built); a hand-rolled orchestrator.
+- Cost: a Temporal server in the stack; replay rules (no `Clock`, `UUID.randomUUID` or I/O in workflow code: `Workflow.currentTimeMillis`, `Workflow.randomUUID`); `Workflow.getVersion` on every change to in-flight workflow code; activities run at least once, so each is idempotent.
+- Who: you.
+- Interview: *"Why Temporal over choreography?"* → the flow has timers and long waits; Temporal turns them into code you can read top to bottom, and the state survives crashes.
+
+**S-16.4 Card data never touches FlowPay. The backend creates the PaymentIntent and sets the amount; only its `client_secret` goes to the browser, and only to the owning Customer. Stripe's Payment Element (iframes) sends the card straight to Stripe. FlowPay sees only `pi_`, `pm_`, `cus_` ids: PCI SAQ A scope.**
+- A decline leaves the PaymentIntent open (`requires_payment_method`) for another card; the workflow ends only on success, our cancel, or the timeout. Only a verified webhook or our own re-fetch of the PaymentIntent ever moves money; the browser's "success" never does.
+- Amounts go to Stripe in the smallest unit (paise).
+- Who: agreed (Claude taught; you chose one-off cards).
+
+**S-16.5 The top-up flow.**
+1. `POST /v1/top-ups {amount}` (with `Idempotency-Key`; currency comes from the Wallet). payment-service starts a workflow whose id is the new top-up id.
+2. Activity **Open Funding** (on wallet-service's worker): Wallet provisioned, OPEN, amount within the per-top-up maximum, Funding Limit and Balance Cap → insert a PENDING Funding keyed by the top-up id, one transaction. A refusal ends the top-up before any card is charged.
+3. Activity: create the PaymentIntent (Stripe idempotency key from the top-up id, `metadata.top_up_id`, 3-D Secure required) → return the `client_secret`.
+4. The workflow waits for a signal from the webhook, or the 5-minute timer (S-16.9).
+5. On `payment_intent.succeeded`: activity **FundWallet** (wallet-service), idempotent on the top-up id, completes the PENDING Funding with one Journal Entry: Funding Clearing − / Main Balance +.
+6. Infrastructure failures retry (and alert); a business Declined from FundWallet (the Wallet froze, the Balance Cap filled meanwhile) compensates with a Stripe refund (S-16.14).
+- Open, for the issue design: Update-With-Start (the request waits for the workflow to hand back the `client_secret`) vs creating the PaymentIntent in the request handler before starting the workflow.
+- Who: you (the flow); agreed (details).
+
+**S-16.6 Open Funding is a synchronous check plus a PENDING insert, and it fails closed: if wallet-service is down, no top-up starts. wallet-service runs its own Temporal worker on its own task queue for Open Funding and FundWallet; the activity interfaces are a shared contract in `libs/`.**
+- Why sync and fail closed: the Balance Cap depends on live ledger state, so a local copy can't check it; and if wallet-service is down we couldn't credit the money anyway, so charging the card would only create a refund. The check is advisory: FundWallet under the ledger locks stays the authority (ADR-0006), and the Declined → refund path stays.
+- Why a worker in wallet-service: the workflow calls wallet-service like any activity, with Temporal's retries, timeouts and history, and no HTTP client, auth or retry code between the services.
+- Rejected: a local read model of Wallet fields fed by CDC (the user's first idea; can't see the Balance Cap); payment-service activities calling wallet-service over HTTP or gRPC.
+- Resolves S-9's "a Declined Funding with real money already taken": pre-check first, refund on a later decline.
+- Who: you (sync, fail closed, worker); Claude (the advisory-only point).
+
+**S-16.7 Funding statuses are ledger facts only: PENDING → COMPLETED | DECLINED | CANCELLED, each transition a guarded update (`WHERE status = 'PENDING'`). Payment and refund states (paid, refunded, refund failed) belong to payment-service's Top-up, shown by `GET /v1/top-ups/{id}`. Activity shows PENDING Fundings at once, sorted by creation time; CANCELLED ones are hidden unless asked for (`GET /v1/wallets/me/activity?include=cancelled`).**
+- Why the PENDING row: the Customer sees their top-up immediately rather than wondering where it went (the user: "not putting it in creates anxiety").
+- Why statuses split across services: a Funding says what happened in the ledger; whether a card was refunded is Stripe's story, owned by the anti-corruption layer.
+- A new migration (V3 is merged; no more in-place edits).
+- Who: you (PENDING row, hidden-by-default cancelled); Claude (split of statuses, the parameter name).
+
+**S-16.8 Retry infrastructure failures; compensate only on a business result. Timeouts, 5xx and a down service are retried with backoff (and alerted when they persist); only a business Declined triggers a refund.**
+- Why: refunding because wallet-service was briefly down would turn an outage into lost revenue and a confused Customer; the money is safe in Funding Clearing's counterpart (Stripe) while we retry.
+- Who: agreed (Claude taught).
+
+**S-16.9 The workflow waits 5 minutes for payment. On timeout it first re-fetches the PaymentIntent: succeeded → fund; otherwise cancel the PaymentIntent, then the Funding.**
+- Why re-fetch: the same check covers a lost or late webhook. Why the order is safe: Stripe refuses to cancel a PaymentIntent that has succeeded, so "paid" and "cancelled" can't both happen.
+- Who: you (5 minutes); agreed (re-fetch first).
+
+**S-16.10 The webhook is `POST /webhooks/stripe` in payment-service. The path is public: its only authentication is Stripe's signature (`Webhook.constructEvent` over the raw body, endpoint secret, timestamp tolerance). Then a consistency check against our data: the Top-up exists, its `pi_` and amount/currency match.**
+- Thin handler: verify, signal the workflow, return 200 fast. A 5xx only when we failed (Temporal down): Stripe then retries with backoff for 3 days, which is our retry. Ignored or unknown events get 200, or Stripe would retry them for 3 days.
+- Why fast even though we're idempotent: idempotency makes duplicates safe; a slow handler makes more of them, and an endpoint that keeps failing is disabled by Stripe.
+- Local development: `stripe listen --forward-to`.
+- Who: you (payment-service, signature, thin handler); Claude (5xx vs 200 rule, raw body).
+
+**S-16.11 No deduplication gate. Duplicates are harmless downstream: the workflow's signal handler ignores a second outcome, and FundWallet is idempotent on the top-up id. Received events go to a Postgres log (`evt_` id as primary key, type, `pi_`, received at), written after a successful signal with `ON CONFLICT DO NOTHING`: an audit trail, not a gate.**
+- Rejected: Redis with a 3-day TTL (the user's idea). Events can be resent by hand at any time, so the 3-day premise is false; and a gate can't be correct: mark-then-signal loses the event when the signal fails, signal-then-mark lets a duplicate through after a crash. Only downstream idempotency gives exactly-once effects, and it was already there.
+- Who: agreed (you: Postgres log; Claude: no gate).
+- Interview: *"How do you deduplicate webhooks?"* → we don't gate on it; every effect is idempotent, and the log is for audit.
+
+**S-16.12 Routing: the PaymentIntent carries `metadata.top_up_id`, which is the workflow id, so PaymentIntent events signal directly. Refund and Dispute events carry no metadata: they're resolved by `pi_` on the Top-up row (unique index). A signal to a closed workflow → read the Top-up: same outcome → 200; contradicts our state → 200 + alert; no `top_up_id` → log, 200.**
+- Who: you (lookup by `pi_`); Claude (metadata routing, late-event rules).
+
+**S-16.13 Subscribed events: `payment_intent.succeeded`, `payment_intent.canceled`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`.**
+- Not `payment_intent.payment_failed`: the PaymentIntent stays open and Stripe.js shows the decline. Not `charge.*` (twins of the PaymentIntent events). Not `refund.created` (we just made it). Not `charge.dispute.funds_*` (repeat created/closed).
+- `payment_intent.canceled` also catches a cancel made by hand in the Dashboard.
+- Who: you (the groups); Claude (narrowed within them).
+
+**S-16.14 A refund is issued by the top-up workflow, which waits for its final state (`refund.updated` / `refund.failed`), with a timer that re-fetches the Refund from Stripe; still pending → keep waiting and alert. Refunds use an idempotency key from the top-up id. The Top-up ends REFUNDED or REFUND_FAILED (alert a human).**
+- Why wait (the user: "let's not assume anything related to money; a little cost is bearable for accuracy"): a waiting workflow costs nothing, and a refund can fail days later (closed card).
+- Cost: workflows live for days, across deployments, so `Workflow.getVersion` discipline is real, not theoretical.
+- Rejected: ending after issuing the refund and treating `refund.failed` as an alert-only late event.
+- Who: you.
+
+**S-16.15 Disputes, minimum: one Dispute workflow per Stripe dispute (workflow id = `dp_…`), started with Signal-With-Start by both `created` and `closed`. It records the Dispute (payment-service), moves up to the disputed amount into a per-Wallet **Disputed** Customer Ledger Account (a hold, via a wallet-service activity), alerts a human, and waits for `closed`: won → release the hold; lost → the hold goes to Funding Clearing, any shortfall handled by hand. 3-D Secure is required on every top-up.**
+- Why a workflow: two services must both act, with retries, and the outcome comes weeks later. Why Signal-With-Start: order-proof (`closed` first still works) and duplicate-proof.
+- Why 3DS: most fraud disputes on authenticated payments shift liability to the card's bank.
+- Deferred, design known: block outflows while in debt; inflows repay the debt first; Dispute Receivable and Dispute Losses System Ledger Accounts; write-off; a dispute-fee account. Deferred because it's finance depth with no new engineering pattern (S-16.18).
+- Who: you (minimum; Disputed account); Claude (workflow id, Signal-With-Start).
+- Interview: *"What happens on a chargeback?"* → explain the minimum, then the deferred design and why it was deferred.
+
+**S-16.16 Top-up limits: minimum ₹100, checked by payment-service on the request; maximum ₹50,000 per top-up, a new `limit_tier.funding_maximum` (= `transfer_maximum`); and S-13.2's Funding Limit, `limit_tier.funding_limit` ₹1,00,000 over the tier's `limit_window`, code `WALLET_FUNDING_LIMIT_EXCEEDED`. Both limits are enforced by Open Funding with the Balance Cap.**
+- Why ₹100: clears Stripe's minimum charge after conversion to the account's settlement currency; fees eat tiny top-ups; it blunts card testing (fraudsters probe stolen cards with tiny charges). It's the provider's rule, so payment-service checks it.
+- Why the per-top-up maximum: bounds what one stolen card loads in one charge. Limits live per tier in wallet-service, so KYC tiers can raise it later.
+- Why the Funding Limit stays: decided in S-13.2 by you. Claude first proposed dropping it (Balance Cap + Outflow Limit already bound the stolen-card loop) without having S-13.2 in front of it; corrected while writing this log, pending your confirmation.
+- Open, for the issue design: whether PENDING Fundings count towards the Funding Limit (they should, or parallel top-ups slip past it) and the lock that makes that count safe.
+- Who: Claude (you delegated the numbers); you (Funding Limit, S-13.2).
+
+**S-16.17 Reconciliation, light: a daily Temporal Schedule pulls the previous day's Stripe balance transactions, matches each to a Top-up by `pi_`, compares amounts, lists mismatches in both directions and alerts. Report only; nothing is fixed automatically.**
+- Why: the safety net that proves the webhook, timeout and idempotency design worked; catches anything the live paths missed.
+- Who: you.
+
+**S-16.18 Scope rule: FlowPay is a resume project, not a bank. Where a feature's remaining depth is domain knowledge without new engineering patterns, build the minimum and record the full design as deferred.**
+- Why: the engineering signal is in the saga, idempotency, concurrency and integration; chargeback accounting adds banking rules on the same patterns. Being able to explain a deferred design and why it waits shows judgment.
+- Who: you.
+
+**S-16.19 M3 is eight stacked end-to-end slices: Temporal + payment-service skeleton (#49) → PENDING-first Funding in wallet-service (#50) → top-up happy path (#51) → webhook + timeout (#52) → refund on decline (#53) → disputes, minimum (#54) → daily reconciliation (#55) → end to end in Stripe test mode (#56). Each issue gets its own design discussion before it's built; M3 merges whole, like M1 and M2.**
+- Why this order: each slice is usable on top of the previous one; wallet-service's side lands before anything calls it; compensation, disputes and reconciliation all need the webhook path first.
+- Testing without a frontend: Bruno confirms PaymentIntents with Stripe's test payment methods; a tiny static page with the Payment Element covers a manual 3-D Secure check.
+- Who: Claude (the split); you (accepted).
 
 ---
 
@@ -1456,3 +1567,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-18: Added I-18.4 (persistence returns facts, use cases build policy inputs; ArchUnit `persistenceKnowsNoAuthorization`); I-16.3 shape superseded. On `cleanup/package-layout`.
 - 2026-11-19: Added I-18.5 (`SendTransfer` in named steps; both Main Balance ids before the lock) and I-18.6 (Activity queries return `TransferWithParties`; the sender's reason is decided in the use case; I-18.4's open item closed). On `cleanup/package-layout`.
 - 2026-11-19: Added I-18.7 (`FundingActivity` moved to `funding/usecase` on top of `FundingActivityQuery`; `SenderDecline.reasonFor` made private). On `cleanup/package-layout`.
+- 2026-11-19: M3 design session. Pots shelved (S-10.1 amended); added S-16 (Stripe pay-in design, Temporal as ADR-0013 draft); two S-9 items resolved; S-13.2's Funding Limit kept by S-16.16. Created milestone M3 and issues #49–#56 (S-16.19).

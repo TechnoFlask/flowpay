@@ -3,6 +3,14 @@ spring:
     name: wallet-service
   config:
     import: classpath:flowpay-platform.yml
+  # ADR-0013. The Temporal Spring Boot starter builds the client and the worker; an @ActivityImpl
+  # bean under the discovery packages is registered on the task queue it names
+  # (WalletActivities.TASK_QUEUE for the top-up activities).
+  temporal:
+    namespace: default
+    workers-auto-discovery:
+      packages:
+        - io.github.technoflask.flowpay.wallet
 
 server:
   port: 8082
@@ -34,6 +42,9 @@ spring:
     url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/wallet
     username: wallet_app
     password: ${WALLET_APP_PASSWORD:wallet_app}
+  temporal:
+    connection:
+      target: localhost:${TEMPORAL_PORT:7233}
 
 ---
 # Service running as a container on the compose network.
@@ -45,3 +56,6 @@ spring:
     url: jdbc:postgresql://postgres:5432/wallet
     username: wallet_app
     password: ${WALLET_APP_PASSWORD}
+  temporal:
+    connection:
+      target: temporal:7233

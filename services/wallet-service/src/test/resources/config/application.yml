@@ -1,0 +1,7 @@
+# Loaded on top of src/main/resources/application.yml in every test context (classpath:/config/
+# takes precedence over classpath:/).
+spring:
+  temporal:
+    # Each test context runs Temporal's in-process test server instead of reaching a real one.
+    test-server:
+      enabled: true

@@ -41,8 +41,7 @@ public record SenderDecline(Reason reason, @Nullable Money limitValue) {
         return new SenderDecline(reason, sendersOwnLimit ? limitValue : null);
     }
 
-    /** The code a sender sees for the precise reason; where no Limit value is needed (Activity). */
-    public static Reason reasonFor(TransferDeclineReason precise) {
+    private static Reason reasonFor(TransferDeclineReason precise) {
         return switch (precise) {
             case WALLET_SENDER_NOT_OPEN -> Reason.WALLET_SENDER_NOT_OPEN;
             case WALLET_INSUFFICIENT_MAIN_BALANCE -> Reason.WALLET_INSUFFICIENT_MAIN_BALANCE;

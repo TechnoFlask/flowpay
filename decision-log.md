@@ -52,6 +52,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.22 | ADR-0006: "the Ledger knows no Wallet, Funding or Transfer" | Since S-10.3 / S-11.2 a Ledger Account carries `wallet_id`, and #37 adds ledger methods keyed on it (`lockWithWholeWallet`, `held`, `heldBy`). The ledger never loads or uses a Wallet, and the ArchUnit rule (no package dependency) passes; only the ADR's sentence is broader than the code. Found by the design reviewer (I-15.8) | **Fixed** (you, 2026-11-13: "make the sentence precise"): ADR-0006 now says the Ledger knows no Funding or Transfer, and a Wallet only by id: a Ledger Account records its owner's id, so the Ledger can lock or sum one Wallet's accounts, but never loads or interprets a Wallet (b7950b3 on `m2/limits`). |
 | 0.23 | ADR-0010: "Every such rule lives in one place, the `authz` package", naming "a Transfer being Completed, which decides whether its recipient may see it" | Activity's received list applies that rule as a SQL filter (`ReceivedTransfersActivity`, `status = 'COMPLETED'`, on the partial index), not through the `VIEW_TRANSFER` policy. Same answer, second place. Found by the #38 design reviewer (I-16.2) | **Fixed** (you, 2026-11-13: the variant, "like a WHERE under RLS: always go through the policy, layered with our own WHERE"): the query keeps its filter (full pages, partial index) and the policy is asked about every listed Transfer, sent and received, with the last word; a Deny fails the page (I-16.3, 04b346f on `m2/activity`). ADR-0010 now has a bullet for lists. |
 | 0.24 | S-14.3: keyset paging shows every item once while scrolling | A movement committed after a page was read, but dated earlier than that page's last item, is skipped until the client starts again from the top. Two ways it happens: (a) a Transfer Maximum decline is dated before any lock (accepted in I-15.8), so it can commit after a later locked Transfer of the same sender; (b) instances with skewed clocks date serialized commits out of order. Found by the #38 correctness reviewer (I-16.2) | **Accepted, documented** (you, 2026-11-13: (a)): the skip is bounded to one scroll session and the movement is never lost; the Activity API says a cursor never shows what committed after its page was read and pull-to-refresh starts without one (I-16.3, 04b346f). Monotonic per-Wallet dates rejected for now: a query under every money lock and dates that stop being wall time, for a window of milliseconds. Revisit if a client ever pages from a cursor kept for long. |
+| 0.25 | S-17.1 and #49: the `temporal` and `temporal_visibility` databases are "created by Temporal's schema tool in a one-shot job" | `infra/postgres/init` creates the `temporal` role and both databases (owned by it), as it does for every service. The `temporal-schema` job then runs `temporal-sql-tool setup-schema` / `update-schema`, which create the tables only | **Claude, 2026-11-19**: letting the tool create the databases would need `CREATEDB` on the `temporal` role, and every other database is created by the init script. The schema tool still owns everything inside them. Your call if you'd rather the job create them too. |
 
 ---
 
@@ -1575,6 +1576,38 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Cost: the query reads every `funding` column (limit value, journal entry id). The rows are small, and the query was never index-only.
 - Who: the user (to move it); Claude (the shape, matching I-18.6).
 
+## I-19. Temporal and payment-service skeleton (#49, branch `m3/temporal-skeleton`)
+
+**I-19.1 Kafka is opt-in in `libs:platform`: the Kafka starter is `compileOnly` there, `EventConsumerAutoConfiguration` is `@ConditionalOnClass(name = "…KafkaOperations")`, and kyc, wallet and notification declare `spring-boot-starter-kafka` themselves.**
+- Why: S-17.7 says payment-service has no Kafka dependency, but the platform exposed Kafka as `api`, so every service got it. The condition names the class as a string so it is checked before any Kafka type in that class is loaded.
+- Rejected: excluding `KafkaAutoConfiguration` in payment-service (Kafka still on its classpath, so "no Kafka dependency" would be false); a separate `platform-events` module (a bigger split for one service).
+- Who: Claude.
+
+**I-19.2 The wallet activity contract: `WalletActivities` (`OpenFunding`, `FundWallet`, task queue `wallet`). `OpenFundingRequest(topUpId, customerId, amount, currency)`; `FundWalletRequest(topUpId)` only; each result is an `Outcome` enum plus a `@Nullable declineCode`.**
+- Why `FundWallet` takes no amount: the amount is fixed when the Funding is opened (S-17.6, layer 2), so a caller can't complete a Funding for more than it opened.
+- Why enum + code, not a sealed result type: a sealed type needs Jackson type ids stored in workflow history, which is one more thing that must never change. Amount and currency are strings, as in events (ADR-0004), so `libs:contracts` stays free of `libs:money`.
+- Versioning rule added to S-17.4: an enum never gains a constant an older reader can't parse (Jackson fails on unknown constants), so a new outcome is a new activity.
+- Open for #50: the shapes can still change until something ships, because no workflow has run yet. `CancelFunding` is #50's.
+- Who: Claude.
+
+**I-19.3 Workers come from the Temporal starter's auto-discovery (`spring.temporal.workers-auto-discovery.packages`), not explicit worker lists. In #49 neither service registers anything, so neither polls (S-17.8). #50's `@ActivityImpl(taskQueues = WalletActivities.TASK_QUEUE)` creates wallet's worker.**
+- Why: the queue name is then written once, as the contract's constant, not repeated in YAML.
+- Who: Claude.
+
+**I-19.4 Local Temporal: `temporalio/server:1.32.2` (the image without auto-setup), `admin-tools` for a schema job and a namespace job (`default`, 72h retention), `ui:2.58.1` on `127.0.0.1:9233`, frontend on `127.0.0.1:7233`. Java SDK and starter are 1.41.1.**
+- Why no auto-setup image: it's deprecated, and doing the setup ourselves shows the schema tool and versioned schema, as S-17.1 wanted.
+- Port 9233 follows the env file's rule (containers that default to 8xxx move to 9xxx). The healthcheck is `nc -z` because the server image has no Temporal CLI. The server reads an empty `dynamicconfig.yaml`, which it requires.
+- Risk checked: the starter is built against Spring Boot 2.7, but it starts and runs the test server on Boot 4.1 without problems.
+- Who: Claude.
+
+**I-19.5 payment-service ships a baseline `V1__payment.sql` (`SELECT 1`) and no tables. The Top-up table comes with #51.**
+- Why: `migrate-payment` needs a directory git can track, and Flyway's history then starts at 1. Creating `top_up` now would answer #51's open questions (states, names) early.
+- Who: Claude.
+
+**I-19.6 Tests: every Spring test context in wallet- and payment-service runs Temporal's in-process test server (`spring.temporal.test-server.enabled` in `src/test/resources/config/application.yml`, the pattern kyc-service already uses). `WalletActivitiesContractTest` in payment-service is S-17.8's caller half: a test-only workflow on its own queue calls a recording fake on queue `wallet`, through Temporal's JSON round trip, both outcomes. notification-service's `ClasspathTest` fails if the Temporal SDK ever reaches it.**
+- Not in #49: S-17.8's wallet half (the real adapter and use case against Testcontainers) needs the adapter, which #50 builds.
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1611,3 +1644,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-19: Added I-18.7 (`FundingActivity` moved to `funding/usecase` on top of `FundingActivityQuery`; `SenderDecline.reasonFor` made private). On `cleanup/package-layout`.
 - 2026-11-19: M3 design session. Pots shelved (S-10.1 amended); added S-16 (Stripe pay-in design, Temporal as ADR-0013 draft); two S-9 items resolved; S-13.2's Funding Limit kept by S-16.16. Created milestone M3 and issues #49–#56 (S-16.19).
 - 2026-11-19: #49 design session. Added S-17 (Temporal storage, contracts split, activity versioning, activity adapter in `funding/api`, trust boundary, no outbox in payment-service, test-only smoke test). #49 and #51 acceptance updated.
+- 2026-11-19: #49 built on `m3/temporal-skeleton`. Added I-19.1–I-19.6 (Kafka opt-in in the platform, contract shapes, auto-discovered workers, local Temporal images, payment baseline migration, Temporal tests) and section 0 row 0.25 (Temporal's databases created by the init script).

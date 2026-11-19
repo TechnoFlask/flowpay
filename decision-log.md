@@ -1401,6 +1401,20 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Still open, same principle: `SentTransfersQuery` applies `SenderDecline.reasonFor` (what a sender may be told), a business rule, while building the `ActivityItem`. It's not authz, so the rule doesn't catch it, but it's the use case's job. It's for the walkthrough of those classes.
 - Who: the user (the principle and the fix); Claude (the shape, the rule).
 
+**I-18.5 `SendTransfer.send` reads as its steps: `findParties`, `checkBeforeLocking`, `lock`, `checkUnderLocks`, then `decline` or `complete`. `lock` reads both Main Balance ids before it locks.** Branch `cleanup/package-layout`.
+- Why (the user, in the walkthrough): `send` had too many moving parts and indirections to follow. The top level should be a few well-named steps. The comments moved into each step's Javadoc, the facts builders got named locals, and `Parties` warns that its statuses are from before the locks.
+- `lock`: the sender's id was read before the lock and the recipient's after, from the locked set. The user asked why the two differ. Answer: no reason. A Ledger Account's id never changes and the account is never deleted, so reading it before the lock can't go stale. Now both are read first. Cost: one extra indexed lookup per Transfer, small next to the row locks. The user: "if the cost isn't very drastically high, then do it."
+- Who: the user (the step split, the symmetry); Claude (names, order, Javadoc).
+
+**I-18.6 The Activity queries return stored Transfers (`TransferWithParties`); the use cases build the `ActivityItem` and decide what a sender sees. This closes I-18.4's open item.** Branch `cleanup/package-layout`.
+- Why (the user): "persistence should only do DB related things, never business related logic." `SentTransfersQuery` applied `SenderDecline.reasonFor` while building the item, which is a business rule.
+- Now: `SentTransfersQuery`, `ReceivedTransfersQuery` and `findForParty` all select `TransferParties.COLUMNS` (the whole `transfer` row plus both Customer ids) and map rows through `TransferParties.withParties` into one record, `TransferWithParties(Transfer, senderCustomerId, recipientCustomerId)`. `ShownTransfers.allowed` asks the policy and returns the `Transfer`s. `SentTransfersActivity` builds `ActivityItem.sent` and gets the shown reason from `Transfer.senderDecline()`, the same path `GetTransfer` and the event use, so the three can never differ. `ReceivedTransfersActivity` builds `ActivityItem.received`. The `TransferStatus → ActivityItem.Status` switch moved with it. Persistence no longer imports `ActivityItem` or `SenderDecline`.
+- Also: `ListedTransfer` and `TransferRepository.WithParties` were the same idea in two shapes. Both are replaced by `TransferWithParties`, and the duplicate row mappers are gone.
+- Cost: the Activity queries now read every `transfer` column (note, limit value, wallet ids, journal entry id), not just what the list shows. That's a few bytes per row on a page of at most the Activity limit. Neither query was index-only (both already fetched the handle and amount from the heap), so the plan doesn't change.
+- Rejected: keeping a narrow projection and putting the precise reason on `ListedTransfer`. That would have kept two shapes and two mappers to fix one line.
+- Not a rule: "persistence applies no business rule" is too broad for ArchUnit. `persistenceKnowsNoAuthorization` stays the only guard.
+- Who: the user (the principle); Claude (the shape).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1433,3 +1447,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-17: Added I-18.2 (`@Nullable` only for legitimate null; every main package `@NullMarked`; NullAway enforces), on `cleanup/no-optional-params`.
 - 2026-11-17: Added I-18.3 (`api/dto` and `usecase/exception` sub-packages; ArchUnit rules for DTO access and `@NullMarked`), on `cleanup/package-layout`.
 - 2026-11-18: Added I-18.4 (persistence returns facts, use cases build policy inputs; ArchUnit `persistenceKnowsNoAuthorization`); I-16.3 shape superseded. On `cleanup/package-layout`.
+- 2026-11-19: Added I-18.5 (`SendTransfer` in named steps; both Main Balance ids before the lock) and I-18.6 (Activity queries return `TransferWithParties`; the sender's reason is decided in the use case; I-18.4's open item closed). On `cleanup/package-layout`.

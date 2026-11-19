@@ -3,7 +3,9 @@ package io.github.technoflask.flowpay.wallet.transfer.usecase;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
+import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.ReceivedTransfersQuery;
+import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferWithParties;
 import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -24,6 +26,13 @@ public class ReceivedTransfersActivity implements ActivitySource {
 
     @Override
     public List<ActivityItem> page(UUID walletId, @Nullable ActivityPosition before, int limit) {
-        return shown.items(query.page(walletId, before, limit));
+        List<TransferWithParties> listed = query.page(walletId, before, limit);
+        List<Transfer> allowed = shown.allowed(listed);
+        return allowed.stream().map(ReceivedTransfersActivity::item).toList();
+    }
+
+    private static ActivityItem item(Transfer transfer) {
+        return ActivityItem.received(
+                transfer.id(), transfer.amount(), transfer.senderHandle(), transfer.createdAt());
     }
 }

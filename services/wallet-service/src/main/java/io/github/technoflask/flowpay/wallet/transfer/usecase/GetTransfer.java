@@ -6,7 +6,7 @@ import io.github.technoflask.flowpay.platform.authz.TransferResource;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository;
-import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository.WithParties;
+import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferWithParties;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.util.Objects;
 import java.util.Optional;
@@ -75,24 +75,24 @@ public class GetTransfer {
      */
     @Transactional(readOnly = true)
     public Optional<View> get(UUID customerId, UUID transferId) {
-        Optional<WithParties> found = transfers.findForParty(transferId, customerId);
+        Optional<TransferWithParties> found = transfers.findForParty(transferId, customerId);
         if (found.isEmpty()) {
             return Optional.empty();
         }
-        WithParties transfer = found.get();
+        TransferWithParties transfer = found.get();
         authorizer.enforce(Action.VIEW_TRANSFER, resourceOf(transfer));
         return Optional.of(view(transfer, customerId));
     }
 
     /** What the {@link Action#VIEW_TRANSFER} policy decides on. */
-    private static TransferResource resourceOf(WithParties found) {
+    private static TransferResource resourceOf(TransferWithParties found) {
         return new TransferResource(
                 found.senderCustomerId(),
                 found.recipientCustomerId(),
                 found.transfer().isCompleted());
     }
 
-    private static View view(WithParties found, UUID customerId) {
+    private static View view(TransferWithParties found, UUID customerId) {
         return found.senderCustomerId().equals(customerId)
                 ? View.forSender(found.transfer())
                 : View.forRecipient(found.transfer());

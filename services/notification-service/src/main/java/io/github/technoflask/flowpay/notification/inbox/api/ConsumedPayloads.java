@@ -17,18 +17,20 @@ import java.util.UUID;
  */
 final class ConsumedPayloads {
 
-    static final String KYC_VERIFIED = io.github.technoflask.flowpay.contracts.kyc.KycVerified.TYPE;
-    static final String KYC_REJECTED = io.github.technoflask.flowpay.contracts.kyc.KycRejected.TYPE;
+    static final String KYC_VERIFIED =
+            io.github.technoflask.flowpay.contracts.events.kyc.KycVerified.TYPE;
+    static final String KYC_REJECTED =
+            io.github.technoflask.flowpay.contracts.events.kyc.KycRejected.TYPE;
     static final String WALLET_PROVISIONED =
-            io.github.technoflask.flowpay.contracts.wallet.WalletProvisioned.TYPE;
+            io.github.technoflask.flowpay.contracts.events.wallet.WalletProvisioned.TYPE;
     static final String FUNDING_COMPLETED =
-            io.github.technoflask.flowpay.contracts.wallet.FundingCompleted.TYPE;
+            io.github.technoflask.flowpay.contracts.events.wallet.FundingCompleted.TYPE;
     static final String FUNDING_DECLINED =
-            io.github.technoflask.flowpay.contracts.wallet.FundingDeclined.TYPE;
+            io.github.technoflask.flowpay.contracts.events.wallet.FundingDeclined.TYPE;
     static final String TRANSFER_COMPLETED =
-            io.github.technoflask.flowpay.contracts.wallet.TransferCompleted.TYPE;
+            io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted.TYPE;
     static final String TRANSFER_DECLINED =
-            io.github.technoflask.flowpay.contracts.wallet.TransferDeclined.TYPE;
+            io.github.technoflask.flowpay.contracts.events.wallet.TransferDeclined.TYPE;
 
     /**
      * A plain non-negative decimal with no exponent, at most 12 integer digits, as wallet-service

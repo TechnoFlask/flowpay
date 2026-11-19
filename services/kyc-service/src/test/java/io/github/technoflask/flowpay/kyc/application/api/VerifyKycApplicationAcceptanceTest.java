@@ -5,8 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import io.github.technoflask.flowpay.contracts.kyc.KycRejected;
-import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
+import io.github.technoflask.flowpay.contracts.events.kyc.KycRejected;
+import io.github.technoflask.flowpay.contracts.events.kyc.KycVerified;
 import io.github.technoflask.flowpay.kyc.application.registry.IdentityRegistryUnavailableException;
 import io.github.technoflask.flowpay.kyc.application.usecase.KycApplicationSubmitted;
 import io.github.technoflask.flowpay.kyc.application.usecase.SubmitKycApplication;

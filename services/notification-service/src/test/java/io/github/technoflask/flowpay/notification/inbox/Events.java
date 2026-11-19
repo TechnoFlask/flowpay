@@ -2,8 +2,8 @@ package io.github.technoflask.flowpay.notification.inbox;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import io.github.technoflask.flowpay.contracts.wallet.TransferCompleted;
-import io.github.technoflask.flowpay.contracts.wallet.TransferDeclined;
+import io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted;
+import io.github.technoflask.flowpay.contracts.events.wallet.TransferDeclined;
 import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
 import java.time.Duration;
 import java.time.OffsetDateTime;

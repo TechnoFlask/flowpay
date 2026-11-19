@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet.wallet.api;
 
-import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
+import io.github.technoflask.flowpay.contracts.events.kyc.KycVerified;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;

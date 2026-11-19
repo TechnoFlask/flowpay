@@ -742,6 +742,48 @@ From the M3 design session (2026-11-19). Saga engine recorded as ADR-0013 (draft
 - Testing without a frontend: Bruno confirms PaymentIntents with Stripe's test payment methods; a tiny static page with the Payment Element covers a manual 3-D Secure check.
 - Who: Claude (the split); you (accepted).
 
+## S-17. Temporal and payment-service skeleton (#49)
+
+**S-17.1 Temporal's state lives in our Postgres container, in its own `temporal` and `temporal_visibility` databases owned by a `temporal` role. Temporal's schema tool creates them in a one-shot compose job, like the `migrate-*` jobs. The Temporal UI runs next to the server.**
+- Rejected: a second Postgres container (one more moving part for nothing); the single-binary dev server on SQLite (fine for a demo, but nothing like production, and the history tables can't be shown).
+- Who: you (own database in our container); Claude (Postgres over SQLite).
+
+**S-17.2 The Temporal Spring Boot starter wires the workers in both services (config in `application.yaml`, workflows and activities as beans).**
+- Rejected: building `WorkerFactory` by hand (boilerplate the starter already owns).
+- Who: Claude (tooling).
+
+**S-17.3 `libs:contracts` is split by kind: the existing Kafka payloads move to `contracts.events.{kyc,wallet}`; the activity contract wallet-service implements goes in `contracts.activities.wallet` (the interface, its input and output records, the task queue name). The Temporal SDK is a `compileOnly` dependency of `libs:contracts`.**
+- Why the move is safe: events route by the explicit `TYPE` strings (`flowpay.wallet.FundingCompleted`), never by class name.
+- Why `activities`, not `temporal`: `events` names a concept, not Kafka; `activities` keeps the symmetry.
+- Why `compileOnly`: the interface needs Temporal's annotations, but notification-service consumes events only and must not get Temporal on its classpath; the JVM ignores annotations whose classes are absent at runtime, and the two Temporal services bring their own SDK.
+- Rejected: a separate `libs:` module for activities (a whole module for one interface); mixing activities and events in one package (your call: messy).
+- Who: you (contracts module, `events` subpackage); Claude (`activities` name, `compileOnly`).
+
+**S-17.4 Activity versioning rules: every activity method pins its type name with `@ActivityMethod(name = "...")`; its records only gain optional fields, never lose or re-type one; a behaviour change is a new activity (`OpenFundingV2`), not an edited one.**
+- Why: Temporal identifies an activity by its type name (by default the method name) and stores its arguments as JSON in workflow history; a running workflow replays against both. Pinning the name is the same idea as the events' `TYPE` constants.
+- Who: Claude.
+- Interview: *"How do you evolve a Temporal contract without breaking running workflows?"*
+
+**S-17.5 wallet-service's activity implementation is an inbound adapter in `funding/api`, next to the controllers and Kafka listeners. It maps the input to a use-case command, calls the use case and maps the result back; no business rule lives in it. Idempotency on the top-up id lives in the use case. Business outcomes (Declined) return as values; infrastructure failures throw, and Temporal retries them. The class is named for what it does (e.g. `FundingActivitiesAdapter`), because `wallet/activity` is already the account activity feed.**
+- Rejected: a new `temporal` package (your first idea): `api` already means "every inbound adapter" in this codebase (`KycEventListener` sits in `wallet/api`).
+- Who: you (inbound adapter); Claude (`api`, per the existing convention).
+
+**S-17.6 The trust boundary has three layers: (1) network, the Temporal frontend is only on the internal compose network, its ports published to `127.0.0.1` for the UI and CLI; (2) wallet-service's own state checks, the amount is fixed when the Funding is opened, `FundWallet` only completes a PENDING Funding, everything is idempotent; (3) deferred: mTLS between workers and server, and Temporal's Authorizer/ClaimMapper for per-namespace authorization.**
+- Why not state checks alone (your first answer): a caller who can reach port 7233 can call Open Funding and then `FundWallet`, and both checks pass because the caller created the state. State checks guard against our own bugs and duplicates, not a forged caller.
+- Why mTLS waits: production hardening with no new pattern in the local stack (S-16.18); explaining it is the interview value.
+- Who: you (state checks); Claude (network layer, deferred mTLS).
+- Interview: *"Your services talk through Temporal instead of HTTP, so where did Keycloak go?"*
+
+**S-17.7 payment-service has no outbox, no Debezium role and no Kafka dependency in M3. The init script makes the `_debezium` role optional per service.**
+- Why: nothing consumes payment-service facts in M3. Correction to the reasoning (you: "every workflow ends in wallet-service"): REFUNDED, REFUND_FAILED and dispute outcomes are payment-service-only facts; they just have no consumer yet. An outbox later is one migration and one role.
+- Who: you.
+
+**S-17.8 The cross-service smoke test is test-only, contract-test style: payment-service's test runs the smoke workflow in Temporal's test environment with a fake implementation of the wallet activity interface on wallet's task queue (proves the call, its arguments and its queue); wallet-service's test runs the real adapter and use case against Testcontainers Postgres (proves the implementation honours the contract). No `ping` activity or health workflow ships in production. The compose check "both workers connect and poll their queues" moves from #49 to #51, the first slice with real registrations.**
+- Why: a Temporal Java worker with nothing registered doesn't poll, and in #49 neither service has real workflows or activities yet.
+- Gap: both sides compile against one interface, so only a real run catches serialization drift; that's #56.
+- Rejected: a production `ping` activity and health workflow (code that exists only to be pinged).
+- Who: Claude (test design); you (test-only).
+
 ---
 
 # Part I: Implementation
@@ -1568,3 +1610,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-19: Added I-18.5 (`SendTransfer` in named steps; both Main Balance ids before the lock) and I-18.6 (Activity queries return `TransferWithParties`; the sender's reason is decided in the use case; I-18.4's open item closed). On `cleanup/package-layout`.
 - 2026-11-19: Added I-18.7 (`FundingActivity` moved to `funding/usecase` on top of `FundingActivityQuery`; `SenderDecline.reasonFor` made private). On `cleanup/package-layout`.
 - 2026-11-19: M3 design session. Pots shelved (S-10.1 amended); added S-16 (Stripe pay-in design, Temporal as ADR-0013 draft); two S-9 items resolved; S-13.2's Funding Limit kept by S-16.16. Created milestone M3 and issues #49–#56 (S-16.19).
+- 2026-11-19: #49 design session. Added S-17 (Temporal storage, contracts split, activity versioning, activity adapter in `funding/api`, trust boundary, no outbox in payment-service, test-only smoke test). #49 and #51 acceptance updated.

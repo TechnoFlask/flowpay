@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Describes a database exception the way ADR-0007 allows it to be logged. The driver's, jOOQ's and
@@ -29,7 +30,7 @@ public final class DatabaseErrors {
     }
 
     /** The first SQLSTATE in the cause chain, or {@code null} if there is none. */
-    public static String sqlState(Throwable ex) {
+    public static @Nullable String sqlState(Throwable ex) {
         for (Throwable t : causeChain(ex)) {
             if (t instanceof SQLException sql && sql.getSQLState() != null) {
                 return sql.getSQLState();

@@ -14,7 +14,7 @@ import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.WalletNotProvisionedException;
+import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;

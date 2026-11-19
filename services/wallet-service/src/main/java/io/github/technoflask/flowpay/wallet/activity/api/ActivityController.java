@@ -1,11 +1,14 @@
 package io.github.technoflask.flowpay.wallet.activity.api;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
+import io.github.technoflask.flowpay.wallet.activity.api.dto.ActivityCursor;
+import io.github.technoflask.flowpay.wallet.activity.api.dto.ActivityResponse;
 import io.github.technoflask.flowpay.wallet.activity.usecase.ReadActivity;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,7 +30,7 @@ class ActivityController {
     @GetMapping("/v1/wallets/me/activity")
     ActivityResponse.Page list(
             @CurrentCustomerId UUID customerId,
-            @RequestParam(required = false) @ValidCursor String cursor,
+            @RequestParam(required = false) @ValidCursor @Nullable String cursor,
             @RequestParam(defaultValue = "10") @Min(1) @Max(50) int limit) {
         return ActivityResponse.Page.of(
                 readActivity.page(customerId, ActivityCursor.positionOf(cursor), limit));

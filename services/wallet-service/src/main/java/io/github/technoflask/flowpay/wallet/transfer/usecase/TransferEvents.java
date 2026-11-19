@@ -7,6 +7,7 @@ import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A recorded Transfer as the event other services read (ADR-0011). Its one job is the mapping from
@@ -65,7 +66,7 @@ final class TransferEvents {
     }
 
     /** The note's text, or null: the contract carries no note as an absent field. */
-    private static String noteText(Transfer transfer) {
+    private static @Nullable String noteText(Transfer transfer) {
         TransferNote note = transfer.note();
         return note == null ? null : note.value();
     }

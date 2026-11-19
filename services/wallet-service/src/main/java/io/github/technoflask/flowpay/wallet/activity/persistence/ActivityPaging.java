@@ -8,6 +8,7 @@ import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.SortField;
 import org.jooq.impl.DSL;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The keyset paging every {@code ActivitySource} implementation runs on its own table, so all of
@@ -23,7 +24,7 @@ public final class ActivityPaging {
      * (owner, created_at, id)} index serves it; no condition for the first page.
      */
     public static Condition olderThan(
-            Field<OffsetDateTime> occurredAt, Field<UUID> id, ActivityPosition before) {
+            Field<OffsetDateTime> occurredAt, Field<UUID> id, @Nullable ActivityPosition before) {
         return before == null
                 ? DSL.noCondition()
                 : DSL.row(occurredAt, id).lt(Timestamps.toColumn(before.occurredAt()), before.id());

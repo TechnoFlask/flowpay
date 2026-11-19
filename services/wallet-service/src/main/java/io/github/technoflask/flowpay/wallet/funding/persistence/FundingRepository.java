@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * Writes {@code funding}. Insert-only: a decided Funding never changes ({@code wallet_app} has no
- * UPDATE on it). Activity reads it through {@link FundingActivity}.
+ * UPDATE on it). Activity reads it through {@link FundingActivityQuery}.
  */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)

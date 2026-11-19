@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.notification.inbox.usecase;
 
 import io.github.technoflask.flowpay.notification.inbox.persistence.NotificationRepository;
+import io.github.technoflask.flowpay.notification.inbox.usecase.exception.NotificationNotFoundException;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;

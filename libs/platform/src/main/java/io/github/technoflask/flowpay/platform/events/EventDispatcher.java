@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
+import org.jspecify.annotations.Nullable;
 import org.springframework.kafka.support.KafkaUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
@@ -179,7 +180,7 @@ public final class EventDispatcher {
     }
 
     /** Optional, since a record need not carry it; malformed is never right. */
-    private static OffsetDateTime time(ConsumerRecord<?, ?> record) {
+    private static @Nullable OffsetDateTime time(ConsumerRecord<?, ?> record) {
         Header header = record.headers().lastHeader("ce_time");
         if (header == null || header.value() == null) {
             return null;

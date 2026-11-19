@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The decision record of a KYC Application: status, outcome and timestamps. The identity details
@@ -16,17 +17,22 @@ public final class KycApplication {
     private final UUID id;
     private final UUID customerId;
     private final KycStatus status;
-    private final RejectionReason rejectionReason;
+
+    /** Set for a Rejected application only. */
+    private final @Nullable RejectionReason rejectionReason;
+
     private final Instant submittedAt;
-    private final Instant decidedAt;
+
+    /** Null while Submitted. */
+    private final @Nullable Instant decidedAt;
 
     private KycApplication(
             UUID id,
             UUID customerId,
             KycStatus status,
-            RejectionReason rejectionReason,
+            @Nullable RejectionReason rejectionReason,
             Instant submittedAt,
-            Instant decidedAt) {
+            @Nullable Instant decidedAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.customerId = Objects.requireNonNull(customerId, "customerId");
         this.status = Objects.requireNonNull(status, "status");
@@ -53,9 +59,9 @@ public final class KycApplication {
             UUID id,
             UUID customerId,
             KycStatus status,
-            RejectionReason rejectionReason,
+            @Nullable RejectionReason rejectionReason,
             Instant submittedAt,
-            Instant decidedAt) {
+            @Nullable Instant decidedAt) {
         return new KycApplication(id, customerId, status, rejectionReason, submittedAt, decidedAt);
     }
 

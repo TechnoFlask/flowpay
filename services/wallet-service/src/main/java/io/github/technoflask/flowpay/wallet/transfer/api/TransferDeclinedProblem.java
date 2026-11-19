@@ -1,9 +1,11 @@
 package io.github.technoflask.flowpay.wallet.transfer.api;
 
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.Problems;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
-import io.github.technoflask.flowpay.wallet.wallet.api.MoneyResponse;
+import io.github.technoflask.flowpay.wallet.wallet.api.dto.MoneyResponse;
+import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 
@@ -42,7 +44,9 @@ final class TransferDeclinedProblem {
         };
     }
 
+    /** Only for the sender's own Limit reasons, which always carry the Limit's value. */
     private static String limit(SenderDecline decline) {
-        return decline.limitValue().toPlainString() + " " + decline.limitValue().currency();
+        Money value = Objects.requireNonNull(decline.limitValue(), "limitValue");
+        return value.toPlainString() + " " + value.currency();
     }
 }

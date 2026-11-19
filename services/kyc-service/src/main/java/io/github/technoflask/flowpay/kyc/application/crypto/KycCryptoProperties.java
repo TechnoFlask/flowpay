@@ -4,6 +4,7 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -17,11 +18,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <p>Key ids are lower-case alphanumeric, so a key can also be set from the environment, as {@code
  * FLOWPAY_KYC_CRYPTO_ENCRYPTION_KEYS_<ID>}.
  *
+ * <p>Every value is nullable: an unset property binds as null, and is reported by the validation,
+ * not by the binding.
+ *
  * @param encryption AES-256-GCM keys for the evidence, by id
  * @param hmac the HMAC-SHA256 key for the PAN
  */
 @ConfigurationProperties("flowpay.kyc.crypto")
-public record KycCryptoProperties(Encryption encryption, Hmac hmac) {
+public record KycCryptoProperties(@Nullable Encryption encryption, @Nullable Hmac hmac) {
 
     static final String PREFIX = "flowpay.kyc.crypto.";
     private static final Pattern KEY_ID = Pattern.compile("[a-z0-9]{1,32}");
@@ -29,11 +33,12 @@ public record KycCryptoProperties(Encryption encryption, Hmac hmac) {
     /**
      * @param activeKeyId the key new evidence is sealed with
      * @param keys every key evidence may still be sealed with. Rotate by adding a key and making it
-     *     active; keep the old one while rows use it.
+     *     active; keep the old one while rows use it. Empty, never null, when unset.
      */
-    public record Encryption(String activeKeyId, Map<String, String> keys) {
+    public record Encryption(@Nullable String activeKeyId, Map<String, String> keys) {
 
         public Encryption {
+            // Binding passes null for an unset map.
             keys = keys == null ? Map.of() : Map.copyOf(keys);
         }
 
@@ -52,7 +57,7 @@ public record KycCryptoProperties(Encryption encryption, Hmac hmac) {
      *     rows, so rotating it means recomputing every row.
      * @param key at least 32 bytes
      */
-    public record Hmac(String keyId, String key) {
+    public record Hmac(@Nullable String keyId, @Nullable String key) {
 
         @Override
         public String toString() {
@@ -60,7 +65,7 @@ public record KycCryptoProperties(Encryption encryption, Hmac hmac) {
         }
     }
 
-    static String requireKeyId(String keyId, String property) {
+    static String requireKeyId(@Nullable String keyId, String property) {
         if (keyId == null || keyId.isBlank()) {
             throw new IllegalStateException(PREFIX + property + " is required");
         }
@@ -73,7 +78,8 @@ public record KycCryptoProperties(Encryption encryption, Hmac hmac) {
     /**
      * @param exactLength the required length, or 0 for "at least {@code minLength}"
      */
-    static byte[] decodeKey(String base64, String property, int minLength, int exactLength) {
+    static byte[] decodeKey(
+            @Nullable String base64, String property, int minLength, int exactLength) {
         if (base64 == null || base64.isBlank()) {
             throw new IllegalStateException(PREFIX + property + " is required");
         }

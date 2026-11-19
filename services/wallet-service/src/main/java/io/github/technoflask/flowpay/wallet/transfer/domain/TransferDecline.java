@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.wallet.transfer.domain;
 
 import io.github.technoflask.flowpay.money.Money;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Why a Transfer was Declined, precisely: what {@link TransferChecks} found and what the Transfer
@@ -17,7 +18,7 @@ import java.util.Objects;
  *
  * @param limitValue the broken Limit's value at the time, set exactly for a Limit reason
  */
-public record TransferDecline(TransferDeclineReason reason, Money limitValue) {
+public record TransferDecline(TransferDeclineReason reason, @Nullable Money limitValue) {
 
     public TransferDecline {
         Objects.requireNonNull(reason, "reason");

@@ -17,6 +17,7 @@ import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -50,9 +51,11 @@ public final class EvidenceCipher {
     /**
      * @throws IllegalStateException naming the property that is missing or invalid
      */
-    public static EvidenceCipher from(KycCryptoProperties.Encryption properties) {
+    public static EvidenceCipher from(KycCryptoProperties.@Nullable Encryption properties) {
         KycCryptoProperties.Encryption encryption =
-                properties == null ? new KycCryptoProperties.Encryption(null, null) : properties;
+                properties == null
+                        ? new KycCryptoProperties.Encryption(null, Map.of())
+                        : properties;
         String activeKeyId =
                 KycCryptoProperties.requireKeyId(
                         encryption.activeKeyId(), "encryption.active-key-id");

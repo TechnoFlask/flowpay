@@ -1,6 +1,9 @@
+import net.ltgt.gradle.errorprone.errorprone
+
 plugins {
     java
     id("com.diffplug.spotless")
+    id("net.ltgt.errorprone")
 }
 
 val libs = versionCatalogs.named("libs")
@@ -21,6 +24,21 @@ tasks.withType<JavaCompile>().configureEach {
     // -serial: we never use Java serialization, so missing serialVersionUID is noise
     // -parameters: Spring binds by parameter name; the Boot plugin adds it to services, not libs
     options.compilerArgs.addAll(listOf("-Xlint:all,-processing,-serial", "-Werror", "-parameters"))
+
+    // Error Prone runs only NullAway: every main package is @NullMarked (one package-info.java
+    // each, since a package annotation does not reach sub-packages), so an unannotated type is
+    // non-null and only @Nullable may hold null. Generated code (jOOQ) is not @NullMarked, so it
+    // is skipped.
+    options.errorprone {
+        disableAllChecks = true
+        error("NullAway")
+        option("NullAway:OnlyNullMarked", "true")
+    }
+}
+
+// Tests pass null on purpose (to check a guard) and are not @NullMarked; only main code is checked.
+tasks.withType<JavaCompile>().matching { it.name != "compileJava" }.configureEach {
+    options.errorprone.enabled = false
 }
 
 dependencies {
@@ -36,6 +54,11 @@ dependencies {
         add(configuration, bom)
         add(configuration, "org.projectlombok:lombok")
     }
+
+    // Annotations only, no runtime behaviour: @NullMarked / @Nullable (JSpecify).
+    implementation(libs.findLibrary("jspecify").get())
+    errorprone(libs.findLibrary("error-prone-core").get())
+    errorprone(libs.findLibrary("nullaway").get())
 
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.assertj:assertj-core")

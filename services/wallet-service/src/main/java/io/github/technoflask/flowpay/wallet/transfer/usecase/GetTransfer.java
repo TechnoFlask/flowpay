@@ -6,13 +6,14 @@ import io.github.technoflask.flowpay.platform.authz.TransferResource;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository;
-import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository.WithParties;
+import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferWithParties;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,32 +37,33 @@ public class GetTransfer {
 
     /**
      * @param counterpartyHandle the other party's Handle when the Transfer was made
-     * @param decline what the sender may be told, for a Declined Transfer; only its sender ever
-     *     sees one
+     * @param decline what the sender may be told, for a Declined Transfer; null when Completed, and
+     *     always null for its recipient, who never sees one
      */
     public record View(
             Transfer transfer,
             Direction direction,
             Handle counterpartyHandle,
-            Optional<SenderDecline> decline) {
+            @Nullable SenderDecline decline) {
 
         public View {
             Objects.requireNonNull(transfer, "transfer");
             Objects.requireNonNull(direction, "direction");
             Objects.requireNonNull(counterpartyHandle, "counterpartyHandle");
-            Objects.requireNonNull(decline, "decline");
         }
 
         /** As its sender sees it: the recipient's Handle, and the decline they may be told. */
         public static View forSender(Transfer transfer) {
             return new View(
-                    transfer, Direction.SENT, transfer.recipientHandle(), transfer.senderDecline());
+                    transfer,
+                    Direction.SENT,
+                    transfer.recipientHandle(),
+                    transfer.senderDecline().orElse(null));
         }
 
         /** As its recipient sees it: the sender's Handle, and never a decline. */
         public static View forRecipient(Transfer transfer) {
-            return new View(
-                    transfer, Direction.RECEIVED, transfer.senderHandle(), Optional.empty());
+            return new View(transfer, Direction.RECEIVED, transfer.senderHandle(), null);
         }
     }
 
@@ -73,22 +75,24 @@ public class GetTransfer {
      */
     @Transactional(readOnly = true)
     public Optional<View> get(UUID customerId, UUID transferId) {
-        return transfers
-                .findForParty(transferId, customerId)
-                .map(
-                        found -> {
-                            Transfer transfer = found.transfer();
-                            authorizer.enforce(
-                                    Action.VIEW_TRANSFER,
-                                    new TransferResource(
-                                            found.senderCustomerId(),
-                                            found.recipientCustomerId(),
-                                            transfer.isCompleted()));
-                            return view(found, customerId);
-                        });
+        Optional<TransferWithParties> found = transfers.findForParty(transferId, customerId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        TransferWithParties transfer = found.get();
+        authorizer.enforce(Action.VIEW_TRANSFER, resourceOf(transfer));
+        return Optional.of(view(transfer, customerId));
     }
 
-    private static View view(WithParties found, UUID customerId) {
+    /** What the {@link Action#VIEW_TRANSFER} policy decides on. */
+    private static TransferResource resourceOf(TransferWithParties found) {
+        return new TransferResource(
+                found.senderCustomerId(),
+                found.recipientCustomerId(),
+                found.transfer().isCompleted());
+    }
+
+    private static View view(TransferWithParties found, UUID customerId) {
         return found.senderCustomerId().equals(customerId)
                 ? View.forSender(found.transfer())
                 : View.forRecipient(found.transfer());

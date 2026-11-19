@@ -19,7 +19,6 @@ import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -268,7 +267,7 @@ class ActivityAcceptanceTest {
                         from.customerId(),
                         to.handle(),
                         TestMoney.inr(amount),
-                        Optional.ofNullable(note).map(TransferNote::new))
+                        note == null ? null : new TransferNote(note))
                 .transfer()
                 .id();
     }

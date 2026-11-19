@@ -8,6 +8,7 @@ import java.util.Objects;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A keyed fingerprint of a PAN, so the database can tell whether a PAN is already Verified ({@code
@@ -33,7 +34,7 @@ public final class PanHmac {
     /**
      * @throws IllegalStateException naming the property that is missing or invalid
      */
-    public static PanHmac from(KycCryptoProperties.Hmac properties) {
+    public static PanHmac from(KycCryptoProperties.@Nullable Hmac properties) {
         KycCryptoProperties.Hmac hmac =
                 properties == null ? new KycCryptoProperties.Hmac(null, null) : properties;
         String keyId = KycCryptoProperties.requireKeyId(hmac.keyId(), "hmac.key-id");

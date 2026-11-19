@@ -6,6 +6,7 @@ import io.github.resilience4j.retry.RetryConfig;
 import io.github.resilience4j.timelimiter.TimeLimiter;
 import io.github.resilience4j.timelimiter.TimeLimiterConfig;
 import io.github.technoflask.flowpay.kyc.application.domain.IdentityDetails;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -77,7 +78,8 @@ public final class ResilientIdentityRegistry implements IdentityRegistry, AutoCl
             throw new IdentityRegistryUnavailableException(
                     "Identity Registry timed out after " + properties.timeout(), e);
         } catch (ExecutionException e) {
-            throw unwrap(e.getCause());
+            // A failed future always has a cause; the exception itself is only a fallback.
+            throw unwrap(Objects.requireNonNullElse(e.getCause(), e));
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {

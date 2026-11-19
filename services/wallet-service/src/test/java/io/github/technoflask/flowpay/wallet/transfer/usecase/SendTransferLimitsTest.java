@@ -18,7 +18,6 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -169,7 +168,7 @@ class SendTransferLimitsTest {
     }
 
     private SendTransfer.Result send(Wallet from, Wallet to, String amount) {
-        return sendTransfer.send(from.customerId(), to.handle(), inr(amount), Optional.empty());
+        return sendTransfer.send(from.customerId(), to.handle(), inr(amount), null);
     }
 
     private static void completed(SendTransfer.Result result) {

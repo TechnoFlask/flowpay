@@ -2,7 +2,9 @@ package io.github.technoflask.flowpay.platform;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.net.URI;
+import java.util.Map;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -59,14 +61,16 @@ public final class Problems {
      * {@code HTTP_599}.
      */
     static void fillDefaults(ProblemDetail problem) {
-        if (problem.getProperties() == null
-                || !(problem.getProperties().get(CODE) instanceof String)) {
+        Map<String, Object> properties = problem.getProperties();
+        Object code = properties == null ? null : properties.get(CODE);
+        if (!(code instanceof String)) {
             HttpStatus status = HttpStatus.resolve(problem.getStatus());
-            problem.setProperty(
-                    CODE, status == null ? "HTTP_" + problem.getStatus() : status.name());
+            code = status == null ? "HTTP_" + problem.getStatus() : status.name();
+            problem.setProperty(CODE, code);
         }
-        if (problem.getType() == null || "about:blank".equals(problem.getType().toString())) {
-            problem.setType(URI.create(TYPE_PREFIX + problem.getProperties().get(CODE)));
+        URI type = problem.getType();
+        if (type == null || "about:blank".equals(type.toString())) {
+            problem.setType(URI.create(TYPE_PREFIX + code));
         }
     }
 
@@ -76,7 +80,7 @@ public final class Problems {
      * parameter. Exactly one of the two is set.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Violation(String detail, String pointer, String parameter) {
+    public record Violation(String detail, @Nullable String pointer, @Nullable String parameter) {
 
         public static Violation atPointer(String pointer, String detail) {
             return new Violation(detail, pointer, null);

@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -191,7 +192,7 @@ public class PlatformAutoConfiguration {
     }
 
     /** {@link UUID#fromString} alone also accepts non-canonical forms like {@code 1-1-1-1-1}. */
-    private static boolean isCanonicalUuid(String value) {
+    private static boolean isCanonicalUuid(@Nullable String value) {
         try {
             return value != null && UUID.fromString(value).toString().equals(value);
         } catch (IllegalArgumentException e) {

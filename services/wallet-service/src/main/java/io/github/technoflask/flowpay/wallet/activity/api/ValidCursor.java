@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.activity.api;
 
+import io.github.technoflask.flowpay.wallet.activity.api.dto.ActivityCursor;
 import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;

@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.wallet.wallet.api;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import io.github.technoflask.flowpay.platform.Problems;
+import io.github.technoflask.flowpay.wallet.wallet.api.dto.WalletResponse;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.GetMyWallet;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;

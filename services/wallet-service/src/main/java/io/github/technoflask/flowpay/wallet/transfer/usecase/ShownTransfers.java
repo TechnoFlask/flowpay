@@ -3,8 +3,9 @@ package io.github.technoflask.flowpay.wallet.transfer.usecase;
 import io.github.technoflask.flowpay.platform.Authorizer;
 import io.github.technoflask.flowpay.platform.authz.Action;
 import io.github.technoflask.flowpay.platform.authz.Decision;
-import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
-import io.github.technoflask.flowpay.wallet.transfer.persistence.ListedTransfer;
+import io.github.technoflask.flowpay.platform.authz.TransferResource;
+import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
+import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferWithParties;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -23,19 +24,29 @@ class ShownTransfers {
 
     private final Authorizer authorizer;
 
-    List<ActivityItem> items(List<ListedTransfer> listed) {
-        return listed.stream().map(this::shown).toList();
+    /** The listed Transfers, each one checked; throws if the policy denies any. */
+    List<Transfer> allowed(List<TransferWithParties> listed) {
+        return listed.stream().map(this::allowed).toList();
     }
 
-    private ActivityItem shown(ListedTransfer listed) {
-        if (authorizer.decide(Action.VIEW_TRANSFER, listed.resource())
-                instanceof Decision.Deny deny) {
+    private Transfer allowed(TransferWithParties listed) {
+        TransferResource resource = resourceOf(listed);
+        Decision decision = authorizer.decide(Action.VIEW_TRANSFER, resource);
+        if (decision instanceof Decision.Deny deny) {
             throw new IllegalStateException(
                     "Transfer "
-                            + listed.item().id()
+                            + listed.transfer().id()
                             + " was listed, but VIEW_TRANSFER denies it: "
                             + deny.reason());
         }
-        return listed.item();
+        return listed.transfer();
+    }
+
+    /** What the {@link Action#VIEW_TRANSFER} policy decides on. */
+    private static TransferResource resourceOf(TransferWithParties listed) {
+        return new TransferResource(
+                listed.senderCustomerId(),
+                listed.recipientCustomerId(),
+                listed.transfer().isCompleted());
     }
 }

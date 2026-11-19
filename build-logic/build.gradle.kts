@@ -9,6 +9,7 @@ dependencies {
 
     implementation(libs.spring.boot.gradle.plugin)
     implementation(libs.spotless.gradle.plugin)
+    implementation(libs.errorprone.gradle.plugin)
 
     implementation("org.jooq:jooq-codegen")
     implementation("org.flywaydb:flyway-core")

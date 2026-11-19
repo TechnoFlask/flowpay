@@ -5,6 +5,7 @@ import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Money entering a Wallet from outside FlowPay: Completed, with the Journal Entry that moved it
@@ -24,9 +25,9 @@ public record Funding(
         UUID walletId,
         Money amount,
         FundingStatus status,
-        FundingDeclineReason declineReason,
-        Money limitValue,
-        UUID journalEntryId,
+        @Nullable FundingDeclineReason declineReason,
+        @Nullable Money limitValue,
+        @Nullable UUID journalEntryId,
         Instant createdAt) {
 
     public Funding {
@@ -57,6 +58,18 @@ public record Funding(
         }
     }
 
+    /**
+     * The reason of a Funding known to be Declined.
+     *
+     * @throws IllegalStateException if it is Completed
+     */
+    public FundingDeclineReason requireDeclineReason() {
+        if (declineReason == null) {
+            throw new IllegalStateException("Funding " + id + " is not Declined");
+        }
+        return declineReason;
+    }
+
     /** A Funding whose Journal Entry has been posted; it has its identity before it is saved. */
     public static Funding completed(UUID walletId, Money amount, UUID journalEntryId, Instant now) {
         return new Funding(
@@ -79,7 +92,7 @@ public record Funding(
             UUID walletId,
             Money amount,
             FundingDeclineReason reason,
-            Money limitValue,
+            @Nullable Money limitValue,
             Instant now) {
         return new Funding(
                 UuidV7.generate(),

@@ -1,10 +1,10 @@
 package io.github.technoflask.flowpay.platform.idempotency;
 
-import io.github.technoflask.flowpay.platform.idempotency.IdempotencyStore.StoredKey;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jooq.JSONB;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -28,8 +28,12 @@ final class StoredResponseCodec {
     /** The headers that describe the response itself; the rest belong to each delivery. */
     private static final String[] STORED_HEADERS = {HttpHeaders.CONTENT_TYPE, HttpHeaders.LOCATION};
 
-    /** A response as stored on its key. */
-    record StoredResponse(short status, JSONB body, JSONB headers) {}
+    /**
+     * A response as stored on its key.
+     *
+     * @param body null for a response without one
+     */
+    record StoredResponse(short status, @Nullable JSONB body, JSONB headers) {}
 
     private final JsonMapper writer;
     private final JsonMapper reader;
@@ -58,11 +62,12 @@ final class StoredResponseCodec {
     }
 
     /** The stored response, as a response again, with {@value #REPLAYED_HEADER} set. */
-    ResponseEntity<Object> decode(StoredKey stored) {
+    ResponseEntity<Object> decode(StoredResponse stored) {
         HttpHeaders headers = storedHeaders(stored);
         headers.set(REPLAYED_HEADER, "true");
         HttpStatusCode status = HttpStatusCode.valueOf(stored.status());
-        Object body = stored.body() == null ? null : reader.readTree(stored.body().data());
+        JSONB storedBody = stored.body();
+        Object body = storedBody == null ? null : reader.readTree(storedBody.data());
         if (body instanceof ObjectNode node && isProblem(headers.getContentType())) {
             // Back to a ProblemDetail, so it gets this request's traceId like any other.
             body = problem(node, status);
@@ -84,7 +89,7 @@ final class StoredResponseCodec {
     }
 
     /** The response's own type, else what MVC picks: problems as problem+json, the rest as JSON. */
-    private static MediaType contentTypeMvcWillWrite(ResponseEntity<?> response) {
+    private static @Nullable MediaType contentTypeMvcWillWrite(ResponseEntity<?> response) {
         MediaType contentType = response.getHeaders().getContentType();
         if (contentType != null || response.getBody() == null) {
             return contentType;
@@ -94,7 +99,7 @@ final class StoredResponseCodec {
                 : MediaType.APPLICATION_JSON;
     }
 
-    private HttpHeaders storedHeaders(StoredKey stored) {
+    private HttpHeaders storedHeaders(StoredResponse stored) {
         HttpHeaders headers = new HttpHeaders();
         JsonNode storedHeaders = reader.readTree(stored.headers().data());
         for (String name : STORED_HEADERS) {
@@ -106,7 +111,7 @@ final class StoredResponseCodec {
         return headers;
     }
 
-    private static boolean isProblem(MediaType contentType) {
+    private static boolean isProblem(@Nullable MediaType contentType) {
         return contentType != null
                 && MediaType.APPLICATION_PROBLEM_JSON.isCompatibleWith(contentType);
     }

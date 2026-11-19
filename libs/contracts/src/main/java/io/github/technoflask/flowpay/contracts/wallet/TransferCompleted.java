@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.contracts.wallet;
 
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Payload of {@code flowpay.wallet.TransferCompleted} v1, on topic {@code flowpay.wallet.transfer},
@@ -27,7 +28,7 @@ public record TransferCompleted(
         String recipientHandle,
         String amount,
         String currency,
-        String note) {
+        @Nullable String note) {
 
     public static final String TYPE = "flowpay.wallet.TransferCompleted";
     public static final int VERSION = 1;

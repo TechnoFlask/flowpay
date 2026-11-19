@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.platform.constraints;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A service's constraints by name, each in its ADR-0007 category. A service declares one as a bean;
@@ -43,7 +44,7 @@ public final class ConstraintRegistry {
     /**
      * @param constraint null when Postgres names none (a NOT NULL violation names the column)
      */
-    public ConstraintCategory categoryOf(String constraint) {
+    public ConstraintCategory categoryOf(@Nullable String constraint) {
         if (constraint == null) {
             return ConstraintCategory.INVARIANT_BREACH;
         }

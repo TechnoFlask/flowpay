@@ -4,11 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import io.github.technoflask.flowpay.platform.Authorizer;
-import io.github.technoflask.flowpay.platform.authz.TransferResource;
 import io.github.technoflask.flowpay.wallet.TestCallers;
 import io.github.technoflask.flowpay.wallet.TestMoney;
-import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
-import io.github.technoflask.flowpay.wallet.transfer.persistence.ListedTransfer;
+import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
+import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferWithParties;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,12 +24,8 @@ class ShownTransfersTest {
 
     private static final UUID SENDER = UUID.randomUUID();
     private static final UUID RECIPIENT = UUID.randomUUID();
-    private static final ActivityItem RECEIVED =
-            ActivityItem.received(
-                    UUID.randomUUID(),
-                    TestMoney.inr("10"),
-                    new Handle("ravi@flowpay"),
-                    Instant.parse("2026-11-13T10:00:00Z"));
+    private static final Transfer COMPLETED = transfer(TransferStatus.COMPLETED);
+    private static final Transfer DECLINED = transfer(TransferStatus.DECLINED);
 
     private final ShownTransfers shown = new ShownTransfers(new Authorizer(Clock.systemUTC()));
 
@@ -44,31 +41,45 @@ class ShownTransfersTest {
 
     @Test
     void showsWhatThePolicyAllows() {
-        ListedTransfer completed =
-                new ListedTransfer(RECEIVED, new TransferResource(SENDER, RECIPIENT, true));
+        TransferWithParties completed = new TransferWithParties(COMPLETED, SENDER, RECIPIENT);
 
-        assertThat(shown.items(List.of(completed))).containsExactly(RECEIVED);
+        assertThat(shown.allowed(List.of(completed))).containsExactly(COMPLETED);
     }
 
     /** As if a query lost its filter: the page fails rather than show the recipient a decline. */
     @Test
     void refusesThePageWhenAQueryListedWhatThePolicyDenies() {
-        ListedTransfer declined =
-                new ListedTransfer(RECEIVED, new TransferResource(SENDER, RECIPIENT, false));
+        TransferWithParties declined = new TransferWithParties(DECLINED, SENDER, RECIPIENT);
 
         assertThatIllegalStateException()
-                .isThrownBy(() -> shown.items(List.of(declined)))
+                .isThrownBy(() -> shown.allowed(List.of(declined)))
                 .withMessageContaining("TRANSFER_DECLINED_TO_RECIPIENT");
     }
 
     @Test
     void refusesATransferOfSomeoneElses() {
-        ListedTransfer strangers =
-                new ListedTransfer(
-                        RECEIVED, new TransferResource(UUID.randomUUID(), UUID.randomUUID(), true));
+        TransferWithParties strangers =
+                new TransferWithParties(COMPLETED, UUID.randomUUID(), UUID.randomUUID());
 
         assertThatIllegalStateException()
-                .isThrownBy(() -> shown.items(List.of(strangers)))
+                .isThrownBy(() -> shown.allowed(List.of(strangers)))
                 .withMessageContaining("NOT_A_TRANSFER_PARTY");
+    }
+
+    private static Transfer transfer(TransferStatus status) {
+        boolean completed = status == TransferStatus.COMPLETED;
+        return new Transfer(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new Handle("asha@flowpay"),
+                new Handle("ravi@flowpay"),
+                TestMoney.inr("10"),
+                status,
+                completed ? null : TransferDeclineReason.WALLET_RECIPIENT_NOT_OPEN,
+                null,
+                null,
+                completed ? UUID.randomUUID() : null,
+                Instant.parse("2026-11-13T10:00:00Z"));
     }
 }

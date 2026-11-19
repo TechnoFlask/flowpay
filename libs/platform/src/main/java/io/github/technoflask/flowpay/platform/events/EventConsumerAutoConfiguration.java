@@ -43,7 +43,12 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>The inbox purge runs when {@code flowpay.inbox.retention} is set, every {@code
  * flowpay.inbox.purge-interval} (default 5h), first a minute after start.
+ *
+ * <p>Only services that consume events have Spring Kafka (they bring its starter); without it this
+ * configuration backs off. The condition names the class as a string, so it is checked before any
+ * Kafka type here is loaded.
  */
+@ConditionalOnClass(name = "org.springframework.kafka.core.KafkaOperations")
 @AutoConfiguration(
         after = {
             KafkaAutoConfiguration.class,

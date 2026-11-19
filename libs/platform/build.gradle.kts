@@ -10,8 +10,11 @@ dependencies {
     api("org.springframework.boot:spring-boot-starter-actuator")
     api("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
     api("org.springframework.boot:spring-boot-starter-opentelemetry")
-    // Event consumers: blocking retries, the DLT, and the inbox (ADR-0002, ADR-0011).
-    api("org.springframework.boot:spring-boot-starter-kafka")
+    // Event consumers: blocking retries, the DLT, and the inbox (ADR-0002, ADR-0011). Only for the
+    // services that consume events, which bring the Kafka starter themselves; the event-consumer
+    // auto-configuration backs off without it.
+    compileOnly("org.springframework.boot:spring-boot-starter-kafka")
+    testImplementation("org.springframework.boot:spring-boot-starter-kafka")
     implementation(libs.opentelemetry.logback.appender)
 
     // The outbox (ADR-0002) runs on the service's jOOQ DSLContext and transaction. Services bring

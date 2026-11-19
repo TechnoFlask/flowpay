@@ -1415,6 +1415,13 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Not a rule: "persistence applies no business rule" is too broad for ArchUnit. `persistenceKnowsNoAuthorization` stays the only guard.
 - Who: the user (the principle); Claude (the shape).
 
+**I-18.7 Funding's Activity source has the same seam: `FundingActivityQuery` (persistence) returns `Funding`s, and `FundingActivity` (now in `funding/usecase`) builds the `ActivityItem`.** Branch `cleanup/package-layout`.
+- Why: `FundingActivity` was an `ActivitySource` sitting in `funding/persistence`. It built `ActivityItem.funding` and mapped `FundingStatus → ActivityItem.Status` inside the query, which is the I-18.6 problem again. Claude noticed it in the use-case walkthrough; the user: "funding one should be moved."
+- Now: `FundingActivityQuery.page` does `selectFrom(FUNDING)` with the same paging, and maps rows into the domain `Funding`, so its CHECK rules run on read. `FundingActivity` is a `@Service` that calls it and builds the items. Funding goes through no policy (it's always the caller's own money), so there's no `ShownTransfers` equivalent, and the reason is shown as recorded.
+- Also: `SenderDecline.reasonFor` became private. Its only outside caller was the old `SentTransfersQuery`, removed in I-18.6.
+- Cost: the query reads every `funding` column (limit value, journal entry id). The rows are small, and the query was never index-only.
+- Who: the user (to move it); Claude (the shape, matching I-18.6).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1448,3 +1455,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-17: Added I-18.3 (`api/dto` and `usecase/exception` sub-packages; ArchUnit rules for DTO access and `@NullMarked`), on `cleanup/package-layout`.
 - 2026-11-18: Added I-18.4 (persistence returns facts, use cases build policy inputs; ArchUnit `persistenceKnowsNoAuthorization`); I-16.3 shape superseded. On `cleanup/package-layout`.
 - 2026-11-19: Added I-18.5 (`SendTransfer` in named steps; both Main Balance ids before the lock) and I-18.6 (Activity queries return `TransferWithParties`; the sender's reason is decided in the use case; I-18.4's open item closed). On `cleanup/package-layout`.
+- 2026-11-19: Added I-18.7 (`FundingActivity` moved to `funding/usecase` on top of `FundingActivityQuery`; `SenderDecline.reasonFor` made private). On `cleanup/package-layout`.

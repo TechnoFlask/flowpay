@@ -9,8 +9,9 @@ import io.temporal.activity.ActivityMethod;
  * activity stub on that queue.
  *
  * <p>Every activity runs at least once, so each is idempotent on the top-up id: a retry returns the
- * first run's result. A business outcome (declined) comes back as a result value; only an
- * infrastructure failure throws, and Temporal retries it. Versioning rules: see {@code
+ * first run's result. A business outcome (declined) comes back as a result value. A broken
+ * invariant throws a non-retryable failure typed from {@link WalletActivityFailures}; any other
+ * failure is transient, and Temporal retries it. Versioning rules: see {@code
  * contracts.activities}.
  */
 @ActivityInterface

@@ -4,13 +4,12 @@ import static io.github.technoflask.flowpay.wallet.TestBarriers.runAtOnce;
 import static io.github.technoflask.flowpay.wallet.TestMoney.inr;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.technoflask.flowpay.money.Currency;
-import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
 import io.github.technoflask.flowpay.wallet.funding.usecase.OpenFunding;
+import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
 import io.github.technoflask.flowpay.wallet.limit.usecase.ReadWalletLimits;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
@@ -118,9 +117,9 @@ class SendTransferLimitsConcurrencyTest {
         List<Boolean> movedIn = runAtOnce(moves);
 
         assertThat(movedIn).filteredOn(Boolean::booleanValue).hasSize(5);
-        Money held = limitsOf(recipient).balanceCap().used();
-        assertThat(held.plus(fundings.pendingTotal(recipient.id(), Currency.INR)))
-                .isEqualTo(inr("200000.00"));
+        BalanceCapUse cap = limitsOf(recipient).balanceCap();
+        assertThat(cap.held().plus(cap.reserved())).isEqualTo(inr("200000.00"));
+        assertThat(cap.remaining()).isEqualTo(inr("0.00"));
     }
 
     private static void assertOutcomes(

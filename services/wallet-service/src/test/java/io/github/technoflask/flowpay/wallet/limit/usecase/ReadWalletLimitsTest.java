@@ -7,6 +7,8 @@ import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.MutableClock;
 import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
+import io.github.technoflask.flowpay.wallet.funding.usecase.CancelFunding;
+import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
@@ -40,6 +42,7 @@ class ReadWalletLimitsTest {
     @Autowired private ReadWalletLimits limits;
     @Autowired private SendTransfer sendTransfer;
     @Autowired private TestFundings testFundings;
+    @Autowired private CancelFunding cancelFunding;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private MutableClock clock;
@@ -62,7 +65,36 @@ class ReadWalletLimitsTest {
         assertThat(ashas.transferMaximum()).isEqualTo(inr("50000.00"));
         assertUse(ashas.outflow(), "100000.00", "3000.00", "97000.00");
         assertUse(ashas.inflow(), "200000.00", "200.00", "199800.00");
-        assertUse(ashas.balanceCap(), "200000.00", "7200.00", "192800.00");
+        assertCap(ashas.balanceCap(), "7200.00", "0.00", "192800.00");
+    }
+
+    /**
+     * S-18.1 and S-18.3: a top-up in flight counts towards the Funding Limit and reserves Balance
+     * Cap room before its money arrives; Declined and Cancelled ones count towards neither.
+     */
+    @Test
+    void showsTheFundingLimitAndTheRoomReservedByTopUpsInFlight() {
+        Wallet wallet = TestWallets.provision(provision, tx);
+        testFundings.topUp(wallet, "20000");
+        testFundings.open(wallet, "30000");
+        testFundings.declined(wallet, "50000.01");
+        cancelFunding.cancel(testFundings.open(wallet, "1000").id());
+
+        WalletLimits shown = limitsOf(wallet);
+
+        assertThat(shown.fundingMaximum()).isEqualTo(inr("50000.00"));
+        assertUse(shown.funding(), "100000.00", "50000.00", "50000.00");
+        assertCap(shown.balanceCap(), "20000.00", "30000.00", "150000.00");
+    }
+
+    @Test
+    void topUpsLeaveTheFundingWindowAfterItsLength() {
+        Wallet wallet = TestWallets.provision(provision, tx);
+        testFundings.topUp(wallet, "20000");
+
+        clock.advance(Duration.ofHours(24));
+
+        assertUse(limitsOf(wallet).funding(), "100000.00", "0.00", "100000.00");
     }
 
     /**
@@ -75,7 +107,7 @@ class ReadWalletLimitsTest {
         WalletLimits shown = limitsOf(wallet);
 
         assertThat(shown.inflow().used()).isEqualTo(inr("0.00"));
-        assertThat(shown.balanceCap().used()).isEqualTo(inr("150000.00"));
+        assertThat(shown.balanceCap().held()).isEqualTo(inr("150000.00"));
     }
 
     @Test
@@ -106,6 +138,14 @@ class ReadWalletLimitsTest {
         assertThat(use.limit()).isEqualTo(inr(limit));
         assertThat(use.used()).isEqualTo(inr(used));
         assertThat(use.remaining()).isEqualTo(inr(remaining));
+    }
+
+    private static void assertCap(
+            BalanceCapUse cap, String held, String reserved, String remaining) {
+        assertThat(cap.limit()).isEqualTo(inr("200000.00"));
+        assertThat(cap.held()).isEqualTo(inr(held));
+        assertThat(cap.reserved()).isEqualTo(inr(reserved));
+        assertThat(cap.remaining()).isEqualTo(inr(remaining));
     }
 
     private WalletLimits limitsOf(Wallet wallet) {

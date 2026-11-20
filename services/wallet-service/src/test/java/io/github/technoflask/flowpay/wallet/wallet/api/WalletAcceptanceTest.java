@@ -102,8 +102,11 @@ class WalletAcceptanceTest {
                 .containsExactly("100000.00", "0.00", "100000.00");
         assertThat(amounts(limits.get("inflow"), "limit", "used", "remaining"))
                 .containsExactly("200000.00", "0.00", "200000.00");
-        assertThat(amounts(limits.get("balanceCap"), "limit", "held", "remaining"))
-                .containsExactly("200000.00", "0.00", "200000.00");
+        assertThat(limits.get("fundingMaximum").get("amount").asString()).isEqualTo("50000.00");
+        assertThat(amounts(limits.get("funding"), "limit", "used", "remaining"))
+                .containsExactly("100000.00", "0.00", "100000.00");
+        assertThat(amounts(limits.get("balanceCap"), "limit", "held", "reserved", "remaining"))
+                .containsExactly("200000.00", "0.00", "0.00", "200000.00");
         UUID walletId = UUID.fromString(body.get("id").asString());
         assertThat(
                         dsl.fetchCount(

@@ -12,8 +12,9 @@ import org.jspecify.annotations.Nullable;
  * <p>Contract for implementations:
  *
  * <ul>
- *   <li>Return only what the Wallet's owner may see. A Transfer's recipient never sees a Declined
- *       one, and a sender sees a decline reason only as {@code SenderDecline} words it.
+ *   <li>Return only what the Wallet's owner may see, and only what {@link ActivityFilter} lets
+ *       through. A Transfer's recipient never sees a Declined one, and a sender sees a decline
+ *       reason only as {@code SenderDecline} words it.
  *   <li>Return items strictly after {@code before} in {@link ActivityPosition#NEWEST_FIRST} order
  *       (all of them when it is null), in that order, at most {@code limit}.
  *   <li>Order and filter on the instant the movement was decided and its ID, the same pair as
@@ -23,7 +24,9 @@ import org.jspecify.annotations.Nullable;
 public interface ActivitySource {
 
     /**
+     * @param filter what the caller asked to include; apply what concerns this source's movements
      * @param before the position of the last item already shown, or null for the newest
      */
-    List<ActivityItem> page(UUID walletId, @Nullable ActivityPosition before, int limit);
+    List<ActivityItem> page(
+            UUID walletId, ActivityFilter filter, @Nullable ActivityPosition before, int limit);
 }

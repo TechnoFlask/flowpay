@@ -8,6 +8,7 @@ import io.github.technoflask.flowpay.wallet.TestCallers;
 import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestMoney;
 import io.github.technoflask.flowpay.wallet.TestWallets;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityFilter;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
@@ -82,7 +83,7 @@ class ActivitySourceContractTest {
     void everySourceReturnsItsItemsNewestFirst() {
         assertThat(sources).hasSizeGreaterThanOrEqualTo(3);
         for (ActivitySource source : sources) {
-            List<ActivityItem> all = source.page(asha.id(), null, 100);
+            List<ActivityItem> all = source.page(asha.id(), ActivityFilter.DEFAULT, null, 100);
 
             assertThat(all).as(name(source)).isNotEmpty();
             assertThat(all.stream().map(ActivityItem::position).toList())
@@ -95,14 +96,14 @@ class ActivitySourceContractTest {
     @Test
     void pagingThroughEverySourceGivesTheWholeListOnce() {
         for (ActivitySource source : sources) {
-            List<ActivityItem> all = source.page(asha.id(), null, 100);
+            List<ActivityItem> all = source.page(asha.id(), ActivityFilter.DEFAULT, null, 100);
 
             for (int limit = 1; limit <= 3; limit++) {
                 List<ActivityItem> walked = new ArrayList<>();
                 ActivityPosition before = null;
                 List<ActivityItem> page;
                 do {
-                    page = source.page(asha.id(), before, limit);
+                    page = source.page(asha.id(), ActivityFilter.DEFAULT, before, limit);
                     assertThat(page).as(name(source)).hasSizeLessThanOrEqualTo(limit);
                     for (ActivityItem item : page) {
                         if (before != null) {
@@ -126,7 +127,7 @@ class ActivitySourceContractTest {
     @Test
     void noSourceShowsTheWalletADeclinedTransferItReceived() {
         for (ActivitySource source : sources) {
-            assertThat(source.page(asha.id(), null, 100))
+            assertThat(source.page(asha.id(), ActivityFilter.DEFAULT, null, 100))
                     .as(name(source))
                     .noneMatch(
                             item ->

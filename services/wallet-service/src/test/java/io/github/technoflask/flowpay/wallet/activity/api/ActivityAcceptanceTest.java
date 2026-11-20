@@ -11,6 +11,9 @@ import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import io.github.technoflask.flowpay.wallet.TestMoney;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
+import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
+import io.github.technoflask.flowpay.wallet.funding.usecase.CancelFunding;
+import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
@@ -60,6 +63,8 @@ class ActivityAcceptanceTest {
     @LocalServerPort private int port;
     @Autowired private ProvisionWallet provision;
     @Autowired private TestFundings testFundings;
+    @Autowired private FundWallet fundWallet;
+    @Autowired private CancelFunding cancelFunding;
     @Autowired private SendTransfer sendTransfer;
     @Autowired private TransactionTemplate tx;
     @Autowired private MutableClock clock;
@@ -228,7 +233,8 @@ class ActivityAcceptanceTest {
         // A year Postgres can't store: refused as a bad cursor, never a 500 from the database.
         "?cursor=Kzk5OTk5OS0xMi0zMVQyMzo1OTo1OVp8MDE5YTdjMWUtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAx, cursor",
         "?limit=0, limit",
-        "?limit=51, limit"
+        "?limit=51, limit",
+        "?include=everything, include"
     })
     void aBadCursorOrLimitIsAValidationProblem(String query, String parameter) {
         Response response = activity(asha, query);
@@ -239,6 +245,47 @@ class ActivityAcceptanceTest {
         JsonNode problem = json.readTree(response.body());
         assertThat(problem.get("code").asString()).isEqualTo("VALIDATION_FAILED");
         assertThat(problem.get("errors").get(0).get("parameter").asString()).isEqualTo(parameter);
+    }
+
+    /**
+     * S-18.11: a top-up shows the moment it is opened, at that instant, and keeps its place when it
+     * settles, so a cursor the app already holds never skips or repeats it.
+     */
+    @Test
+    void aPendingFundingShowsAtOnceAndKeepsItsPlaceWhenItSettles() {
+        fund(ravi, "100");
+        Funding pending = testFundings.open(asha, "500");
+        clock.advance(Duration.ofMinutes(1));
+        UUID received = send(ravi, asha, "10", null);
+
+        JsonNode before = items(activity(asha, ""));
+        assertThat(ids(before)).containsExactly(received, pending.id());
+        assertThat(before.get(1).get("status").asString()).isEqualTo("PENDING");
+        assertThat(before.get(1).get("declineReason").isNull()).isTrue();
+
+        clock.advance(Duration.ofMinutes(1));
+        fundWallet.fund(pending.id());
+
+        JsonNode after = items(activity(asha, ""));
+        assertThat(ids(after)).containsExactly(received, pending.id());
+        assertThat(after.get(1).get("status").asString()).isEqualTo("COMPLETED");
+        assertThat(after.get(1).get("occurredAt")).isEqualTo(before.get(1).get("occurredAt"));
+    }
+
+    /** Acceptance criterion 4: an abandoned top-up is listed only when asked for. */
+    @Test
+    void aCancelledFundingIsHiddenUnlessAskedFor() {
+        UUID cancelled = testFundings.open(asha, "500").id();
+        cancelFunding.cancel(cancelled);
+        UUID declined = testFundings.declined(asha, "50000.01").id();
+
+        assertThat(ids(items(activity(asha, "")))).containsExactly(declined);
+
+        JsonNode all = items(activity(asha, "?include=cancelled"));
+        assertThat(ids(all)).containsExactlyInAnyOrder(declined, cancelled);
+        JsonNode shown = ids(all).get(0).equals(cancelled) ? all.get(0) : all.get(1);
+        assertThat(shown.get("status").asString()).isEqualTo("CANCELLED");
+        assertThat(shown.get("declineReason").isNull()).isTrue();
     }
 
     @Test

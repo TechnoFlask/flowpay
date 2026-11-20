@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.activity.usecase;
 
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityFilter;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPage;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
@@ -36,12 +37,14 @@ public class ReadActivity {
     private final List<ActivitySource> sources;
 
     /**
+     * @param filter what to include beyond the default
      * @param before the previous page's {@link ActivityPage#next()}, or null for the newest
      * @param limit how many items at most, positive (the API bounds it)
      * @throws WalletNotProvisionedException if the Customer has no Wallet yet
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ActivityPage page(UUID customerId, @Nullable ActivityPosition before, int limit) {
+    public ActivityPage page(
+            UUID customerId, ActivityFilter filter, @Nullable ActivityPosition before, int limit) {
         Wallet wallet =
                 wallets.findByCustomer(customerId).orElseThrow(WalletNotProvisionedException::new);
         List<List<ActivityItem>> fromEachSource =
@@ -49,7 +52,10 @@ public class ReadActivity {
                         .map(
                                 source ->
                                         source.page(
-                                                wallet.id(), before, ActivityPage.fetchSize(limit)))
+                                                wallet.id(),
+                                                filter,
+                                                before,
+                                                ActivityPage.fetchSize(limit)))
                         .toList();
         return ActivityPage.merge(fromEachSource, limit);
     }

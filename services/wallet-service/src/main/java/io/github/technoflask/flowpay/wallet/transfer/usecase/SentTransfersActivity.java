@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityFilter;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
@@ -28,7 +29,9 @@ public class SentTransfersActivity implements ActivitySource {
     private final ShownTransfers shown;
 
     @Override
-    public List<ActivityItem> page(UUID walletId, @Nullable ActivityPosition before, int limit) {
+    public List<ActivityItem> page(
+            UUID walletId, ActivityFilter filter, @Nullable ActivityPosition before, int limit) {
+        // A Transfer is never Cancelled: the filter has nothing to remove here.
         List<TransferWithParties> listed = query.page(walletId, before, limit);
         List<Transfer> allowed = shown.allowed(listed);
         return allowed.stream().map(SentTransfersActivity::item).toList();

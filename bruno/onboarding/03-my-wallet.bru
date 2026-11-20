@@ -14,6 +14,11 @@ docs {
   404 until KYC is Verified and wallet-service has consumed `KycVerified`; then the Wallet with its
   random Handle, e.g. `lucky.comet.04217@flowpay`, its status (`OPEN`), Limit Tier (`REGULAR`) and
   Main Balance (`{"amount": "0.00", "currency": "INR"}` until funded).
+
+  `limits` shows each Limit and how much of it is used over the rolling 24 hours: `outflow`,
+  `inflow` and `funding` as `{limit, used, remaining}`, `transferMaximum` and `fundingMaximum` as
+  amounts, and `balanceCap` as `{limit, held, reserved, remaining}`, where `reserved` is room
+  promised to top-ups still in flight and `remaining = limit − held − reserved`.
 }
 
 tests {
@@ -25,6 +30,13 @@ tests {
   test("a new Wallet is OPEN on REGULAR", function () {
     expect(res.body.status).to.equal("OPEN");
     expect(res.body.limitTier).to.equal("REGULAR");
+  });
+
+  test("a new Wallet has its Funding Limits untouched", function () {
+    const limits = res.body.limits;
+    expect(limits.fundingMaximum.amount).to.equal("50000.00");
+    expect(limits.funding.remaining.amount).to.equal(limits.funding.limit.amount);
+    expect(limits.balanceCap.reserved.amount).to.equal("0.00");
   });
 
   test("the Main Balance is an INR string amount", function () {

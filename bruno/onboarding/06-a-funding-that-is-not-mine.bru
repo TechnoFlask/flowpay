@@ -1,0 +1,25 @@
+meta {
+  name: A Funding that is not mine
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{walletUrl}}/v1/fundings/01960000-0000-7000-8000-000000000000
+  body: none
+  auth: inherit
+}
+
+docs {
+  `GET /v1/fundings/{id}` shows a Funding (a top-up, as the Wallet sees it) to its Wallet's owner
+  only. Someone else's Funding is a 404, exactly like an id that does not exist, so the endpoint
+  never confirms another Customer's top-up (ADR-0010). Fundings appear once card top-ups land
+  (#56); until then every id is a 404.
+}
+
+tests {
+  test("404 NOT_FOUND, as for a missing Funding", function () {
+    expect(res.status).to.equal(404);
+    expect(res.body.code).to.equal("NOT_FOUND");
+  });
+}

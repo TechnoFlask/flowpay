@@ -58,11 +58,15 @@ The other party to a Transfer, as one party sees it, shown by their Handle as it
 _Avoid_: payee, beneficiary (one direction only), contact
 
 **Funding**:
-Money entering a Wallet from outside FlowPay.
-_Avoid_: Top-up (reserved for the future bank-backed Funding source), deposit, injection
+Money entering a Wallet from outside FlowPay. Payment's Top-up opens it, and its id is the Top-up's id. It starts Pending, then settles once: Completed (the money is in the Main Balance), Declined (refused, with its reason; no money moved), or Cancelled (the Top-up was abandoned before the card was charged; no money moved). A Funding refused when opened is born Declined. Whether a card was charged or refunded is the Top-up's story, not the Funding's.
+_Avoid_: Top-up (Payment's card payment that causes a Funding), deposit, injection
+
+**Pending Funding**:
+A Funding whose Top-up is in flight. It already counts towards the Funding Limit and reserves its room under the Balance Cap, so nothing else can take that room before its money arrives; settling releases the reservation.
+_Avoid_: Hold (reserved for money set aside inside a balance)
 
 **Activity**:
-A Customer's chronological history of money movements in their Wallet (Transfers sent and received, Pot Deposits and Withdrawals, Funding), including their own Declined Transfers and Declined Fundings. A recipient never sees a Transfer that was Declined, and a sender sees a decline only as the sender may be told it (never the recipient's precise reason).
+A Customer's chronological history of money movements in their Wallet (Transfers sent and received, Pot Deposits and Withdrawals, Funding), including their own Declined Transfers and Declined Fundings. A Pending Funding is listed at once, at the moment it was opened, and keeps that place when it settles. A Cancelled Funding is listed only when the Customer asks for it, since no money moved. A recipient never sees a Transfer that was Declined, and a sender sees a decline only as the sender may be told it (never the recipient's precise reason).
 _Avoid_: Statement (reserved for a periodic document), transaction history, passbook
 
 ### Limits
@@ -70,11 +74,11 @@ _Avoid_: Statement (reserved for a periodic document), transaction history, pass
 A Limit is reached, not exceeded, by a total that lands exactly on it: only going over it is refused. Customers can see their own Limits and how much of each they have used.
 
 **Limit Tier**:
-A named set of the four Limits and the Limit Window, shared by every Wallet on it (every Wallet is `REGULAR` for now). Changed only by migration, and a change applies to all its Wallets at once.
+A named set of the Limits and the Limit Window, shared by every Wallet on it (every Wallet is `REGULAR` for now). Changed only by migration, and a change applies to all its Wallets at once.
 _Avoid_: Plan, level, KYC tier (KYC decides the tier; the tier is not KYC)
 
 **Limit Window**:
-A rolling period looking back from the current instant (e.g. the last 24 hours) over which Transfer totals are measured. It never resets at a calendar boundary.
+A rolling period looking back from the current instant (e.g. the last 24 hours) over which Transfer and Funding totals are measured. It never resets at a calendar boundary.
 _Avoid_: Daily limit (implies midnight reset)
 
 **Outflow Limit**:
@@ -89,8 +93,16 @@ _Avoid_: Credit limit (means borrowing capacity), receive limit
 The largest amount a single Transfer may carry.
 _Avoid_: Per-transaction limit
 
+**Funding Maximum**:
+The largest amount a single Funding may carry.
+_Avoid_: Top-up limit
+
+**Funding Limit**:
+The maximum total a Wallet may be funded within a Limit Window, Pending Fundings included, so parallel Top-ups cannot slip past it together.
+_Avoid_: Deposit limit
+
 **Balance Cap**:
-The maximum total money a Wallet may hold across its Main Balance and all Pots. Funding and incoming Transfers that would exceed it are refused.
+The maximum total money a Wallet may hold across its Main Balance and all Pots, counting what its Pending Fundings have reserved. Funding and incoming Transfers that would exceed it are refused.
 _Avoid_: Wallet limit, max balance
 
 ### Ledger

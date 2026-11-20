@@ -55,6 +55,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.25 | S-17.1 and #49: the `temporal` and `temporal_visibility` databases are "created by Temporal's schema tool in a one-shot job" | `infra/postgres/init` creates the `temporal` role and both databases (owned by it), as it does for every service. The `temporal-schema` job then runs `temporal-sql-tool setup-schema` / `update-schema`, which create the tables only | **Claude, 2026-11-19**: letting the tool create the databases would need `CREATEDB` on the `temporal` role, and every other database is created by the init script. The schema tool still owns everything inside them. Your call if you'd rather the job create them too. |
 | 0.26 | Issue #50: "decline code `WALLET_FUNDING_LIMIT_EXCEEDED`" | V4 adds two codes: `WALLET_FUNDING_MAXIMUM_EXCEEDED` for a single top-up over the Funding Maximum, and `WALLET_FUNDING_LIMIT_EXCEEDED` for the window (I-20.2) | **Claude, 2026-11-20**: mirrors Transfer's split. **Accepted** (you, 2026-11-20: "keep both"). |
 | 0.27 | S-18.2: Open Funding's order is "idempotency check → Wallet status → window sum → insert", with the lock before the status check | The idempotency check runs after the Wallet lock too (I-20.6) | **Claude, 2026-11-20**: an overlapping retry would otherwise hit `pk_funding`. Same rule as S-18.4: every deciding read after the lock wait. |
+| 0.28 | S-18.4: FundWallet answers a Cancelled Funding as declined | The use case returns a third result, `FundWallet.Cancelled`; the activity adapter (step 6) maps it to the contract (I-20.11) | **Claude, 2026-11-20**: a Cancelled Funding has no decline reason, so `Declined` would carry an invalid shape. The contract mapping S-18.4 describes still happens, one layer up. |
 
 ---
 
@@ -1751,6 +1752,34 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Tests age Fundings with a migrator-only helper (`TestWallets.ageFundings`), since `wallet_app` can't change `created_at`; this is how a test holds money outside the Limit Window.
 - Who: Claude.
 
+**I-20.10 Step 4, FundWallet (cf0259b). `fund(topUpId)` runs S-18.4 as written: lock the Funding row; not Pending → its stored outcome, nothing written; lock Funding Clearing and the whole Wallet; re-read the status; post and complete, or decline `WALLET_NOT_OPEN`. No tier is read at all.**
+- An unknown top-up id throws `FundingNotFoundException` (use-case level); step 6 maps it to the non-retryable `FundingNotFound` (S-18.5).
+- `settle` returning false under the row lock FundWallet took itself is a broken invariant, so it throws `IllegalStateException` instead of returning anything.
+- The Wallet is read by id (`WalletRepository.find`, new), since the Funding carries the Wallet, not the Customer. The Funding's amount sets the currency for `requireCurrency`.
+- Who: you (S-18.4); Claude (exception, settle guard, find by id).
+
+**I-20.11 FundWallet's result has a third case, `Cancelled`, instead of answering a Cancelled Funding as `Declined` (S-18.4 says "CANCELLED → declined").**
+- Why (Claude): a Cancelled Funding has no decline reason (`ck_funding_outcome`), so `Declined(funding)` would carry a Funding whose `requireDeclineReason()` throws. The use case reports what is true; the activity adapter (step 6) decides how the contract shows it, where S-18.4's mapping still applies.
+- Section 0 row 0.28.
+- Who: Claude.
+
+**I-20.12 Transfer's recipient Balance Cap check counts Pending Fundings through a new Limit port, `BalanceCapReservations.reservedFor(walletId, currency)`, implemented by `funding.persistence.FundingBalanceCapReservations` (delegates to `FundingRepository.pendingTotal`). `TransferChecks.RecipientFacts` gains `reserved`; the check is `held + reserved + amount ≤ cap`.**
+- Why a port (your I-15.9 rule): Transfer and Limit never read Funding's table or know which statuses count; Funding answers. Named for what Limit needs (reserved headroom), not for Funding's statuses, as `WindowTotals` is.
+- Why in Limit's domain package next to `WindowTotals`: the Balance Cap is Limit's notion; Transfer is only the first consumer.
+- Safe under the recipient's whole-Wallet lock, which SendTransfer already takes and every Open Funding takes too (S-18.3). A Pending Funding settling meanwhile only shrinks the sum.
+- Who: you (S-18.3, I-15.9 rule); Claude (port name and place).
+
+**I-20.13 The dev trigger is deleted with everything only it used (S-18.6): `DevFundingController`, `FundingDeclinedProblem`, `FundingExceptionHandler`, the `funding/api` DTOs, `DevFundingAcceptanceTest`, `WalletAcceptanceTest`'s dev-profile 404 test, `FundWalletBalanceCapTest`, and Bruno's `2-c/03`, `2-c/04`, `3-a/01`. The `funding/api` package is empty until step 6 puts the activity adapter there (S-17).**
+- `FundWalletBalanceCapTest` went because FundWallet no longer checks the cap; `OpenFundingTest` covers the cap and its concurrency, and `SendTransferLimitsConcurrencyTest` now races Transfers against Open Fundings into one Wallet (5 of 8 let in, held + Pending = cap).
+- Bruno's Money folder docs now say money can't come in until #56.
+- Who: you (delete, S-18.6); Claude (what goes with it).
+
+**I-20.14 Tests fund Wallets through a test bean, `TestFundings` (Open Funding, then FundWallet), not the old static `TestWallets.fund/funded`. `fund(wallet, amount)` takes any amount: it splits it into top-ups of at most the Funding Maximum and, only when the next would pass the Funding Limit, ages the Wallet's earlier Fundings out of the window first.**
+- Why: many tests need a Wallet holding ₹1,00,000–₹2,00,000, more than one top-up (₹50,000) or one day (₹1,00,000) allows. Ageing only when needed leaves small fundings untouched, so tests that check Activity order or times see no shifted rows.
+- Why a bean, not more static helpers: it needs six collaborators; passing them at every call site was the old shape's cost.
+- Also `open` (leave Pending), `declined` (Open Funding must decline) and `attemptOpen` (either).
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1788,3 +1817,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-19: M3 design session. Pots shelved (S-10.1 amended); added S-16 (Stripe pay-in design, Temporal as ADR-0013 draft); two S-9 items resolved; S-13.2's Funding Limit kept by S-16.16. Created milestone M3 and issues #49–#56 (S-16.19).
 - 2026-11-19: #49 design session. Added S-17 (Temporal storage, contracts split, activity versioning, activity adapter in `funding/api`, trust boundary, no outbox in payment-service, test-only smoke test). #49 and #51 acceptance updated.
 - 2026-11-19: #49 built on `m3/temporal-skeleton`. Added I-19.1–I-19.6 (Kafka opt-in in the platform, contract shapes, auto-discovered workers, local Temporal images, payment baseline migration, Temporal tests) and section 0 row 0.25 (Temporal's databases created by the init script).
+- 2026-11-20: #50 step 4 on `m3/funding-lifecycle` (cf0259b): FundWallet completes a Pending Funding, Transfers count Pending Fundings for the Balance Cap, dev trigger deleted. Added I-20.10–I-20.14 and row 0.28.

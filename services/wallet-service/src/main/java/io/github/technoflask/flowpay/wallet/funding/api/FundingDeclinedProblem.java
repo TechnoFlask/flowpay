@@ -34,6 +34,10 @@ final class FundingDeclinedProblem {
     private static String detail(Funding funding) {
         return switch (funding.requireDeclineReason()) {
             case WALLET_NOT_OPEN -> "Your Wallet is not open, so money cannot be added to it.";
+            // Interim until #50 step 4 deletes this endpoint: only Open Funding declines these.
+            case WALLET_FUNDING_MAXIMUM_EXCEEDED, WALLET_FUNDING_LIMIT_EXCEEDED ->
+                    throw new IllegalStateException(
+                            "The dev Funding trigger checks no Funding Limit");
             case WALLET_BALANCE_CAP_EXCEEDED -> {
                 // The constructor guarantees a Balance Cap decline carries the cap.
                 Money cap = Objects.requireNonNull(funding.limitValue(), "limitValue");

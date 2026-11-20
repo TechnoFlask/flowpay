@@ -43,6 +43,9 @@ public class FundingActivity implements ActivitySource {
         return switch (status) {
             case COMPLETED -> ActivityItem.Status.COMPLETED;
             case DECLINED -> ActivityItem.Status.DECLINED;
+            // Interim until #50 step 7: the query lists only settled-at-once statuses for now.
+            case PENDING, CANCELLED ->
+                    throw new IllegalStateException("Activity does not list " + status + " yet");
         };
     }
 }

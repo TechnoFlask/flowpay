@@ -35,11 +35,16 @@ public final class TestWallets {
             FundWallet fundWallet,
             String amount) {
         Wallet wallet = provision(provision, tx);
+        fund(fundWallet, wallet, amount);
+        return wallet;
+    }
+
+    /** Funds an existing Wallet with this amount: a Completed Funding, committed. */
+    public static void fund(FundWallet fundWallet, Wallet wallet, String amount) {
         FundWallet.Result result = fundWallet.fund(wallet.customerId(), TestMoney.inr(amount));
         if (!(result instanceof FundWallet.Completed)) {
             throw new IllegalStateException("Funding the test Wallet was declined: " + result);
         }
-        return wallet;
     }
 
     /**

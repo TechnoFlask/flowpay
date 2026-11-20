@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.wallet.funding.usecase;
 
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
@@ -138,7 +139,10 @@ public class FundWallet {
                 JournalEntry.move(
                         amount, accounts.clearingAccountId(), accounts.mainBalanceAccountId(), now);
         ledger.post(accounts.locked(), entry);
-        Funding funding = Funding.completed(wallet.id(), amount, entry.id(), now);
+        // Interim until #50 step 4, which completes the top-up's PENDING Funding instead.
+        Funding funding =
+                Funding.pending(UuidV7.generate(), wallet.id(), amount, now)
+                        .complete(entry.id(), now);
         fundings.insert(funding);
         outbox.append(FundingEvents.completed(funding, wallet));
         log.info("Funding {} added {} to Wallet {}", funding.id(), amount, wallet.id());
@@ -148,7 +152,10 @@ public class FundWallet {
     /** Declines for a reason that is not a Limit, so no Limit value is recorded. */
     private Declined decline(
             Wallet wallet, Money amount, FundingDeclineReason reason, Instant now) {
-        return record(wallet, Funding.declined(wallet.id(), amount, reason, null, now));
+        return record(
+                wallet,
+                Funding.declinedAtOpening(
+                        UuidV7.generate(), wallet.id(), amount, reason, null, now));
     }
 
     /** Declines by a Limit, recording the Limit's value at the time. */
@@ -158,7 +165,10 @@ public class FundWallet {
             FundingDeclineReason reason,
             Money limitValue,
             Instant now) {
-        return record(wallet, Funding.declined(wallet.id(), amount, reason, limitValue, now));
+        return record(
+                wallet,
+                Funding.declinedAtOpening(
+                        UuidV7.generate(), wallet.id(), amount, reason, limitValue, now));
     }
 
     /** Records the Declined Funding and appends its event; nothing moves. */

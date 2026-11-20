@@ -785,6 +785,96 @@ From the M3 design session (2026-11-19). Saga engine recorded as ADR-0013 (draft
 - Rejected: a production `ping` activity and health workflow (code that exists only to be pinged).
 - Who: Claude (test design); you (test-only).
 
+## S-18. Funding becomes PENDING-first (#50)
+
+**S-18.1 Funding Limit check is a reservation: Open Funding, under a lock, sums the Wallet's PENDING and COMPLETED Fundings whose `created_at` is in the Limit Window and refuses if that plus the new amount goes over the Funding Limit. The PENDING row is the reservation; DECLINED or CANCELLED releases it by dropping out of the sum.**
+- Why PENDING counts: Open Funding posts nothing, so counting only COMPLETED lets parallel top-ups each see the same unused headroom (5 × ₹50,000 against ₹1,00,000).
+- Why the row is the reservation: a separate `reserved` counter is a second copy of what the rows already hold; every transition must update both, and a missed release drifts silently. Derived from the rows, it can't drift.
+- Why `created_at`: the reservation is made when the row is created; counting by completion time would move a Funding in or out of the window when Stripe confirms.
+- Open: which lock serialises concurrent Open Fundings (S-18.2); whether the reservation also holds Balance Cap headroom.
+- Who: you (reservation); Claude (row as reservation, `created_at`); you agreed.
+- Interview: *"Two top-ups arrive at once, each under the limit, together over it. What stops them?"*
+
+**S-18.2 Open Funding locks only the Wallet's Main Balance Ledger Account (`FOR UPDATE`, through `Ledger.lock`), then, in this order: returns the existing Funding if one has this top-up id; reads the Wallet's status; sums the Fundings in the window; inserts the PENDING row; commits. Funding Clearing is not locked. Cancel Funding and FundWallet's decline take no Main Balance lock for the limit; their `WHERE status = 'PENDING'` guard is enough.**
+- Why Main Balance: it already exists for every provisioned Wallet, is per Wallet, and is the row Transfers, Pot moves and FundWallet already lock, so a freeze or completion can't slip between the check and the insert.
+- Why one lock can't deadlock: a transaction holding a single lock can't be part of a cycle. FundWallet still takes Clearing and Main Balance together in `Ledger.lock`'s order.
+- Why not Clearing: it is shared by every Wallet, so locking it would serialise every Customer's top-ups; Open Funding changes no balance.
+- Why the others need no lock: leaving PENDING never grows the sum (COMPLETED stays in, DECLINED/CANCELLED drop out). A racing Open Funding can at worst see a reservation that is about to be released and decline conservatively, never over-admit.
+- Why the order: the sum must be a statement after the lock wait. Under READ COMMITTED (the default for writes here) each statement sees what committed before it, so it includes the row the previous holder inserted. Under REPEATABLE READ the snapshot would be stale. The idempotency check goes first, or a retry would count its own reservation and decline itself.
+- Cost: Open Funding briefly blocks Transfers and Pot moves on that Wallet; the transaction is DB-only (no Stripe call), so it is milliseconds.
+- Amended by S-18.3: the Balance Cap check needs what the Wallet holds, which `LockedLedgerAccounts.heldBy` only gives after `Ledger.lockWithWholeWallet`. So Open Funding locks the whole Wallet (all its Customer Ledger Accounts, Main Balance among them), not Main Balance alone. Everything above still holds: still per Wallet, still no Clearing, and FundWallet and a Transfer's recipient side already lock the whole Wallet the same way.
+- Who: you (Main Balance, no Clearing); Claude (order, why the other transitions need no lock).
+- Interview: *"Your lock protects a check, but the check reads rows nobody updates. Why does it work?"*
+
+**S-18.3 PENDING Fundings also reserve Balance Cap headroom. Open Funding refuses if held + PENDING + amount goes over the cap; an incoming Transfer's recipient check becomes held + PENDING Fundings + amount ≤ cap. For the cap, PENDING is counted with no window and COMPLETED is not counted (it is already in what the Wallet holds).**
+- Why reserve (you): a Stripe charge is costlier to undo than a Transfer is to refuse. Declining at FundWallet means the card was charged and must be refunded; declining a Transfer costs the sender a retry.
+- Why it is race-free: Open Funding and a Transfer's recipient side both lock the recipient Wallet whole, so each sees the other's committed result.
+- Rejected: FundWallet re-checks the cap and declines (a charged card, then a refund); no cap reservation (the cap is broken at completion).
+- Cost: a Transfer can be declined for money that never arrives, if the top-up later fails. The sender is told only the shown reason, never the recipient's. And every PENDING Funding must end; a stuck one holds headroom until the saga cancels it.
+- Who: you.
+- Interview: *"Why can a pending top-up make someone else's transfer fail?"*
+
+**S-18.4 FundWallet, in order: lock the Funding row (`FOR UPDATE`) by top-up id; if it is not PENDING, return its stored outcome (COMPLETED → completed; DECLINED → declined with its code; CANCELLED → declined); lock the Wallet whole plus Funding Clearing; re-check the Wallet's status; post and mark COMPLETED, or mark DECLINED (`WALLET_NOT_OPEN`, the code `funding` already has; corrected from `WALLET_FROZEN`/`WALLET_CLOSED`, which Claude named before checking the schema). The tier's limits are not re-checked. Wallet-service never refunds: it returns DECLINED and payment-service's saga runs the refund.**
+- Why the Funding row lock (you): Cancel Funding's `UPDATE … WHERE status = 'PENDING'` waits behind it, so FundWallet never posts and then finds the Funding cancelled; a duplicate FundWallet waits, sees COMPLETED, and leaves the ledger alone.
+- Lock order, everywhere: Funding row, then Ledger Accounts. Cancel takes only the Funding row; Open Funding takes the Wallet and inserts a new row (its idempotency read is unlocked). Nothing takes the Wallet then waits on a Funding row, so no cycle.
+- Why re-check Wallet status: a freeze or close is a new fact after admission; read after the Ledger locks, as `SendTransfer` does.
+- Why no tier re-check (you, after Claude's push-back; your first answer was to re-check for defense in depth): the reservations decided the limits at admission and everything since respected them. A re-check only fires on a mid-flight tier migration or an arithmetic bug, and its failure is a charged card plus a refund for money that was within the rules. Admission is where limits are decided; a lowered tier doesn't reject authorised money in flight. An arithmetic bug is caught by detecting (log/alert if over the cap after completion), not declining.
+- Why the saga refunds: wallet-service can't reach Stripe and shouldn't know it exists (ADR-0013); the compensation lives in one place, the workflow.
+- Contract: `FundWalletResult.declined` gains the decline code (optional field already on the record, so allowed by S-17.4).
+- Who: you (Funding row lock, order, no tier check); Claude (lock order, saga owns the refund, detect not decline, contract code).
+- Interview: *"The card is charged, then the wallet is frozen. What happens to the money?"*
+
+**S-18.5 A declined Open Funding stores a DECLINED Funding row with its code, under the same lock. FundWallet, Open Funding and Cancel Funding throw a non-retryable `ApplicationFailure` (type `FundingNotFound`) when an id that should exist doesn't; the workflow refunds and alerts.**
+- Why store the decline (you): the Activity list shows Declined Fundings (CONTEXT.md); and a retried Open Funding returns the stored decline instead of re-running the checks and maybe passing, so one top-up id has one answer. A new attempt is a new top-up id. DECLINED rows count towards neither sum.
+- Effect on S-18.4: a FundWallet after a declined Open Funding finds DECLINED and returns it, so a missing Funding is left to a forged caller (S-17.6), data loss or misrouting: never a business case.
+- Why non-retryable: Temporal's default activity retry policy retries forever; a row that will never appear makes that a spin. Third kind of result next to S-17.5's two: business outcome → value; transient failure → throw, retried; broken invariant → non-retryable failure.
+- Who: you (store the decline, non-retryable); Claude (the three kinds).
+- Interview: *"Which activity failures should Temporal retry, and which not?"*
+
+**S-18.6 The dev Funding trigger (`POST /v1/dev/wallets/me/fundings`) is deleted in #50.**
+- Why (you): it was a test aid for M2, when Funding had no real source. After #50 `FundWallet` means "complete a PENDING Funding", so the endpoint maps to no use case; keeping it would mean a second, dev-only way money enters a Wallet that skips the PENDING step the real path takes.
+- Rejected: an Open + Fund in one dev call with a made-up top-up id (a code path production never runs, kept alive only for Bruno).
+- Cost: until the top-up flow and Stripe test mode work end to end (#56), Bruno's money flows (`2-c-signs-up-and-fills-up/03`, `/04`, `3-a-sends/01`) have no way to put money in; they move to the top-up path when it exists. Acceptance tests (`DevFundingAcceptanceTest`, `WalletAcceptanceTest`) fund through the Open Funding and FundWallet use cases directly.
+- Who: you (delete); Claude (what replaces it in tests and Bruno).
+
+**S-18.7 M2's Funding rows are wiped, not migrated: drop the local Postgres volume and recreate. The schema change is still a new `V4`, not an edit to `V3`.**
+- Why wipe (you): a dev project with no production data; no row is worth a backfill.
+- Why still V4 (Claude): an applied migration is immutable; Flyway checksums it, and editing V3 breaks every database that already ran it. Wiping removes the data, not the rule. What the wipe buys is a V4 with no backfill: new NOT NULL columns need no default and no faked values for old rows.
+- Who: you (wipe); Claude (V4, not an edited V3).
+
+**S-18.8 A Funding's id is the top-up id: `funding.id` is supplied by payment-service, not generated by Wallet. No separate `top_up_id` column. The primary key is the idempotency key: a retried Open Funding finds the row by id.**
+- Why Wallet holds the id at all (Claude): Open Funding can commit and then crash before reporting; Temporal re-runs it. Only a unique key in Wallet's own table, checked in the same transaction as the insert, stops a second PENDING row reserving the limit twice. It plays the role `Idempotency-Key` plays for HTTP; it's not a link to payment data. The Top-up row and its Stripe ids stay in payment-service.
+- Why the id itself (you): is there a Funding that doesn't come from a top-up? Not on the roadmap. And the answer holds even if one appears: every outside money source enters through payment-service, the anti-corruption layer (ADR-0001), which mints a UUID for its own operation (a bank pay-in, a payment-link payment) the way it does for a Top-up. So "the Funding's id is the id of the payment-service operation that caused it" stays true. Bonus: one id for a Customer or support to quote across both services.
+- Rejected: a `top_up_id UNIQUE NOT NULL` column next to a Wallet-generated id (a second unique index and two ids for one thing, guarding against a source that would still arrive with a UUID).
+- Obligations: payment-service mints top-up ids as uuidv7 (I-2), so `funding`'s primary key and `ix_funding_wallet` keep time-ordered inserts; V4 drops `funding.id`'s `DEFAULT uuidv7()`. Would break only if a source's id came from outside without payment-service wrapping it, which ADR-0001 forbids.
+- Who: you (the id is the top-up id); Claude (why Wallet must hold the key, the ACL argument, uuidv7 obligation).
+- Interview: *"An activity commits, then the worker dies before reporting. What stops the retry from doing it twice?"*
+
+**S-18.9 Cancel Funding (new activity, `CancelFunding` v1, keyed by the top-up id): lock the Funding row `FOR UPDATE`; if PENDING, set CANCELLED; return the row's status either way (`CANCELLED`, `COMPLETED` or `DECLINED`). No Wallet lock, no refund.**
+- Why row lock only (you): cancelling posts nothing; CANCELLED drops out of both sums (S-18.1, S-18.3), so the reservation is released by the status change. Fits S-18.2 and S-18.4's lock order.
+- Why return the status instead of "do nothing" silently (you, after Claude's push-back): the workflow chooses its next step from the answer. Same shape as S-18.4, where FundWallet returns the stored outcome for a finished Funding.
+- What the workflow does: `CANCELLED` → the Top-up ends cancelled. `COMPLETED` → can't happen if S-18.10 holds (only FundWallet completes, only after Stripe says succeeded); it means money in a Wallet with no charge behind it: log and alert, no automatic action. `DECLINED` → the Funding already ended; nothing to do.
+- Why no refund (you): no money moved. CANCELLED is the compensation for Open Funding's reservation, not a refund.
+- Who: you (row lock, cancel only PENDING, return the status, no refund); Claude (return the state, not nothing; what the workflow does with COMPLETED).
+
+**S-18.10 On the workflow's timeout, Stripe decides the outcome, not the timer. The workflow calls Stripe's cancel on the PaymentIntent first and acts on Stripe's answer; Wallet cancels only after Stripe confirms. Stripe is the source of truth for whether the card was charged.** (Workflow side: lands with the workflow issue, not #50.)
+- The race (Claude): the timer fires at the moment 3-D Secure completes and the payment succeeds, with the webhook still in flight. Cancel the Funding first → Stripe refuses the cancel → the card is charged and the Funding is CANCELLED, so a refund is needed. Stripe first → its answer is final, nothing to reconcile.
+- Act on the API response, don't wait for a webhook (Claude, correcting your "wait for the cancellation webhook"): Stripe's cancel answers synchronously. `canceled` → Cancel Funding. A refusal carries the PaymentIntent's real status: `succeeded` → FundWallet (money is real); `processing` → wait for the outcome (webhook, or retrieve the PaymentIntent), then branch. A webhook that arrives afterwards is a duplicate and is ignored. A `payment_intent.canceled` webhook before the timer is the same confirmation: Cancel Funding, no Stripe call.
+- You: when unsure, ask Stripe (retrieve the PaymentIntent) rather than trust the absence of a webhook. Webhooks are notifications; the API is the truth.
+- Stripe down (you asked about backoff): the Stripe call is an activity under Temporal's retry policy, which is exponential backoff (start 1 s, ×2, capped at 1 min), unlimited attempts, alert when it has been failing for an hour. Network and 5xx errors retry; Stripe's "wrong state" refusal is an answer, not an error. While unresolved the Funding stays PENDING and keeps its reservation: when we don't know whether money moved, we hold the headroom.
+- Nuance (Claude): Stripe is the truth for the card; Wallet stays the truth for Wallet money (ADR-0001). The Funding's status doesn't mirror Stripe 1:1: a charged card with a frozen Wallet is Stripe `succeeded` + Funding DECLINED + a refund (S-18.4).
+- `payment_intent.payment_failed` is not final in Stripe (the PaymentIntent returns to `requires_payment_method`; the customer may retry): open for the workflow design.
+- Who: you (timeout, Stripe as source of truth, retrieve the status, backoff); Claude (the race, Stripe-first order, sync answer instead of webhook, retry policy numbers, hold while unknown).
+- Interview: *"Your timeout fires just as the payment succeeds. Walk me through what happens."*
+
+**S-18.11 Read side. Activity shows a PENDING Funding at its `created_at`, and it keeps that place when it settles. CANCELLED Fundings are hidden unless `?include=cancelled`; DECLINED ones stay visible by default. `GET /v1/fundings/{id}` is for the Wallet's owner only; anyone else gets 404.**
+- Why `created_at` (you): it's when the Customer started the Top-up. Claude: it's also the only choice keyset pagination survives (S-14.3, order `(occurred_at DESC, id DESC)`). Sorting by settle time would move a row above a cursor the client already holds, so infinite scroll would skip it or show it twice. A row's sort key must never change; its status may.
+- Why hide CANCELLED (you): an abandoned checkout is noise in a money history, and no money moved. DECLINED stays: a charged-then-refunded or refused Top-up is something the Customer must see (CONTEXT.md).
+- Why 404, not 403 (you): a 403 confirms the id exists, which lets a caller probe for other Customers' Fundings. Not found and not yours look the same.
+- Note: the total order across both tables (S-14.3) now leans on payment-service's uuidv7 top-up ids (S-18.8) being unique next to Wallet's Transfer ids; with 74 random bits per millisecond, a collision isn't a realistic concern.
+- Who: you (all three); Claude (keyset reason, 404 reason).
+- Interview: *"Why can't a pending item move when it settles in an infinitely scrolled list?"*
+
 ---
 
 # Part I: Implementation

@@ -6,7 +6,6 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.AwaitingPayment;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.Refused;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.StillWorking;
-import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
@@ -62,6 +61,12 @@ public class StartTopUp {
         }
     }
 
+    /**
+     * We couldn't create the PaymentIntent, for a reason that is our fault (S-20.5). No card was
+     * charged; a new attempt needs a new key.
+     */
+    public record Failed(TopUp topUp) implements Result {}
+
     /** No answer within the wait; the client polls {@code GET /v1/top-ups/{id}}. */
     public record InProgress(TopUp topUp) implements Result {}
 
@@ -82,6 +87,7 @@ public class StartTopUp {
         return switch (saga.startOrAttach(topUp, properties.startWait())) {
             case AwaitingPayment awaiting -> new Accepted(reload(topUp), awaiting.clientSecret());
             case TopUpSaga.Refused _ -> new Refused(reload(topUp));
+            case TopUpSaga.Failed _ -> new Failed(reload(topUp));
             case StillWorking _ -> new InProgress(reload(topUp));
         };
     }
@@ -108,7 +114,11 @@ public class StartTopUp {
 
     /** A final Top-up's answer, the same every time it is asked. */
     private static Result fromRow(TopUp topUp) {
-        return topUp.state() == TopUpState.REFUSED ? new Refused(topUp) : new Accepted(topUp, null);
+        return switch (topUp.state()) {
+            case REFUSED -> new Refused(topUp);
+            case FAILED -> new Failed(topUp);
+            default -> new Accepted(topUp, null);
+        };
     }
 
     /** The workflow has moved the row while we waited; answer with what it is now. */

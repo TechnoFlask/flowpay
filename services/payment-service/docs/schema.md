@@ -8,9 +8,17 @@ Designed in the #51 session (S-19). The migration is [V2__top_up.sql](../src/mai
 |---|---|
 | `top_up` | One row per card top-up: who (`customer_id`), how much, the client's `idempotency_key`, its `state`, the refusal reason or Stripe's `payment_intent_id`. The `client_secret` is never stored (S-19.8). |
 
-The request handler inserts the row (CREATED); the workflow's activities move it, one guarded update per transition (`WHERE state = :from`). States: CREATED → REFUSED | AWAITING_PAYMENT → PAID → FUNDED. CANCELLED (#52) and REFUNDING, REFUNDED, REFUND_FAILED (#53) are added to `ck_top_up_state` by their issues' migrations.
+The request handler inserts the row (CREATED); the workflow's activities move it, one guarded update per transition (`WHERE state = :from`). States: CREATED → REFUSED | FAILED | AWAITING_PAYMENT; AWAITING_PAYMENT → PAID | CANCELLED; PAID → FUNDED. FAILED and CANCELLED came with #52 (S-20.5, S-20.7); REFUNDING, REFUNDED and REFUND_FAILED are added to `ck_top_up_state` by #53's migration.
 
 A CREATED row whose workflow never started (the process died between the insert and the start, and the client never retried) stays as it is: no Funding, no charge, nobody can see it (S-19.3).
+
+## M3: Stripe events (#52)
+
+Designed in the #52 session (S-20). The migration is [V3__payment_event.sql](../src/main/resources/db/migration/V3__payment_event.sql).
+
+| Table | Holds |
+|---|---|
+| `payment_event` | One row per Stripe webhook answered 200: Stripe's `evt_` id, its type, the `pi_` and Top-up it names, and what we did with it (`outcome`). Written after the event is handled; an audit trail, never a deduplication gate (S-16.11, S-20.8). |
 
 ## Constraint registry (ADR-0007)
 
@@ -27,11 +35,15 @@ Registered in `TopUpConstraints`.
 | `ck_top_up_state` | Invariant breach | A state the schema doesn't know | 500, alert |
 | `ck_top_up_refusal` | Invariant breach | REFUSED without a reason, or a reason on another state | 500, alert |
 | `ck_top_up_refusal_reason` | Invariant breach | A reason that isn't an UPPER_SNAKE code | 500, alert |
-| `ck_top_up_payment_intent` | Invariant breach | A PaymentIntent before AWAITING_PAYMENT, or none after | 500, alert |
+| `ck_top_up_payment_intent` | Invariant breach | A PaymentIntent before AWAITING_PAYMENT, or none from then on (CANCELLED keeps it); none on FAILED | 500, alert |
 | `ck_top_up_payment_intent_id` | Invariant breach | An id that isn't `pi_…` | 500, alert |
+| `pk_payment_event` | Expected | Stripe delivers the same event again | `ON CONFLICT DO NOTHING`: the first row stays |
+| `ck_payment_event_id` | Invariant breach | An id that isn't `evt_…` (only verified events are written) | 500; Stripe retries |
+| `ck_payment_event_outcome` | Invariant breach | An outcome the schema doesn't know | 500; Stripe retries |
 
 ## Grants
 
 | Table | `payment_app` |
 |---|---|
 | `top_up` | SELECT, INSERT; UPDATE (`state`, `refusal_reason`, `payment_intent_id`, `updated_at`) |
+| `payment_event` | SELECT, INSERT |

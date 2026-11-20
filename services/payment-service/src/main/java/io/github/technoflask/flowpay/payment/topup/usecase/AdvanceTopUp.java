@@ -5,7 +5,6 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.time.Clock;
-import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +38,19 @@ public class AdvanceTopUp {
         move(id, TopUpState.CREATED, TopUpState.AWAITING_PAYMENT, null, paymentIntentId);
     }
 
+    /**
+     * The PaymentIntent couldn't be created, for a reason that is our fault (S-20.5); the workflow
+     * has already released the Funding's reservation.
+     */
+    public void fail(UUID id) {
+        move(id, TopUpState.CREATED, TopUpState.FAILED, null, null);
+    }
+
+    /** Stripe confirmed the PaymentIntent is cancelled and the Funding is released (S-20.7). */
+    public void cancel(UUID id) {
+        move(id, TopUpState.AWAITING_PAYMENT, TopUpState.CANCELLED, null, null);
+    }
+
     /** Stripe says the card was charged. */
     public void paid(UUID id) {
         move(id, TopUpState.AWAITING_PAYMENT, TopUpState.PAID, null, null);
@@ -62,10 +74,12 @@ public class AdvanceTopUp {
             return;
         }
         TopUp current = topUps.find(id).orElseThrow(() -> new TopUpNotFoundException(id));
+        // A move only writes the columns it was given, so only those must match.
         boolean alreadyDone =
                 current.state() == to
-                        && Objects.equals(current.refusalReason(), refusalReason)
-                        && Objects.equals(current.paymentIntentId(), paymentIntentId);
+                        && (refusalReason == null || refusalReason.equals(current.refusalReason()))
+                        && (paymentIntentId == null
+                                || paymentIntentId.equals(current.paymentIntentId()));
         if (!alreadyDone) {
             throw new TopUpStateConflictException(current, to);
         }

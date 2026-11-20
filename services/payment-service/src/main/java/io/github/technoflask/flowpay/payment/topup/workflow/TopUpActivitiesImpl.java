@@ -37,6 +37,16 @@ public class TopUpActivitiesImpl implements TopUpActivities {
     }
 
     @Override
+    public void fail(UUID topUpId) {
+        guarded(() -> advance.fail(topUpId));
+    }
+
+    @Override
+    public void cancel(UUID topUpId) {
+        guarded(() -> advance.cancel(topUpId));
+    }
+
+    @Override
     public void paid(UUID topUpId) {
         guarded(() -> advance.paid(topUpId));
     }

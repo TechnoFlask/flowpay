@@ -1,8 +1,11 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.Input;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentCanceled;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.StartOutcome;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -12,6 +15,7 @@ import io.temporal.client.UpdateOptions;
 import io.temporal.client.WithStartWorkflowOperation;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowException;
+import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowServiceException;
 import io.temporal.client.WorkflowUpdateHandle;
@@ -114,6 +118,26 @@ class TemporalTopUpSaga implements TopUpSaga {
     }
 
     /**
+     * One signal per meaning (S-20.1). A closed workflow (or one Temporal no longer knows) is
+     * {@code WorkflowNotFoundException}; any other client failure means Temporal can't be reached.
+     */
+    @Override
+    public boolean tell(UUID topUpId, PaymentEvents.Change change, String paymentIntentId) {
+        TopUpWorkflow workflow = client.newWorkflowStub(TopUpWorkflow.class, topUpId.toString());
+        try {
+            switch (change) {
+                case SUCCEEDED -> workflow.paymentSucceeded(new PaymentSucceeded(paymentIntentId));
+                case CANCELED -> workflow.paymentCanceled(new PaymentCanceled(paymentIntentId));
+            }
+            return true;
+        } catch (WorkflowNotFoundException e) {
+            return false;
+        } catch (WorkflowServiceException e) {
+            throw new UnavailableException("Temporal could not take the signal", e);
+        }
+    }
+
+    /**
      * Update-With-Start reports a refused start as the server's {@code ALREADY_EXISTS}, not as
      * {@code WorkflowExecutionAlreadyStarted}.
      */
@@ -123,6 +147,9 @@ class TemporalTopUpSaga implements TopUpSaga {
     }
 
     private static StartAnswer answer(StartOutcome outcome) {
+        if (outcome.failed()) {
+            return new Failed();
+        }
         String secret = outcome.clientSecret();
         if (secret != null) {
             return new AwaitingPayment(secret);

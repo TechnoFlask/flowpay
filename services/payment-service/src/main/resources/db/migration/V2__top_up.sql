@@ -35,16 +35,18 @@ CREATE TABLE top_up (
     CONSTRAINT ck_top_up_amount CHECK (CASE currency
         WHEN 'INR' THEN amount > 0 AND scale(amount) <= 2
         ELSE false END),
-    -- #51's states; CANCELLED arrives with #52, REFUNDING, REFUNDED and REFUND_FAILED with #53.
+    -- #51's and #52's states; REFUNDING, REFUNDED and REFUND_FAILED arrive with #53.
     CONSTRAINT ck_top_up_state CHECK (state IN (
-        'CREATED', 'REFUSED', 'AWAITING_PAYMENT', 'PAID', 'FUNDED')),
+        'CREATED', 'REFUSED', 'FAILED', 'AWAITING_PAYMENT', 'PAID', 'FUNDED', 'CANCELLED')),
     -- Refused ⇔ a reason.
     CONSTRAINT ck_top_up_refusal CHECK (
         (state = 'REFUSED') = (refusal_reason IS NOT NULL)),
     CONSTRAINT ck_top_up_refusal_reason CHECK (refusal_reason ~ '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$'),
-    -- A PaymentIntent exists from AWAITING_PAYMENT on, and never before.
+    -- A PaymentIntent exists from AWAITING_PAYMENT on, and never before (nor on a Top-up that
+    -- FAILED to create one).
     CONSTRAINT ck_top_up_payment_intent CHECK (
-        (state IN ('AWAITING_PAYMENT', 'PAID', 'FUNDED')) = (payment_intent_id IS NOT NULL)),
+        (state IN ('AWAITING_PAYMENT', 'PAID', 'FUNDED', 'CANCELLED'))
+            = (payment_intent_id IS NOT NULL)),
     CONSTRAINT ck_top_up_payment_intent_id CHECK (payment_intent_id ~ '^pi_[A-Za-z0-9]+$')
 );
 

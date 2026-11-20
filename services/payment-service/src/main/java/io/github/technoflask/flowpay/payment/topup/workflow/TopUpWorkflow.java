@@ -9,16 +9,16 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One Top-up's saga (ADR-0013, S-19); its workflow id is the Top-up id. Four ways in, one per kind
+ * One Top-up's saga (ADR-0013, S-19, S-20); its workflow id is the Top-up id. Its ways in, by kind
  * of Temporal message:
  *
  * <ul>
- *   <li>{@link #run}, the workflow itself: Open Funding, the PaymentIntent, wait for payment,
- *       FundWallet;
+ *   <li>{@link #run}, the workflow itself: Open Funding, the PaymentIntent, wait for payment (or
+ *       the timeout), FundWallet or cancel;
  *   <li>{@link #awaitStart}, an Update: the request handler's "tell me when you have the {@code
- *       client_secret} or a refusal" (S-19.1), sent together with the start;
- *   <li>{@link #paymentSucceeded}, a Signal: Stripe's news that the card was charged (from #52's
- *       webhook; tests send it directly, S-19.7);
+ *       client_secret}, a refusal or a failure" (S-19.1), sent together with the start;
+ *   <li>{@link #paymentSucceeded} and {@link #paymentCanceled}, Signals: Stripe's news, one signal
+ *       per meaning, sent by the webhook (S-20.1);
  *   <li>{@link #clientSecret}, a Query: what {@code GET /v1/top-ups/{id}} reads (S-19.8).
  * </ul>
  *
@@ -44,6 +44,14 @@ public interface TopUpWorkflow {
     @SignalMethod(name = "PaymentSucceeded")
     void paymentSucceeded(PaymentSucceeded event);
 
+    /**
+     * The PaymentIntent was cancelled at Stripe: the same confirmation our own cancel would get, so
+     * no Stripe call follows (S-18.10). A {@code pi_} that isn't this Top-up's is ignored; so is a
+     * repeat.
+     */
+    @SignalMethod(name = "PaymentCanceled")
+    void paymentCanceled(PaymentCanceled event);
+
     /** The {@code client_secret} while the Top-up can be paid; else null. */
     @QueryMethod(name = "ClientSecret")
     @Nullable String clientSecret();
@@ -53,17 +61,27 @@ public interface TopUpWorkflow {
      */
     record Input(UUID topUpId, UUID customerId, String amount, String currency) {}
 
-    /** Exactly one of the two is set. */
-    record StartOutcome(@Nullable String clientSecret, @Nullable String refusalReason) {
+    /**
+     * Exactly one of the three: a {@code clientSecret}, a {@code refusalReason}, or {@code failed}
+     * (S-20.5).
+     */
+    record StartOutcome(
+            @Nullable String clientSecret, @Nullable String refusalReason, boolean failed) {
 
         static StartOutcome awaitingPayment(String clientSecret) {
-            return new StartOutcome(clientSecret, null);
+            return new StartOutcome(clientSecret, null, false);
         }
 
         static StartOutcome refused(String reason) {
-            return new StartOutcome(null, reason);
+            return new StartOutcome(null, reason, false);
+        }
+
+        static StartOutcome failure() {
+            return new StartOutcome(null, null, true);
         }
     }
 
     record PaymentSucceeded(String paymentIntentId) {}
+
+    record PaymentCanceled(String paymentIntentId) {}
 }

@@ -32,7 +32,11 @@ public class TopUpConstraints {
                     entry("ck_top_up_refusal", INVARIANT_BREACH),
                     entry("ck_top_up_refusal_reason", INVARIANT_BREACH),
                     entry("ck_top_up_payment_intent", INVARIANT_BREACH),
-                    entry("ck_top_up_payment_intent_id", INVARIANT_BREACH));
+                    entry("ck_top_up_payment_intent_id", INVARIANT_BREACH),
+                    // Never raised: the insert uses ON CONFLICT DO NOTHING (S-16.11).
+                    entry("pk_payment_event", EXPECTED),
+                    entry("ck_payment_event_id", INVARIANT_BREACH),
+                    entry("ck_payment_event_outcome", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

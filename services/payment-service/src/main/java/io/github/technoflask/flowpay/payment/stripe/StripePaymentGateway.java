@@ -30,6 +30,10 @@ import org.springframework.stereotype.Component;
  *   <li>Cards only, 3-D Secure on every payment ({@code request_three_d_secure=any}, S-16.15).
  *   <li>The amount in the currency's minor unit (paise), as Stripe takes it.
  * </ul>
+ *
+ * <p>Every call maps Stripe's errors the same way: a request Stripe refuses outright → {@link
+ * PaymentGatewayRejectedException} (never retried); anything else → {@link
+ * StripeUnavailableException} (transient, Temporal retries).
  */
 @Component
 @RequiredArgsConstructor
@@ -37,15 +41,14 @@ class StripePaymentGateway implements PaymentGateway {
 
     static final String TOP_UP_ID = "top_up_id";
 
+    /** Stripe's error code for "this PaymentIntent's status doesn't allow that". */
+    static final String UNEXPECTED_STATE = "payment_intent_unexpected_state";
+
     private final StripeClient stripe;
     private final StripeProperties properties;
 
     @Override
     public PaymentIntent createPaymentIntent(UUID topUpId, Money amount) {
-        if (!properties.isConfigured()) {
-            throw new PaymentGatewayRejectedException(
-                    "Stripe is not configured (flowpay.stripe.secret-key)", null);
-        }
         PaymentIntentCreateParams params =
                 PaymentIntentCreateParams.builder()
                         .setAmount(minorUnits(amount))
@@ -63,10 +66,68 @@ class StripePaymentGateway implements PaymentGateway {
                         .build();
         RequestOptions options =
                 RequestOptions.builder().setIdempotencyKey(topUpId.toString()).build();
+        com.stripe.model.PaymentIntent created =
+                call(() -> stripe.v1().paymentIntents().create(params, options));
+        return new PaymentIntent(created.getId(), created.getClientSecret());
+    }
+
+    /**
+     * Stripe answers a cancel synchronously (S-18.10). When the PaymentIntent's status doesn't
+     * allow it (it succeeded, is processing, or is already cancelled), Stripe refuses with {@value
+     * UNEXPECTED_STATE}; that refusal is an answer, not an error, so we read the status it refers
+     * to. Cancel needs no idempotency key: cancelling twice ends in the same status.
+     */
+    @Override
+    public PaymentStatus cancelPaymentIntent(String paymentIntentId) {
         try {
-            com.stripe.model.PaymentIntent created =
-                    stripe.v1().paymentIntents().create(params, options);
-            return new PaymentIntent(created.getId(), created.getClientSecret());
+            return status(call(() -> stripe.v1().paymentIntents().cancel(paymentIntentId)));
+        } catch (PaymentGatewayRejectedException e) {
+            if (e.getCause() instanceof InvalidRequestException invalid
+                    && UNEXPECTED_STATE.equals(invalid.getCode())) {
+                return paymentStatus(paymentIntentId);
+            }
+            throw e;
+        }
+    }
+
+    @Override
+    public PaymentStatus paymentStatus(String paymentIntentId) {
+        return status(call(() -> stripe.v1().paymentIntents().retrieve(paymentIntentId)));
+    }
+
+    /**
+     * Stripe's statuses in the workflow's words. {@code requires_capture} would mean a manual
+     * capture we never ask for, so it is a broken invariant, not a status to wait on.
+     */
+    static PaymentStatus status(com.stripe.model.PaymentIntent intent) {
+        return switch (intent.getStatus()) {
+            case "requires_payment_method", "requires_confirmation", "requires_action" ->
+                    PaymentStatus.AWAITING_CUSTOMER;
+            case "processing" -> PaymentStatus.PROCESSING;
+            case "succeeded" -> PaymentStatus.SUCCEEDED;
+            case "canceled" -> PaymentStatus.CANCELED;
+            default ->
+                    throw new PaymentGatewayRejectedException(
+                            "PaymentIntent "
+                                    + intent.getId()
+                                    + " has a status we never ask for: "
+                                    + intent.getStatus(),
+                            null);
+        };
+    }
+
+    /** 500.00 INR is 50000 paise. Exact: Money already has the currency's scale. */
+    static long minorUnits(Money amount) {
+        return amount.amount().movePointRight(amount.currency().scale()).longValueExact();
+    }
+
+    private <T> T call(StripeCall<T> request) {
+        if (!properties.isConfigured()) {
+            throw new PaymentGatewayRejectedException(
+                    "Stripe is not configured (flowpay.stripe.secret-key)", null);
+        }
+        try {
+            return request.send();
         } catch (InvalidRequestException | AuthenticationException | IdempotencyException e) {
             // Stripe refused the request itself (AuthenticationException covers a bad key and
             // PermissionException); the same request would be refused again.
@@ -77,9 +138,9 @@ class StripePaymentGateway implements PaymentGateway {
         }
     }
 
-    /** 500.00 INR is 50000 paise. Exact: Money already has the currency's scale. */
-    static long minorUnits(Money amount) {
-        return amount.amount().movePointRight(amount.currency().scale()).longValueExact();
+    @FunctionalInterface
+    private interface StripeCall<T> {
+        T send() throws StripeException;
     }
 
     /** A transient Stripe failure, unchecked so the activity propagates it for a retry. */

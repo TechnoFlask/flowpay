@@ -53,6 +53,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.23 | ADR-0010: "Every such rule lives in one place, the `authz` package", naming "a Transfer being Completed, which decides whether its recipient may see it" | Activity's received list applies that rule as a SQL filter (`ReceivedTransfersActivity`, `status = 'COMPLETED'`, on the partial index), not through the `VIEW_TRANSFER` policy. Same answer, second place. Found by the #38 design reviewer (I-16.2) | **Fixed** (you, 2026-11-13: the variant, "like a WHERE under RLS: always go through the policy, layered with our own WHERE"): the query keeps its filter (full pages, partial index) and the policy is asked about every listed Transfer, sent and received, with the last word; a Deny fails the page (I-16.3, 04b346f on `m2/activity`). ADR-0010 now has a bullet for lists. |
 | 0.24 | S-14.3: keyset paging shows every item once while scrolling | A movement committed after a page was read, but dated earlier than that page's last item, is skipped until the client starts again from the top. Two ways it happens: (a) a Transfer Maximum decline is dated before any lock (accepted in I-15.8), so it can commit after a later locked Transfer of the same sender; (b) instances with skewed clocks date serialized commits out of order. Found by the #38 correctness reviewer (I-16.2) | **Accepted, documented** (you, 2026-11-13: (a)): the skip is bounded to one scroll session and the movement is never lost; the Activity API says a cursor never shows what committed after its page was read and pull-to-refresh starts without one (I-16.3, 04b346f). Monotonic per-Wallet dates rejected for now: a query under every money lock and dates that stop being wall time, for a window of milliseconds. Revisit if a client ever pages from a cursor kept for long. |
 | 0.25 | S-17.1 and #49: the `temporal` and `temporal_visibility` databases are "created by Temporal's schema tool in a one-shot job" | `infra/postgres/init` creates the `temporal` role and both databases (owned by it), as it does for every service. The `temporal-schema` job then runs `temporal-sql-tool setup-schema` / `update-schema`, which create the tables only | **Claude, 2026-11-19**: letting the tool create the databases would need `CREATEDB` on the `temporal` role, and every other database is created by the init script. The schema tool still owns everything inside them. Your call if you'd rather the job create them too. |
+| 0.26 | Issue #50: "decline code `WALLET_FUNDING_LIMIT_EXCEEDED`" | V4 adds two codes: `WALLET_FUNDING_MAXIMUM_EXCEEDED` for a single top-up over the Funding Maximum, and `WALLET_FUNDING_LIMIT_EXCEEDED` for the window (I-20.2) | **Claude, 2026-11-20**: mirrors Transfer's split; awaiting your OK. |
 
 ---
 
@@ -1696,6 +1697,27 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 
 **I-19.6 Tests: every Spring test context in wallet- and payment-service runs Temporal's in-process test server (`spring.temporal.test-server.enabled` in `src/test/resources/config/application.yml`, the pattern kyc-service already uses). `WalletActivitiesContractTest` in payment-service is S-17.8's caller half: a test-only workflow on its own queue calls a recording fake on queue `wallet`, through Temporal's JSON round trip, both outcomes. notification-service's `ClasspathTest` fails if the Temporal SDK ever reaches it.**
 - Not in #49: S-17.8's wallet half (the real adapter and use case against Testcontainers) needs the adapter, which #50 builds.
+- Who: Claude.
+
+## I-20. Funding lifecycle in code (#50, branch `m3/funding-lifecycle`, stacked on `m3/temporal-skeleton`)
+
+**I-20.1 Step 1, schema `V4__funding_lifecycle.sql` (e4019d5). Local Postgres volume wiped (S-18.7); V1–V4 apply on an empty database.**
+- `limit_tier.funding_maximum` / `funding_limit` are added nullable, filled for `REGULAR`, then set NOT NULL: V3's seeded tier row survives the wipe, so a NOT NULL column without a default would fail on it.
+- `funding.id` drops its default (S-18.8).
+- `wallet_app` gets `UPDATE (status, decline_reason, limit_value, journal_entry_id, settled_at)` on `funding`, and nothing more. Amount, Wallet and `created_at` stay immutable; Journal Entries stay insert-only. The column grant is also what `SELECT … FOR UPDATE` needs (S-18.4's row lock).
+- `FundingRepository.insert` sets `settled_at = created_at` until step 2 replaces it, so the build stays green between steps.
+- Who: Claude.
+
+**I-20.2 Two Funding Limit decline codes, not one: `WALLET_FUNDING_MAXIMUM_EXCEEDED` (a single top-up) and `WALLET_FUNDING_LIMIT_EXCEEDED` (the window), each with the Limit's value in `limit_value`.**
+- Why: Transfer already splits `WALLET_TRANSFER_MAXIMUM_EXCEEDED` from `WALLET_OUTFLOW_LIMIT_EXCEEDED`, and the Customer's next step differs: a smaller top-up vs waiting for the window. #50's text names only the window code.
+- Who: Claude. Your call to collapse them. Recorded in section 0 (0.26).
+
+**I-20.3 `funding.settled_at` (null ⇔ PENDING, `ck_funding_settled_at`), not decided in the session.**
+- Why: a status that changes after insert loses when it changed; COMPLETED has the Journal Entry's `posted_at`, but DECLINED by FundWallet and CANCELLED had no time at all. Activity still orders by `created_at` (S-18.11); `settled_at` is shown, never sorted on.
+- Who: Claude. Your call to drop it.
+
+**I-20.4 `ck_limit_tier_funding_order`: `funding_maximum ≤ funding_limit ≤ balance_cap`.**
+- Why: same shape as Transfer's `ck_limit_tier_order`. A Funding Limit above the Balance Cap could never be reached by an empty Wallet, so the tier would be misconfigured.
 - Who: Claude.
 
 ## Changelog

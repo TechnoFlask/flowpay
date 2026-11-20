@@ -1780,6 +1780,13 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Also `open` (leave Pending), `declined` (Open Funding must decline) and `attemptOpen` (either).
 - Who: Claude.
 
+**I-20.15 Cancel Funding (6dc6377): `CancelFunding.cancel(topUpId)` locks the Funding row, cancels it if Pending, and returns the `Funding` as it now stands. It returns the domain value, not a result type: S-18.9 asks for the status either way, and the Funding carries it. Unknown id → `FundingNotFoundException`.**
+- Why no sealed result like FundWallet's (Claude): every outcome has the same shape (a Funding and its status), and nothing differs per case but the status, which the step-6 adapter maps to `CancelFundingResult.Outcome`.
+- Why no `FundingCancelled` event (Claude): no money moved, and no consumer reads an abandoned top-up from Wallet; payment-service's Top-up records the cancellation. Rejected: an event for symmetry with Completed/Declined, which would be a published contract nobody reads.
+- Contract: `CancelFundingRequest(topUpId)`, `CancelFundingResult(Outcome outcome)` with `CANCELLED`, `COMPLETED`, `DECLINED`; its javadoc says what the workflow does with each (S-18.9). `WalletActivities.openFunding`'s javadoc no longer says "advisory, FundWallet checks again" (wrong since S-18.1/S-18.4): it now says the PENDING row reserves the headroom.
+- Tests: the reservation is released (the Funding Limit admits again after a cancel); a retry, a Completed and a Declined Funding are returned unchanged; and a cancel racing FundWallet on one top-up (repeated 5 times) always leaves one settled Funding that both callers see, with money moved exactly when it is Completed. payment-service's contract test round-trips the new activity through Temporal.
+- Who: you (S-18.9's behaviour); Claude (return shape, no event, contract shape).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1818,3 +1825,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-19: #49 design session. Added S-17 (Temporal storage, contracts split, activity versioning, activity adapter in `funding/api`, trust boundary, no outbox in payment-service, test-only smoke test). #49 and #51 acceptance updated.
 - 2026-11-19: #49 built on `m3/temporal-skeleton`. Added I-19.1–I-19.6 (Kafka opt-in in the platform, contract shapes, auto-discovered workers, local Temporal images, payment baseline migration, Temporal tests) and section 0 row 0.25 (Temporal's databases created by the init script).
 - 2026-11-20: #50 step 4 on `m3/funding-lifecycle` (cf0259b): FundWallet completes a Pending Funding, Transfers count Pending Fundings for the Balance Cap, dev trigger deleted. Added I-20.10–I-20.14 and row 0.28.
+- 2026-11-20: #50 step 5 on `m3/funding-lifecycle` (6dc6377): Cancel Funding and the `CancelFunding` contract. Added I-20.15.

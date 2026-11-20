@@ -53,7 +53,8 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.23 | ADR-0010: "Every such rule lives in one place, the `authz` package", naming "a Transfer being Completed, which decides whether its recipient may see it" | Activity's received list applies that rule as a SQL filter (`ReceivedTransfersActivity`, `status = 'COMPLETED'`, on the partial index), not through the `VIEW_TRANSFER` policy. Same answer, second place. Found by the #38 design reviewer (I-16.2) | **Fixed** (you, 2026-11-13: the variant, "like a WHERE under RLS: always go through the policy, layered with our own WHERE"): the query keeps its filter (full pages, partial index) and the policy is asked about every listed Transfer, sent and received, with the last word; a Deny fails the page (I-16.3, 04b346f on `m2/activity`). ADR-0010 now has a bullet for lists. |
 | 0.24 | S-14.3: keyset paging shows every item once while scrolling | A movement committed after a page was read, but dated earlier than that page's last item, is skipped until the client starts again from the top. Two ways it happens: (a) a Transfer Maximum decline is dated before any lock (accepted in I-15.8), so it can commit after a later locked Transfer of the same sender; (b) instances with skewed clocks date serialized commits out of order. Found by the #38 correctness reviewer (I-16.2) | **Accepted, documented** (you, 2026-11-13: (a)): the skip is bounded to one scroll session and the movement is never lost; the Activity API says a cursor never shows what committed after its page was read and pull-to-refresh starts without one (I-16.3, 04b346f). Monotonic per-Wallet dates rejected for now: a query under every money lock and dates that stop being wall time, for a window of milliseconds. Revisit if a client ever pages from a cursor kept for long. |
 | 0.25 | S-17.1 and #49: the `temporal` and `temporal_visibility` databases are "created by Temporal's schema tool in a one-shot job" | `infra/postgres/init` creates the `temporal` role and both databases (owned by it), as it does for every service. The `temporal-schema` job then runs `temporal-sql-tool setup-schema` / `update-schema`, which create the tables only | **Claude, 2026-11-19**: letting the tool create the databases would need `CREATEDB` on the `temporal` role, and every other database is created by the init script. The schema tool still owns everything inside them. Your call if you'd rather the job create them too. |
-| 0.26 | Issue #50: "decline code `WALLET_FUNDING_LIMIT_EXCEEDED`" | V4 adds two codes: `WALLET_FUNDING_MAXIMUM_EXCEEDED` for a single top-up over the Funding Maximum, and `WALLET_FUNDING_LIMIT_EXCEEDED` for the window (I-20.2) | **Claude, 2026-11-20**: mirrors Transfer's split; awaiting your OK. |
+| 0.26 | Issue #50: "decline code `WALLET_FUNDING_LIMIT_EXCEEDED`" | V4 adds two codes: `WALLET_FUNDING_MAXIMUM_EXCEEDED` for a single top-up over the Funding Maximum, and `WALLET_FUNDING_LIMIT_EXCEEDED` for the window (I-20.2) | **Claude, 2026-11-20**: mirrors Transfer's split. **Accepted** (you, 2026-11-20: "keep both"). |
+| 0.27 | S-18.2: Open Funding's order is "idempotency check → Wallet status → window sum → insert", with the lock before the status check | The idempotency check runs after the Wallet lock too (I-20.6) | **Claude, 2026-11-20**: an overlapping retry would otherwise hit `pk_funding`. Same rule as S-18.4: every deciding read after the lock wait. |
 
 ---
 
@@ -1726,6 +1727,26 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - `isLimit()` on the decline reason is an exhaustive switch, not `!= WALLET_NOT_OPEN`, so a new reason must say whether it records a Limit value.
 - Interim, removed by later steps: the old FundWallet builds a Pending Funding with a fresh id and completes it at once; `FundingDeclinedProblem` throws for the two Funding Limit codes; Activity's query filters to Completed and Declined.
 - The grant test asserts the root cause: Spring wraps Postgres' "permission denied" in `BadSqlGrammarException`.
+- Who: Claude.
+
+**I-20.6 Step 3, Open Funding (79077b7). The idempotency check runs after the Wallet lock, not before it as S-18.2's order lists.**
+- Why: two runs of one top-up can overlap (an activity's timeout fires while the first run is still going, and Temporal starts a second). Checked before the lock, both see no row, queue on the lock, and the second insert hits `pk_funding`: an exception and another retry, which works but makes a PK violation part of the normal path. Checked under the lock, the second waits, then (READ COMMITTED, statement read after the wait) sees the committed row and returns it. Same rule as everywhere: every read that decides happens after the lock wait. `pk_funding` stays an Invariant breach. Tested with 8 concurrent runs of one top-up id.
+- Cost: a retry takes the Wallet lock for a moment. Retries are rare.
+- Who: Claude. Section 0 row 0.27.
+
+**I-20.7 A retried Open Funding whose stored Funding has another Wallet or amount throws `FundingMismatchException`, writes nothing.**
+- Why: a genuine retry repeats its input exactly (Temporal replays the same activity input). A difference means a caller bug or a forged request (S-17.6), the analogue of `IDEMPOTENCY_KEY_REUSED` for HTTP. Step 6 maps it to a non-retryable failure.
+- Who: Claude.
+
+**I-20.8 A Customer with no Wallet: `OpenFunding` throws the existing `WalletNotProvisionedException` and writes nothing (no row is possible: `funding.wallet_id` is a foreign key). What the activity returns for it is open until step 6.**
+- Options for step 6: (a) a decline with code `WALLET_NOT_PROVISIONED` and no stored row, so payment-service ends the top-up before charging; (b) retryable, since provisioning is asynchronous (Kafka `KycVerified`) and may simply lag; (c) non-retryable, a broken invariant. Leaning (a): it's a business answer the workflow can act on, and payment-service can avoid it by checking first.
+- Who: open, for you.
+
+**I-20.9 Other details of step 3.**
+- Check order inside the lock: Wallet status → Funding Maximum → Funding Limit → Balance Cap. Each decline is stored with the refusing Limit's value and appends `FundingDeclined`; opening appends no event (no money moved).
+- `replay` answers Opened for any stored Funding that isn't DECLINED (Pending, Completed or Cancelled): opening it succeeded, whatever happened since.
+- Open Funding takes no Funding Clearing lock (S-18.2): Open Fundings of different Wallets never wait for each other.
+- Tests age Fundings with a migrator-only helper (`TestWallets.ageFundings`), since `wallet_app` can't change `created_at`; this is how a test holds money outside the Limit Window.
 - Who: Claude.
 
 ## Changelog

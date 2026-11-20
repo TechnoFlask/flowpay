@@ -1739,8 +1739,10 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Who: Claude.
 
 **I-20.8 A Customer with no Wallet: `OpenFunding` throws the existing `WalletNotProvisionedException` and writes nothing (no row is possible: `funding.wallet_id` is a foreign key). What the activity returns for it is open until step 6.**
-- Options for step 6: (a) a decline with code `WALLET_NOT_PROVISIONED` and no stored row, so payment-service ends the top-up before charging; (b) retryable, since provisioning is asynchronous (Kafka `KycVerified`) and may simply lag; (c) non-retryable, a broken invariant. Leaning (a): it's a business answer the workflow can act on, and payment-service can avoid it by checking first.
-- Who: open, for you.
+- Options for step 6: (a) a decline with code `WALLET_NOT_PROVISIONED` and no stored row, so payment-service ends the top-up before charging; (b) retryable, since provisioning is asynchronous (Kafka `KycVerified`) and may simply lag; (c) non-retryable, a broken invariant.
+- **Decided (you, 2026-11-20): (a).** The activity returns `OpenFundingResult.declined("WALLET_NOT_PROVISIONED")`, nothing is stored, and the card is never charged. Same code the HTTP API already uses for this fact (0.19). Rejected (b): a Wallet that never appears would make the activity retry forever, and a lagging one costs the Customer one retry of the top-up, not money.
+- Cost: this decline has no row, so it's the one Open Funding answer a retry could change (if the Wallet appears in between). Harmless: the workflow acts on the first answer it records, and nothing was reserved.
+- Who: you (decline, no row); Claude (the options, the cost).
 
 **I-20.9 Other details of step 3.**
 - Check order inside the lock: Wallet status → Funding Maximum → Funding Limit → Balance Cap. Each decline is stored with the refusing Limit's value and appends `FundingDeclined`; opening appends no event (no money moved).

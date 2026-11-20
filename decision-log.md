@@ -1814,6 +1814,27 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Why its own environment, not the starter's test server: the starter's worker factory is already started, so a test workflow can't be added to it; registering the adapter bean on a second environment tests the same code through the same serialization.
 - Who: Claude.
 
+**I-20.20 Step 7, the read side (f6c0867). Activity: `ActivityItem.Status` gains `PENDING` and `CANCELLED`; a Funding sits at its `created_at` whatever its status (S-18.11). `ActivityFilter` is passed to every `ActivitySource`; only Funding acts on it. `FundingActivity` (use case) chooses the statuses, `FundingActivityQuery` (persistence) only filters on the set it is given (I-18.4).**
+- `?include=cancelled` is the only accepted value; anything else is a 422 `VALIDATION_FAILED` on `include`, like a bad `limit`, so a typo isn't silently ignored. A cursor stays valid with or without it: the order never changes, only which rows are in it.
+- Why a record, not a boolean parameter (Claude): a bare `true` at three call sites reads as nothing; the record names it and has room for M3's Pots.
+- Tests: a Pending Funding listed at once and in the same place (same `occurredAt`) after it completes, with a newer Transfer above it; AC4 (Cancelled hidden by default, shown with the parameter).
+- Who: Claude (S-18.11 is yours).
+
+**I-20.21 `GET /v1/fundings/{id}`: `GetFunding` finds the caller's Wallet, then the Funding, and returns it only if it is in that Wallet. No authz policy. Response: `id`, `amount`, `status`, `declineReason`, `limitValue`, `createdAt`, `settledAt`.**
+- Why no policy (Claude): a Funding is always its owner's own money, with no field they may not see, so ownership is the whole rule (the I-18.7 reasoning for Activity). The 404 for a stranger, a missing id and a Customer with no Wallet is the same problem (tested, minus `instance`/`traceId`).
+- Why two queries, not a join on `wallet` (Claude): Funding's persistence stays on its own table, and the ownership rule sits in the use case where it can be read (I-18.4).
+- `limitValue` is shown: the Limit is the caller's own (S-13).
+- Who: you (owner only, 404, S-18.11); Claude (shape, no policy).
+
+**I-20.22 `GET /v1/wallets/me` limits gain `fundingMaximum`, `funding` ({limit, used, remaining}, used = Pending + Completed opened in the window), and the Balance Cap gains `reserved`: `{limit, held, reserved, remaining}` with `remaining = limit − held − reserved`, never below zero.**
+- Why `reserved` (you, 2026-11-20, from: add a field / keep the shape and lower `remaining` / ignore reservations): `remaining` must match what the checks allow (S-18.3), and a separate field lets the app explain why the room is smaller than cap minus balance. Rejected: ignoring reservations (shows room a Transfer would be refused); lowering `remaining` silently (the numbers stop adding up on screen).
+- Domain: `BalanceCapUse(limit, held, reserved)` replaces `LimitUse` for the cap; `LimitUse` is now only for windowed Limits.
+- Limit reads Funding through a second narrow port, `FundingWindowTotals` (I-15.9). Funding answers both ports from one class, renamed `FundingBalanceCapReservations` → `FundingLimitTotals`; which statuses count stays in Funding.
+- Who: you (`reserved`); Claude (the port, the rename).
+
+**I-20.23 No OpenAPI spec exists in the repo; the step-7 plan listed one by mistake. The API is documented in the DTOs' javadoc (and Bruno), which step 7 updated.**
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1855,3 +1876,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-20: #50 step 5 on `m3/funding-lifecycle` (6dc6377): Cancel Funding and the `CancelFunding` contract. Added I-20.15.
 - 2026-11-20: #50 step 6 on `m3/funding-lifecycle` (0b50f1e): the WalletActivities adapter and its Temporal tests. Added I-20.16–I-20.19.
 - 2026-11-20: FundWallet on a Cancelled Funding is now a non-retryable `FundingCancelled` failure (your choice, option 3). S-18.4 amended, I-20.17 rewritten, row 0.28 updated.
+- 2026-11-20: #50 step 7 on `m3/funding-lifecycle` (f6c0867): Activity shows Pending and (on request) Cancelled Fundings, `GET /v1/fundings/{id}`, Funding limits and the Balance Cap's `reserved`. Added I-20.20–I-20.23. Step 6's commit amended with your style edits (now 7701fe8).

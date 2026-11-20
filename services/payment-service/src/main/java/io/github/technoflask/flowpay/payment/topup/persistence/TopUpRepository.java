@@ -1,0 +1,111 @@
+package io.github.technoflask.flowpay.payment.topup.persistence;
+
+import static io.github.technoflask.flowpay.payment.jooq.Keys.UQ_TOP_UP_IDEMPOTENCY_KEY;
+import static io.github.technoflask.flowpay.payment.jooq.tables.TopUp.TOP_UP;
+
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import org.jooq.DSLContext;
+import org.jooq.Record;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Reads and writes {@code top_up}. Facts only: the use cases decide what a state means and which
+ * move is allowed.
+ *
+ * <p>A Top-up is inserted once by the request handler, then moved by the workflow's activities, one
+ * guarded update per transition. {@code payment_app} may update only the columns a transition
+ * writes.
+ */
+@Repository
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+public class TopUpRepository {
+
+    private final DSLContext dsl;
+
+    /**
+     * Inserts the Top-up unless the Customer already has one with its idempotency key. The unique
+     * constraint decides, so of two racing requests exactly one inserts (S-19.2).
+     *
+     * @return false if a Top-up with the same Customer and key already existed; nothing was written
+     */
+    public boolean insertIfKeyIsNew(TopUp topUp) {
+        int inserted =
+                dsl.insertInto(TOP_UP)
+                        .set(TOP_UP.ID, topUp.id())
+                        .set(TOP_UP.CUSTOMER_ID, topUp.customerId())
+                        .set(TOP_UP.IDEMPOTENCY_KEY, topUp.idempotencyKey())
+                        .set(TOP_UP.AMOUNT, topUp.amount().amount())
+                        .set(TOP_UP.CURRENCY, topUp.amount().currency().name())
+                        .set(TOP_UP.STATE, topUp.state().name())
+                        .set(TOP_UP.REFUSAL_REASON, topUp.refusalReason())
+                        .set(TOP_UP.PAYMENT_INTENT_ID, topUp.paymentIntentId())
+                        .set(TOP_UP.CREATED_AT, Timestamps.toColumn(topUp.createdAt()))
+                        .set(TOP_UP.UPDATED_AT, Timestamps.toColumn(topUp.updatedAt()))
+                        .onConflictOnConstraint(UQ_TOP_UP_IDEMPOTENCY_KEY)
+                        .doNothing()
+                        .execute();
+        return inserted == 1;
+    }
+
+    public Optional<TopUp> find(UUID id) {
+        return dsl.selectFrom(TOP_UP).where(TOP_UP.ID.eq(id)).fetchOptional(TopUpRepository::row);
+    }
+
+    public Optional<TopUp> findByKey(UUID customerId, String idempotencyKey) {
+        return dsl.selectFrom(TOP_UP)
+                .where(TOP_UP.CUSTOMER_ID.eq(customerId))
+                .and(TOP_UP.IDEMPOTENCY_KEY.eq(idempotencyKey))
+                .fetchOptional(TopUpRepository::row);
+    }
+
+    /**
+     * Moves the Top-up from {@code from} to {@code to}, guarded by {@code state = from} in the
+     * database, writing the reason or the PaymentIntent id the new state carries.
+     *
+     * @return false if the stored row was not in {@code from} (or is missing): nothing was written
+     */
+    public boolean move(
+            UUID id,
+            TopUpState from,
+            TopUpState to,
+            @Nullable String refusalReason,
+            @Nullable String paymentIntentId,
+            Instant now) {
+        var update =
+                dsl.update(TOP_UP)
+                        .set(TOP_UP.STATE, to.name())
+                        .set(TOP_UP.UPDATED_AT, Timestamps.toColumn(now));
+        if (refusalReason != null) {
+            update = update.set(TOP_UP.REFUSAL_REASON, refusalReason);
+        }
+        if (paymentIntentId != null) {
+            update = update.set(TOP_UP.PAYMENT_INTENT_ID, paymentIntentId);
+        }
+        int updated = update.where(TOP_UP.ID.eq(id)).and(TOP_UP.STATE.eq(from.name())).execute();
+        return updated == 1;
+    }
+
+    private static TopUp row(Record row) {
+        Currency currency = Currency.valueOf(row.get(TOP_UP.CURRENCY));
+        return new TopUp(
+                row.get(TOP_UP.ID),
+                row.get(TOP_UP.CUSTOMER_ID),
+                row.get(TOP_UP.IDEMPOTENCY_KEY),
+                new Money(row.get(TOP_UP.AMOUNT), currency),
+                TopUpState.valueOf(row.get(TOP_UP.STATE)),
+                row.get(TOP_UP.REFUSAL_REASON),
+                row.get(TOP_UP.PAYMENT_INTENT_ID),
+                row.get(TOP_UP.CREATED_AT).toInstant(),
+                row.get(TOP_UP.UPDATED_AT).toInstant());
+    }
+}

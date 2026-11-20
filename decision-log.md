@@ -1787,6 +1787,26 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Tests: the reservation is released (the Funding Limit admits again after a cancel); a retry, a Completed and a Declined Funding are returned unchanged; and a cancel racing FundWallet on one top-up (repeated 5 times) always leaves one settled Funding that both callers see, with money moved exactly when it is Completed. payment-service's contract test round-trips the new activity through Temporal.
 - Who: you (S-18.9's behaviour); Claude (return shape, no event, contract shape).
 
+**I-20.16 Step 6, the activity adapter (0b50f1e): `funding/api/FundingActivitiesAdapter`, `@Component @ActivityImpl(taskQueues = "wallet")`, maps each `WalletActivities` call to its use case and back. No rule lives in it (S-17.5).**
+- Mapping: Opened → `OPENED`; Declined → `DECLINED` + its reason's name; `WalletNotProvisionedException` → `DECLINED`/`WALLET_NOT_PROVISIONED`, no row (I-20.8); FundWallet Completed/Declined as such; `FundWallet.Cancelled` → `DECLINED` (S-18.4, row 0.28); Cancel Funding → the Funding's status.
+- Who: Claude (the mapping follows S-18.4, S-18.5, S-18.9, I-20.8).
+
+**I-20.17 FundWallet on a Cancelled Funding answers `DECLINED` with code `WALLET_FUNDING_CANCELLED`.**
+- Why a code at all: `FundWalletResult` sets `declineCode` exactly when DECLINED, and the workflow logs it. Why a new one, not `WALLET_NOT_OPEN`: that would claim a fact (the Wallet is closed) that isn't true. Callers already treat an unknown code as a generic decline, so the workflow needs no branch for it: DECLINED → refund, which is the safe answer if a charge somehow exists.
+- When it can happen: only if the workflow funds after cancelling, which S-18.10 rules out (Stripe confirmed the cancel, so no charge). So it is a guard, not a path.
+- Who: Claude (the code); you (CANCELLED → declined, S-18.4).
+
+**I-20.18 Non-retryable failures have three types, named as constants in the contract (`WalletActivityFailures`): `FundingNotFound` (S-18.5), `FundingMismatch` (I-20.7) and `InvalidFundingRequest` (an unknown currency, an amount that doesn't parse, or a non-positive amount: `IllegalArgumentException` from parsing or Open Funding).**
+- Why constants in `libs:contracts`: the workflow (payment-service) branches on `ApplicationFailure.getType()`; a string typed in two services drifts.
+- Why `InvalidFundingRequest` is non-retryable (Claude, not in S-18.5): the same input fails the same way every time, and Temporal's default policy retries forever: a spin.
+- Not mapped: an `IllegalStateException` from a broken internal invariant (a Funding with no Wallet, a Pending row that left Pending under its own lock). Those propagate and retry: they mean a bug or corrupted data, and an alert on the retrying activity is the signal. Revisit if one is ever seen.
+- Who: Claude.
+
+**I-20.19 The adapter test (`FundingActivitiesAdapterTest`, S-17.8's implementer half) runs the real adapter, use cases and Postgres behind a test-only workflow, on a Temporal test environment of its own. The workflow keeps the default retry policy, so a failure reaches it only if the adapter made it non-retryable; a retryable one would retry until the 5-minute run timeout and fail the test. A separate test checks the Spring context's worker for queue `wallet` (I-19.3).**
+- Covers AC1 through Temporal: open, fund, open, fund on one top-up id → `OPENED, COMPLETED, OPENED, COMPLETED`, money in once.
+- Why its own environment, not the starter's test server: the starter's worker factory is already started, so a test workflow can't be added to it; registering the adapter bean on a second environment tests the same code through the same serialization.
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1826,3 +1846,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-19: #49 built on `m3/temporal-skeleton`. Added I-19.1–I-19.6 (Kafka opt-in in the platform, contract shapes, auto-discovered workers, local Temporal images, payment baseline migration, Temporal tests) and section 0 row 0.25 (Temporal's databases created by the init script).
 - 2026-11-20: #50 step 4 on `m3/funding-lifecycle` (cf0259b): FundWallet completes a Pending Funding, Transfers count Pending Fundings for the Balance Cap, dev trigger deleted. Added I-20.10–I-20.14 and row 0.28.
 - 2026-11-20: #50 step 5 on `m3/funding-lifecycle` (6dc6377): Cancel Funding and the `CancelFunding` contract. Added I-20.15.
+- 2026-11-20: #50 step 6 on `m3/funding-lifecycle` (0b50f1e): the WalletActivities adapter and its Temporal tests. Added I-20.16–I-20.19.

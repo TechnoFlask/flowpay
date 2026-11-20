@@ -1720,6 +1720,14 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Why: same shape as Transfer's `ck_limit_tier_order`. A Funding Limit above the Balance Cap could never be reached by an empty Wallet, so the tier would be misconfigured.
 - Who: Claude.
 
+**I-20.5 Step 2, persistence (f46e045). `Funding` is immutable with transitions (`complete`, `decline`, `cancel`) that throw unless Pending, plus two factories: `pending` and `declinedAtOpening` (settled at creation, S-18.5). `FundingRepository` has `insert`, `find`, `lock` (`FOR UPDATE`), `settle`, `pendingOrCompletedSince` (Funding Limit) and `pendingTotal` (Balance Cap).**
+- One `settle(Funding)` instead of three update methods: the domain already decides the outcome; persistence writes it. `settle` adds `WHERE status = 'PENDING'` and returns whether a row changed. The use case holds the row lock, so `false` there is a broken invariant, not a race; it's still checked in SQL so a stale caller can never overwrite an outcome (tested).
+- `pendingTotal` has no time bound: a reservation lasts until it settles, however old (S-18.3). No partial index: a Wallet has few Fundings, all on `ix_funding_wallet`.
+- `isLimit()` on the decline reason is an exhaustive switch, not `!= WALLET_NOT_OPEN`, so a new reason must say whether it records a Limit value.
+- Interim, removed by later steps: the old FundWallet builds a Pending Funding with a fresh id and completes it at once; `FundingDeclinedProblem` throws for the two Funding Limit codes; Activity's query filters to Completed and Declined.
+- The grant test asserts the root cause: Spring wraps Postgres' "permission denied" in `BadSqlGrammarException`.
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.

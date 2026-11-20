@@ -1835,6 +1835,12 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 **I-20.23 No OpenAPI spec exists in the repo; the step-7 plan listed one by mistake. The API is documented in the DTOs' javadoc (and Bruno), which step 7 updated.**
 - Who: Claude.
 
+**I-20.24 Step 8 (61522e1): CONTEXT.md gains Pending Funding, Funding Maximum and Funding Limit, Funding's statuses, the Balance Cap's reservations, and Activity's Pending/Cancelled rule; "Top-up" moves from "reserved for the future bank source" to Payment's card payment that causes a Funding. CONTEXT-MAP lists Cancel Funding. Bruno: My Wallet checks the new limit fields; onboarding gains a stranger's-Funding 404. Branch `m3/funding-lifecycle` pushed (stacked on `m3/temporal-skeleton`), no PR (milestones merge whole).**
+- Acceptance criteria, each with its test: (1) twice = once: `OpenFundingTest`, `FundWalletTest`, `CancelFundingTest` retries and concurrent runs, and through Temporal `FundingActivitiesAdapterTest.aRetriedTopUpGetsTheSameAnswersAndMovesTheMoneyOnce`; (2) `OpenFundingTest.concurrentOpenFundingsCannotJointlyExceedTheFundingLimit`; (3) `CancelFundingTest.aCancelRacingFundWalletSettlesTheFundingOnce`; (4) `ActivityAcceptanceTest.aCancelledFundingIsHiddenUnlessAskedFor`.
+- Totals: wallet 363, payment 10, kyc 244, notification 49 tests, all green.
+- Still open: Bruno's money folders can't fund a Wallet until #56 (S-18.6); the workflow side of S-18.10 is #51's.
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1877,3 +1883,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-20: #50 step 6 on `m3/funding-lifecycle` (0b50f1e): the WalletActivities adapter and its Temporal tests. Added I-20.16–I-20.19.
 - 2026-11-20: FundWallet on a Cancelled Funding is now a non-retryable `FundingCancelled` failure (your choice, option 3). S-18.4 amended, I-20.17 rewritten, row 0.28 updated.
 - 2026-11-20: #50 step 7 on `m3/funding-lifecycle` (f6c0867): Activity shows Pending and (on request) Cancelled Fundings, `GET /v1/fundings/{id}`, Funding limits and the Balance Cap's `reserved`. Added I-20.20–I-20.23. Step 6's commit amended with your style edits (now 7701fe8).
+- 2026-11-20: #50 step 8 (61522e1): glossary, context map and Bruno; branch `m3/funding-lifecycle` pushed, no PR. Added I-20.24. #50 built.

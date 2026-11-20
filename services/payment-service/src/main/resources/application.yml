@@ -14,6 +14,11 @@ spring:
 server:
   port: 8084
 
+flowpay:
+  top-ups:
+    # How long POST /v1/top-ups waits for the client_secret or a refusal before answering 202.
+    start-wait: 10s
+
 ---
 # Service running on the host against infra/compose.yaml. Passwords default to .env.example's.
 spring:
@@ -27,6 +32,11 @@ spring:
   temporal:
     connection:
       target: localhost:${TEMPORAL_PORT:7233}
+flowpay:
+  stripe:
+    # A test-mode key (sk_test_...) from your own Stripe account, exported in the shell that runs
+    # bootRun. Never committed. Unset, the service starts but every top-up fails at the PaymentIntent.
+    secret-key: ${STRIPE_SECRET_KEY:}
 
 ---
 # Service running as a container on the compose network.
@@ -41,3 +51,6 @@ spring:
   temporal:
     connection:
       target: temporal:7233
+flowpay:
+  stripe:
+    secret-key: ${STRIPE_SECRET_KEY:}

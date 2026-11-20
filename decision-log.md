@@ -940,6 +940,51 @@ From the M3 design session (2026-11-19). Saga engine recorded as ADR-0013 (draft
 - Who: you (port, fake, real test mode locally); Claude (the adapter test, WireMock over stripe-mock).
 - Interview: *"Your workflow tests fake Stripe. How do you know you send Stripe the right request?"*
 
+## S-20. Stripe webhook and payment timeout (#52)
+
+Already decided before this session and not reopened: S-16.9 (5-minute timeout, re-fetch), S-16.10 (public path, signature, consistency check), S-16.11 (no dedup gate, `evt_` log), S-18.9 (Cancel Funding), S-18.10 (Stripe first on timeout, act on the synchronous answer).
+
+**S-20.1 One signal per meaning: `paymentSucceeded(pi_)` and `paymentCanceled(pi_)`. The webhook translates Stripe's event types into these; the workflow never sees a Stripe type. `refund.*` and `charge.dispute.*` are logged and answered 200 until #53/#54 give them signals.**
+- Why per meaning (you): the webhook is an adapter, like `PaymentGateway` going out; Stripe's vocabulary stays at the edge.
+- Rejected: one generic `stripeEvent(type, …)` signal (no interface change per event, but the workflow parses Stripe's types); signalling refund/dispute events to a workflow with no handler for them yet.
+- Who: you (per meaning, log the rest); Claude (the two shapes and their costs).
+
+**S-20.2 A verified event whose Top-up exists but doesn't match (the row's `pi_`, amount or currency) is not signalled. Stripe gets 200; a human gets an alert (ERROR log with a fixed marker) carrying the `evt_` id, the `pi_`, the top-up id, and expected vs received. The event is still written to the event log.**
+- How it can happen (Claude): normally never, since we create the PaymentIntent ourselves from the row. A bug (paise ×100 twice), someone editing the PaymentIntent with our key (Stripe allows amount changes while `requires_payment_method`), or a second PaymentIntent for the same Top-up (Stripe forgets idempotency keys after 24 h, and our activity retries for as long as it takes). So a mismatch is a broken invariant, not a business outcome.
+- Why no signal (you): nothing downstream can fix it automatically; it needs a human with the references.
+- Why 200, not your first answer 409 (Claude pushed back): the response is read by Stripe's delivery system, not a person. Any non-2xx is retried for up to three days and can't succeed, and an endpoint that keeps failing can be disabled, which stops every webhook. 5xx is only for our failures, where a retry helps.
+- Who: you (no signal, human alert with references); Claude (the ways it happens, 200 over 409).
+- Interview: *"Stripe sends you a webhook that contradicts your data. What do you return?"*
+
+**S-20.3 The 5 minutes are a constant in workflow code.**
+- What Claude taught: the timer's duration is recorded in history and the Temporal server holds the timer, so a deploy that changes the constant leaves running workflows on their old timer and only new ones get the new value; replay compares the command (a timer started), not its duration. What would break replay is reading a config property inside workflow code (two workers with different config replay differently); a configurable value must come in through the workflow's `Input`.
+- Why a constant (you asked for the more robust option; Claude: both are equally replay-safe, the constant has one less moving part, and the tests skip time). Revisit: per-environment timeouts → move it to `Input`.
+- Who: you (constant); Claude (the replay facts, the choice between two safe options).
+
+**S-20.4 When our cancel is refused because the PaymentIntent is `processing`, the workflow polls Stripe: a timer, then retrieve the PaymentIntent and branch (`succeeded` → fund; back to `requires_payment_method` → the cancel path; still `processing` → wait again). First check after 1 minute, doubling, at most 1 hour apart, forever; an alert after 10 checks (about 5 hours). A signal ends any wait at once.**
+- Why ask Stripe instead of only waiting for the webhook (you): `processing` is a pending answer; Stripe is the truth (S-18.10). Why keep going after the alert (you, Claude's correction): we can't cancel money in flight, so the workflow must stay ready; and polling, not only waiting on a signal, since a lost webhook would otherwise strand it forever.
+- Why exponential, not a fixed 5 minutes (Claude, you asked what is usual): a card in `processing` usually settles in seconds to minutes, so a fixed interval is too slow at first and too chatty later; Stripe's own webhook retries back off the same way.
+- Why the loop is in the workflow, not an activity's retry policy (Claude): "still processing" is a successful answer, not a failure; throwing to get retries would mix "Stripe is down" with "Stripe says wait" and lose the count the alert needs.
+- Not built: Continue-As-New. Each round adds a few history events; at one an hour the ~50k-event limit is more than a year away, and a human resolves it long before. Documented as the escape hatch.
+- Who: you (wait then ask Stripe, backoff, alert after 10, keep the workflow up); Claude (the numbers, keep polling after the alert, the loop's home, the history limit).
+- Interview: *"Your cancel is refused because the payment is still processing. Now what?"*
+
+**S-20.5 New Top-up state FAILED: CREATED → FAILED when creating the PaymentIntent fails non-retryably. The workflow compensates first: `CancelFunding` releases Open Funding's reservation (the Funding ends CANCELLED, no new Funding status), then marks the Top-up FAILED and alerts. Resolves #51's open consequence (a PENDING Funding left behind).**
+- Why on the Top-up only (you, after Claude asked which row): from the Wallet's side nothing moved and the reservation is released, which is exactly CANCELLED; why it failed is payment-service's fact.
+- Why a new state, not CANCELLED or REFUSED (you): CANCELLED means the Customer never paid; REFUSED means our rules said no. This is "we couldn't start the payment".
+- The only non-retryable causes are ours: Stripe rejected the request (a bug), our key (misconfiguration), an idempotency conflict (a bug).
+- Who: you (compensate, FAILED on the Top-up); Claude (which row, why not CANCELLED/REFUSED).
+
+**S-20.6 A FAILED Top-up answers the POST (first time and every repeat with the same key) with 500 `PAYMENT_TOP_UP_FAILED`: no card was charged, try again later with a new key, quote the top-up id. `GET /v1/top-ups/{id}` returns 200 with state FAILED and that code. One code, no per-cause reasons.**
+- Why one code (Claude pushed back on "return the reason"): every cause is our fault and the Customer's next step is the same for each; per-cause codes would leak internals or say nothing more. You kept the requirement that the answer is clear and actionable.
+- Why 500 (you): our fault. Rejected: 502 (honest, but tells the client there's an upstream), 503 (says "retry", but the same key returns the same failure).
+- Who: you (clear FAILED, actionable, 500); Claude (one code, what each status implies).
+
+**S-20.7 The rest of the timeout path, from S-16.9/S-18.9/S-18.10 made concrete: the timer fires → cancel the PaymentIntent at Stripe → `canceled` → `CancelFunding` → CANCELLED; `succeeded` → PAID → FundWallet → FUNDED; `processing` → S-20.4. A `paymentCanceled` signal before the timer → `CancelFunding` → CANCELLED without calling Stripe. `CancelFunding` answering COMPLETED or DECLINED can't happen here: alert, no automatic action.**
+
+**S-20.8 Webhook outcomes: bad or old signature → 400, nothing signalled; a PaymentIntent event with no `top_up_id`, or for a Top-up we don't have → log, 200; mismatch → S-20.2; consistent → signal, 200; workflow already closed → read the row: agrees with the event → 200, contradicts → 200 + alert; Temporal unreachable → 503 so Stripe retries. Every event answered 200 is written to the event log (`evt_` primary key, `ON CONFLICT DO NOTHING`), extending S-16.11's "after a successful signal" to mismatches and unknown Top-ups: it's an audit trail.**
+- Who: Claude (assembled from S-16.10/S-16.11 and the answers above); you approved the whole design ("lgtm").
+
 ---
 
 # Part I: Implementation
@@ -1954,6 +1999,34 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Tests: `TopUpAcceptanceTest` gains the currency (missing/unknown → 422 `VALIDATION_FAILED`), the 409 and its repeat, and the same detail for different refusals. Full build 699 tests green (payment 43).
 - Who: you (A, drop the wording, 409); Claude (the minimum's home, the mismatch deferral, the shared constant).
 
+## I-22. Webhook and timeout in code (#52, branch `m3/webhook-timeout`, stacked on `m3/top-up-happy-path`)
+
+**I-22.1 States: `TopUpState` gains FAILED (from CREATED) and CANCELLED (from AWAITING_PAYMENT). V2 is edited in place again (`ck_top_up_state`, and `ck_top_up_payment_intent` now requires a `pi_` on CANCELLED and forbids one on FAILED): still unmerged, so a local compose DB that ran the old V2 needs a reset. `AdvanceTopUp.fail` / `cancel`; its "already done" check now compares only the columns a move writes (cancel writes no `pi_`, the row keeps one).**
+
+**I-22.2 Gateway: `PaymentGateway.cancelPaymentIntent` and `paymentStatus` return our own `PaymentStatus` (AWAITING_CUSTOMER for `requires_payment_method` / `_confirmation` / `_action`, PROCESSING, SUCCEEDED, CANCELED). Stripe's refusal to cancel (`payment_intent_unexpected_state`) is an answer, not an error: the adapter retrieves the PaymentIntent and returns its status. `requires_capture` (a manual capture we never ask for) is a non-retryable rejection. One `call()` maps Stripe's errors for all three calls. New activities `CancelPaymentIntent`, `GetPaymentStatus`.**
+- Why retrieve instead of reading `error.payment_intent` from the refusal: one code path for "what is the status now", and the WireMock test pins both requests.
+
+**I-22.3 Workflow: `Workflow.await(PAYMENT_WINDOW, () -> paid || canceled)`, then `settle()` returns SUCCEEDED or CANCELED and nothing else: a signal is used as is; otherwise cancel at Stripe; PROCESSING loops (timer → `GetPaymentStatus`, 1 min doubling to 1 h, alert at exactly the 10th check); AWAITING_CUSTOMER goes back to cancel. A cancel that answers AWAITING_CUSTOMER is impossible (Stripe cancels any `requires_*`) and fails non-retryable rather than spin without a timer. `createPaymentIntent` catching `ActivityFailure` with type `PaymentGatewayRejected` → `CancelFunding` → `MarkTopUpFailed` → Update answers `StartOutcome.failure()`. `CancelFunding` answering COMPLETED/DECLINED alerts and carries on. The Query returns the secret only while payable.**
+
+**I-22.4 Alerts: `platform.Alerts.ALERT`, an SLF4J marker on an ERROR log, carrying the references. Used by the workflow (FAILED, processing after 10 checks, Funding not PENDING on cancel, decline after payment) and the webhook (mismatch, contradiction, no webhook secret).**
+- Why a marker in `libs/platform`: one way to say "a human must look", shared by every service; a pager or log-based alert rule filters on it later. Not a metric yet: nothing scrapes alerts today.
+
+**I-22.5 Incoming port: `PaymentEvents` in `topup.domain` (the twin of `PaymentGateway`), returning a sealed `PaymentEvent`: `PaymentChanged` (SUCCEEDED / CANCELED, `pi_`, top-up id from metadata, amount as `Money` or null for a foreign currency, plus the amount as sent for alerts) or `OtherEvent` (type and the `pi_` a refund or dispute names). `StripePaymentEvents` uses `Webhook.constructEvent` with a 5-minute tolerance (Stripe's default, `flowpay.stripe.webhook-tolerance`) and falls back to the lenient deserializer when the event's API version isn't the SDK's (events from `stripe listen` use the account's version).**
+
+**I-22.6 Use case `HandlePaymentEvent` → outcome SIGNALLED, IGNORED, UNKNOWN_TOP_UP, MISMATCH, LATE, CONTRADICTS (also the event log's `outcome`). Match = the row's `pi_` and the exact `Money`. Signal via `TopUpSaga.tell`: Temporal's `WorkflowNotFoundException` (closed, or past retention) → false → re-read the row (PAID/FUNDED agree with succeeded, CANCELLED with canceled); `WorkflowServiceException` → `UnavailableException` → 503 `TEMPORARILY_UNAVAILABLE` with `Retry-After: 1`. Missing webhook secret → 500 `PAYMENT_WEBHOOK_NOT_CONFIGURED` + alert (our failure, so Stripe retries until it is set); bad/old/missing signature → 400 `PAYMENT_WEBHOOK_SIGNATURE_INVALID`.**
+
+**I-22.7 Security: a second `SecurityFilterChain` in payment-service, `@Order(HIGHEST_PRECEDENCE)`, `securityMatcher("/webhooks/stripe")`, permitAll, stateless, no CSRF. The platform's chain still requires a bearer token everywhere else. The body is taken as a `String`, so nothing parses it before the signature is checked.**
+
+**I-22.8 `V3__payment_event.sql`: `payment_event` (`evt_` primary key, type, `pi_`, top-up id without a foreign key so unknown Top-ups are logged too, outcome, received at); `payment_app` SELECT, INSERT. `pk_payment_event` is Expected (never raised: `ON CONFLICT DO NOTHING`).**
+
+**I-22.9 API: the POST's `Failed` result → 500 `PAYMENT_TOP_UP_FAILED` with `topUpId` and `Location`; a repeat answers from the row (`StartTopUp.fromRow` now switches REFUSED / FAILED / else). `TopUpResponse` gains `failureCode` (the same constant, set only when FAILED). A repeat of a CANCELLED Top-up answers 201 with the row and no secret, like FUNDED (I-21.7).**
+
+**I-22.10 Tests: `TopUpWorkflowTest` 14 (+6: unpaid → cancel at Stripe after the window then release; lost webhook caught by the cancel's `succeeded`; canceled signal needs no Stripe call; processing polled at exactly 1, 3, 7, 15, 31, 63, 123, 183 … minutes after the cancel, alert once at the 10th; processing that fails → cancel; Stripe refuses creation → Funding released, FAILED, Update answers failed). The fakes record the test server's skipped clock, so the schedule is asserted, not assumed. `StripePaymentGatewayTest` 8 (+3: accepted cancel, refused cancel → real status, status mapping). `TopUpAcceptanceTest` 16 (+2: FAILED path 500 and repeat, unpaid → CANCELLED). `StripeWebhookAcceptanceTest` 9 (new: same event twice funds once and logs once; canceled; bad, old and missing signature → 400 and nothing changes; mismatch → 200, not signalled, alert with references; unknown Top-up; refund logged IGNORED with its `pi_`; late consistent and late contradictory). Full build 719 tests green (payment 63).**
+- A trap found: the Spring context's Temporal test server is shared, and a test that waits on a workflow result lets it skip time for every workflow, so other tests' unpaid Top-ups get cancelled. Assertions on shared fakes use `contains`, not `containsExactly`.
+- Not covered by an automated test: real Stripe signatures and `stripe listen` (#56); the replay claim of S-20.3 (a changed timer constant on a running workflow) was not tested, as nothing deployed exists to replay.
+
+**I-22.11 Not built (S-20.4): Continue-As-New for the forever-polling loop.**
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2000,3 +2073,5 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-20: #51 design session. Added S-19 (Top-up happy path); resolves S-16.5's open choice (Update-With-Start).
 - 2026-11-20: #51 built on `m3/top-up-happy-path` (stacked on `m3/funding-lifecycle`). Added I-21; rows 0.29 (currency) and 0.30 (no-Wallet status) open.
 - 2026-11-20: rows 0.29 (currency from the client, checked by Wallet; no copied strings) and 0.30 (409) fixed. Added I-21.12. #51 committed (f05dd85..c37c0de) and pushed, no PR.
+- 2026-11-20: #52 design session. Added S-20 (webhook, timeout, `processing` polling, FAILED Top-up); resolves #51's left-behind PENDING Funding.
+- 2026-11-20: #52 built on `m3/webhook-timeout` (stacked on `m3/top-up-happy-path`). Added I-22. Committed as one commit (28ee63c; the timeout and webhook halves share files) and pushed, no PR.

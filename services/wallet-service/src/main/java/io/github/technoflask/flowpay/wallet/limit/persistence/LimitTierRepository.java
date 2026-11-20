@@ -47,6 +47,8 @@ public class LimitTierRepository {
                 new Money(row.getOutflowLimit(), currency),
                 new Money(row.getInflowLimit(), currency),
                 new Money(row.getBalanceCap(), currency),
+                new Money(row.getFundingMaximum(), currency),
+                new Money(row.getFundingLimit(), currency),
                 window(row.getLimitWindow()));
     }
 

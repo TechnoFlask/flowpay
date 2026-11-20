@@ -71,6 +71,22 @@ public final class TestWallets {
     }
 
     /**
+     * Moves every Funding of the Wallet back in time, as {@code wallet_migrator} ({@code
+     * wallet_app} may not change {@code created_at}): money that is held but outside the Limit
+     * Window, without waiting a day.
+     */
+    public static void ageFundings(UUID walletId, java.time.Duration by) {
+        try (CloseableDSLContext migrator =
+                DSL.using(
+                        ServicePostgres.jdbcUrl("wallet"), "wallet_migrator", "wallet_migrator")) {
+            migrator.execute(
+                    "UPDATE funding SET created_at = created_at - {0}::interval,"
+                            + " settled_at = settled_at - {0}::interval WHERE wallet_id = {1}",
+                    DSL.val(by.toSeconds() + " seconds"), DSL.val(walletId));
+        }
+    }
+
+    /**
      * Sets the status as {@code wallet_migrator}: nothing in M2 changes it, so {@code wallet_app}
      * has no UPDATE on {@code wallet}.
      */

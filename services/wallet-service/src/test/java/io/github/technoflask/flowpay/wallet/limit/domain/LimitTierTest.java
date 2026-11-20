@@ -51,6 +51,8 @@ class LimitTierTest {
                                         inr("100"),
                                         null,
                                         inr("300"),
+                                        inr("150"),
+                                        inr("250"),
                                         Duration.ofHours(24)))
                 .withMessage("inflowLimit");
     }

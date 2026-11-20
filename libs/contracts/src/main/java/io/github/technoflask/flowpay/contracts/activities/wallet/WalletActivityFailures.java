@@ -14,6 +14,13 @@ public final class WalletActivityFailures {
     /** The top-up id already keys a Funding for another Wallet or amount: not a genuine retry. */
     public static final String FUNDING_MISMATCH = "FundingMismatch";
 
+    /**
+     * FundWallet was called for a Funding already cancelled. The workflow cancels only after Stripe
+     * confirmed the PaymentIntent cancelled, so this is a workflow bug or an out-of-order delivery.
+     * No money moved; the workflow refunds if a charge exists, and alerts.
+     */
+    public static final String FUNDING_CANCELLED = "FundingCancelled";
+
     /** The request can't describe a Funding: an amount or currency that doesn't parse or fit. */
     public static final String INVALID_FUNDING_REQUEST = "InvalidFundingRequest";
 

@@ -121,7 +121,7 @@ class FundingActivitiesAdapterTest {
     }
 
     @Test
-    void aCancelReleasesThePendingFundingAndAFundAfterItIsDeclined() {
+    void aCancelReleasesThePendingFundingAndAFundAfterItFailsWithoutRetrying() {
         UUID topUp = UuidV7.generate();
 
         assertThat(
@@ -130,8 +130,7 @@ class FundingActivitiesAdapterTest {
                                 Call.cancel(topUp),
                                 Call.cancel(topUp),
                                 Call.fund(topUp)))
-                .containsExactly(
-                        "OPENED", "CANCELLED", "CANCELLED", "DECLINED:WALLET_FUNDING_CANCELLED");
+                .containsExactly("OPENED", "CANCELLED", "CANCELLED", "FAILED:FundingCancelled");
         assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("0"));
     }
 

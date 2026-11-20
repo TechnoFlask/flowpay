@@ -33,8 +33,9 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>a business outcome (opened, completed, declined, cancelled) is a result value;
  *   <li>a broken invariant (an unknown top-up id, a retry with different input, a request that
- *       can't describe a Funding) is a non-retryable {@link ApplicationFailure}, typed from {@link
- *       WalletActivityFailures}, since retrying would only fail again;
+ *       can't describe a Funding, a FundWallet after the Funding was cancelled) is a non-retryable
+ *       {@link ApplicationFailure}, typed from {@link WalletActivityFailures}, since retrying would
+ *       only fail again;
  *   <li>anything else (the database unreachable, a lock timeout) propagates, and Temporal retries
  *       it.
  * </ul>
@@ -48,12 +49,6 @@ public class FundingActivitiesAdapter implements WalletActivities {
     /** I-20.8: a Customer with no Wallet is declined, so the card is never charged. */
     static final String WALLET_NOT_PROVISIONED = "WALLET_NOT_PROVISIONED";
 
-    /**
-     * S-18.4: FundWallet on a Cancelled Funding answers DECLINED, so a charge that somehow happened
-     * is refunded. The contract needs a code; callers treat it like any decline.
-     */
-    static final String WALLET_FUNDING_CANCELLED = "WALLET_FUNDING_CANCELLED";
-
     private final OpenFunding openFunding;
     private final FundWallet fundWallet;
     private final CancelFunding cancelFunding;
@@ -64,7 +59,7 @@ public class FundingActivitiesAdapter implements WalletActivities {
             OpenFunding.Result result =
                     openFunding.open(request.topUpId(), request.customerId(), amountOf(request));
             return switch (result) {
-                case OpenFunding.Opened opened -> OpenFundingResult.opened();
+                case OpenFunding.Opened _ -> OpenFundingResult.opened();
                 case OpenFunding.Declined declined ->
                         OpenFundingResult.declined(declineCode(declined.funding()));
             };
@@ -80,12 +75,17 @@ public class FundingActivitiesAdapter implements WalletActivities {
     @Override
     public FundWalletResult fundWallet(FundWalletRequest request) {
         try {
-            return switch (fundWallet.fund(request.topUpId())) {
-                case FundWallet.Completed completed -> FundWalletResult.completed();
+            FundWallet.Result result = fundWallet.fund(request.topUpId());
+            return switch (result) {
+                case FundWallet.Completed _ -> FundWalletResult.completed();
                 case FundWallet.Declined declined ->
                         FundWalletResult.declined(declineCode(declined.funding()));
+                // The workflow cancels only after Stripe confirmed no charge (S-18.10), so funding
+                // afterwards is a broken invariant: fail loudly, not a quiet decline.
                 case FundWallet.Cancelled cancelled ->
-                        FundWalletResult.declined(WALLET_FUNDING_CANCELLED);
+                        throw failure(
+                                "Funding " + cancelled.funding().id() + " was cancelled",
+                                WalletActivityFailures.FUNDING_CANCELLED);
             };
         } catch (FundingNotFoundException e) {
             throw failure(e, WalletActivityFailures.FUNDING_NOT_FOUND);
@@ -124,5 +124,10 @@ public class FundingActivitiesAdapter implements WalletActivities {
     private static ApplicationFailure failure(RuntimeException cause, String type) {
         log.warn("Wallet activity failed, not retryable ({}): {}", type, cause.getMessage());
         return ApplicationFailure.newNonRetryableFailureWithCause(cause.getMessage(), type, cause);
+    }
+
+    private static ApplicationFailure failure(String message, String type) {
+        log.warn("Wallet activity failed, not retryable ({}): {}", type, message);
+        return ApplicationFailure.newNonRetryableFailure(message, type);
     }
 }

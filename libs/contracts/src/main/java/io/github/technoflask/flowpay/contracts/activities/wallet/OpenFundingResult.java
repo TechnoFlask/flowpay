@@ -12,6 +12,14 @@ import org.jspecify.annotations.Nullable;
  */
 public record OpenFundingResult(Outcome outcome, @Nullable String declineCode) {
 
+    /**
+     * The Customer has no Wallet yet (KYC not Verified). The one decline code callers treat
+     * differently: it is a state that clears by itself, not something wrong with the request, so
+     * payment-service answers it like wallet-service's own 409 (row 0.30). Its single definition;
+     * wallet-service's HTTP problem uses it too.
+     */
+    public static final String WALLET_NOT_PROVISIONED = "WALLET_NOT_PROVISIONED";
+
     public enum Outcome {
         OPENED,
         DECLINED

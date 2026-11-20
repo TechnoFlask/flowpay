@@ -2,8 +2,8 @@ package io.github.technoflask.flowpay.wallet.transfer.api.dto;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.platform.api.AmountInput;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
-import io.github.technoflask.flowpay.wallet.wallet.api.dto.AmountInput;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;

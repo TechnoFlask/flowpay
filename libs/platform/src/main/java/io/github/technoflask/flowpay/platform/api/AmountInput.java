@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.wallet.wallet.api.dto;
+package io.github.technoflask.flowpay.platform.api;
 
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
@@ -6,7 +6,7 @@ import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.deser.std.StdDeserializer;
 
 /**
- * How wallet's API takes an amount from a client (ADR-0004), shared by every request that moves
+ * How FlowPay's APIs take an amount from a client (ADR-0004), shared by every request that moves
  * money: a decimal string, validated by {@link #PATTERN}, and refused as a JSON number by {@link
  * JsonStringOnly}.
  */

@@ -105,7 +105,12 @@ public class WalletConstraints {
                     entry("ck_ledger_discrepancy_subject", INVARIANT_BREACH),
                     entry("ck_ledger_discrepancy_resolution", INVARIANT_BREACH),
                     entry("fk_ledger_discrepancy_ledger_account", INVARIANT_BREACH),
-                    entry("fk_ledger_discrepancy_journal_entry", INVARIANT_BREACH));
+                    entry("fk_ledger_discrepancy_journal_entry", INVARIANT_BREACH),
+                    // M3 (V4)
+                    entry("ck_limit_tier_funding_positive", INVARIANT_BREACH),
+                    entry("ck_limit_tier_funding_scale", INVARIANT_BREACH),
+                    entry("ck_limit_tier_funding_order", INVARIANT_BREACH),
+                    entry("ck_funding_settled_at", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

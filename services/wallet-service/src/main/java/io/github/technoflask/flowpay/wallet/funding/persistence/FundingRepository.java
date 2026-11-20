@@ -34,6 +34,8 @@ public class FundingRepository {
                         funding.limitValue() == null ? null : funding.limitValue().amount())
                 .set(FUNDING.JOURNAL_ENTRY_ID, funding.journalEntryId())
                 .set(FUNDING.CREATED_AT, Timestamps.toColumn(funding.createdAt()))
+                // Interim until #50's step 2: today every Funding is decided when it is inserted.
+                .set(FUNDING.SETTLED_AT, Timestamps.toColumn(funding.createdAt()))
                 .execute();
     }
 }

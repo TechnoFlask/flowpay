@@ -116,10 +116,36 @@ Amounts, currencies and Handles are validated in Java before they reach these ta
 
 `wallet_debezium` gets nothing new: the new events go through the existing `outbox`.
 
+## M3: Funding lifecycle (#50)
+
+The migration is [V4__funding_lifecycle.sql](../src/main/resources/db/migration/V4__funding_lifecycle.sql). It assumes no Funding rows: M2's dev Fundings are wiped, not migrated.
+
+| Table | Change |
+|---|---|
+| `limit_tier` | `funding_maximum` (largest single top-up, ₹50,000 on `REGULAR`) and `funding_limit` (₹1,00,000 over the tier's `limit_window`). `funding_maximum ≤ funding_limit ≤ balance_cap`. |
+| `funding` | A lifecycle: `PENDING` → `COMPLETED` \| `DECLINED` \| `CANCELLED`. `id` is the top-up id from payment-service (no default), which makes Open Funding idempotent. `settled_at` records when it left PENDING. New decline codes `WALLET_FUNDING_MAXIMUM_EXCEEDED` and `WALLET_FUNDING_LIMIT_EXCEEDED`, each with the Limit's value. |
+
+**Reservation.** A PENDING Funding is the reservation: it counts towards the Funding Limit (with COMPLETED ones in the window) and towards the Balance Cap headroom (with what the Wallet holds) until it settles. DECLINED and CANCELLED count towards neither.
+
+### Constraint registry (ADR-0007), additions
+
+| Constraint | Category | Fires when | Handling |
+|---|---|---|---|
+| `ck_funding_outcome` (rewritten) | Invariant breach | Completed without a Journal Entry; Declined without a reason; Pending or Cancelled with either | 500, alert |
+| `ck_funding_settled_at` | Invariant breach | A PENDING Funding with `settled_at`, or a settled one without | 500, alert |
+| `ck_funding_limit_value` (rewritten) | Invariant breach | A Limit decline (Funding Maximum, Funding Limit, Balance Cap) without the Limit's value, or a value without one | 500, alert |
+| `ck_limit_tier_funding_*` | — | Only migrations write `limit_tier`; a bad row fails the migration | — |
+
+### Grants, additions
+
+| Table | `wallet_app` |
+|---|---|
+| `funding` | + UPDATE (status, decline_reason, limit_value, journal_entry_id, settled_at): a Funding changes once, out of PENDING, guarded by `WHERE status = 'PENDING'`. Amount, Wallet and `created_at` stay immutable, and Journal Entries stay insert-only. |
+
 ## Deferred
 
 - **Wallet status changes** (freeze, unfreeze, close): who sets them, the allowed transitions, and closing a Wallet that still holds money (a System Ledger Account for seized funds, under a legal process). "Close only when empty" spans tables, so it will be Java under a lock, not a CHECK. Also freezing an account on a ledger discrepancy.
 - **Tiers from KYC:** `KycVerified` doesn't carry a tier yet; every Wallet is `REGULAR`.
-- **M3:** `POT` Ledger Accounts and `pot.ledger_account_id`; Funding's payment-service reference; refunding a Funding the Balance Cap refuses after the money was collected.
+- **Pots** (shelved from M3): `POT` Ledger Accounts and `pot.ledger_account_id`. Funding's payment-service reference and refunds landed in M3 differently: the Funding's id is the top-up id, and refunds are payment-service's saga.
 - **Changing the Handle (once):** adds `UPDATE (retired_at)` on `handle`, a `seq smallint CHECK (seq IN (0, 1))` with `UNIQUE (wallet_id, seq)` to cap a Wallet at two Handles without a trigger, and flips `ck_handle_format` to Validation gap.
 - Balances live on Ledger Accounts, never on `wallet`.

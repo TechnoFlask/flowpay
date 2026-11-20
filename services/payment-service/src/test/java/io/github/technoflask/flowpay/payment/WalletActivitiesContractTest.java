@@ -2,6 +2,8 @@ package io.github.technoflask.flowpay.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
+import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingResult;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletResult;
 import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingRequest;
@@ -40,7 +42,8 @@ class WalletActivitiesContractTest {
     void startTemporal() {
         temporal = TestWorkflowEnvironment.newInstance();
         temporal.newWorker(PAYMENT_QUEUE)
-                .registerWorkflowImplementationTypes(SmokeWorkflowImpl.class);
+                .registerWorkflowImplementationTypes(
+                        SmokeWorkflowImpl.class, CancelSmokeWorkflowImpl.class);
         wallet = new RecordingWalletActivities();
         Worker walletWorker = temporal.newWorker(WalletActivities.TASK_QUEUE);
         walletWorker.registerActivitiesImplementations(wallet);
@@ -80,10 +83,25 @@ class WalletActivitiesContractTest {
         assertThat(wallet.fundWallets).isEmpty();
     }
 
+    @Test
+    void cancelReachesTheWalletAndItsStatusTravelsBack() {
+        UUID topUpId = UUID.randomUUID();
+        wallet.cancelFundingResult = new CancelFundingResult(CancelFundingResult.Outcome.COMPLETED);
+
+        String outcome = stub(CancelSmokeWorkflow.class).run(new CancelFundingRequest(topUpId));
+
+        assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUpId));
+        assertThat(outcome).isEqualTo("COMPLETED");
+    }
+
     private SmokeWorkflow smokeWorkflow() {
+        return stub(SmokeWorkflow.class);
+    }
+
+    private <W> W stub(Class<W> workflow) {
         WorkflowClient client = temporal.getWorkflowClient();
         return client.newWorkflowStub(
-                SmokeWorkflow.class,
+                workflow,
                 WorkflowOptions.newBuilder()
                         .setTaskQueue(PAYMENT_QUEUE)
                         .setWorkflowId(UUID.randomUUID().toString())
@@ -96,16 +114,16 @@ class WalletActivitiesContractTest {
         List<String> run(OpenFundingRequest request);
     }
 
+    @WorkflowInterface
+    public interface CancelSmokeWorkflow {
+        @WorkflowMethod
+        String run(CancelFundingRequest request);
+    }
+
     /** Opens the Funding, then funds the Wallet unless the opening was declined. */
     public static class SmokeWorkflowImpl implements SmokeWorkflow {
 
-        private final WalletActivities wallet =
-                Workflow.newActivityStub(
-                        WalletActivities.class,
-                        ActivityOptions.newBuilder()
-                                .setTaskQueue(WalletActivities.TASK_QUEUE)
-                                .setStartToCloseTimeout(Duration.ofSeconds(10))
-                                .build());
+        private final WalletActivities wallet = walletStub();
 
         @Override
         public List<String> run(OpenFundingRequest request) {
@@ -118,12 +136,35 @@ class WalletActivitiesContractTest {
         }
     }
 
+    /** Cancels the Funding and returns its status. */
+    public static class CancelSmokeWorkflowImpl implements CancelSmokeWorkflow {
+
+        private final WalletActivities wallet = walletStub();
+
+        @Override
+        public String run(CancelFundingRequest request) {
+            return wallet.cancelFunding(request).outcome().name();
+        }
+    }
+
+    private static WalletActivities walletStub() {
+        return Workflow.newActivityStub(
+                WalletActivities.class,
+                ActivityOptions.newBuilder()
+                        .setTaskQueue(WalletActivities.TASK_QUEUE)
+                        .setStartToCloseTimeout(Duration.ofSeconds(10))
+                        .build());
+    }
+
     /** Stands in for wallet-service's implementation; records what reached it. */
     static class RecordingWalletActivities implements WalletActivities {
 
         final List<OpenFundingRequest> openFundings = new CopyOnWriteArrayList<>();
         final List<FundWalletRequest> fundWallets = new CopyOnWriteArrayList<>();
+        final List<CancelFundingRequest> cancelFundings = new CopyOnWriteArrayList<>();
         volatile OpenFundingResult openFundingResult = OpenFundingResult.opened();
+        volatile CancelFundingResult cancelFundingResult =
+                new CancelFundingResult(CancelFundingResult.Outcome.CANCELLED);
 
         @Override
         public OpenFundingResult openFunding(OpenFundingRequest request) {
@@ -135,6 +176,12 @@ class WalletActivitiesContractTest {
         public FundWalletResult fundWallet(FundWalletRequest request) {
             fundWallets.add(request);
             return FundWalletResult.completed();
+        }
+
+        @Override
+        public CancelFundingResult cancelFunding(CancelFundingRequest request) {
+            cancelFundings.add(request);
+            return cancelFundingResult;
         }
     }
 }

@@ -56,6 +56,8 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.26 | Issue #50: "decline code `WALLET_FUNDING_LIMIT_EXCEEDED`" | V4 adds two codes: `WALLET_FUNDING_MAXIMUM_EXCEEDED` for a single top-up over the Funding Maximum, and `WALLET_FUNDING_LIMIT_EXCEEDED` for the window (I-20.2) | **Claude, 2026-11-20**: mirrors Transfer's split. **Accepted** (you, 2026-11-20: "keep both"). |
 | 0.27 | S-18.2: Open Funding's order is "idempotency check → Wallet status → window sum → insert", with the lock before the status check | The idempotency check runs after the Wallet lock too (I-20.6) | **Claude, 2026-11-20**: an overlapping retry would otherwise hit `pk_funding`. Same rule as S-18.4: every deciding read after the lock wait. |
 | 0.28 | S-18.4: FundWallet answers a Cancelled Funding as declined | The use case returns a third result, `FundWallet.Cancelled` (I-20.11); the activity adapter throws a non-retryable `FundingCancelled` failure instead of answering DECLINED (S-18.4 amended, I-20.17) | **Claude, 2026-11-20**: a Cancelled Funding has no decline reason, so `Declined` would carry an invalid shape. The contract mapping S-18.4 describes still happens, one layer up. |
+| 0.29 | Issue #51: "currency from the Wallet" | payment-service can't read a Wallet, so the currency is a constant, `TopUp.CURRENCY = INR` (every Wallet is INR, S-16.16); the request has no currency field. A Wallet in another currency would get a non-retryable `INVALID_FUNDING_REQUEST` from Open Funding (I-21.2) | **Fixed** (you, 2026-11-20: "a single source of truth, not magic strings"; option A): the client names the currency, as for a Transfer, and wallet-service, the only record of the Wallet's currency, checks it. `TopUp.CURRENCY` removed; the minimum is `TopUp.minimumFor(Currency)`, an exhaustive switch; V2's CHECK no longer copies the ₹100; the refusal wording switch is gone (I-21.12). |
+| 0.30 | 0.19: one fact, one answer: "no Wallet" is 409 `WALLET_NOT_PROVISIONED` | A top-up by a Customer with no Wallet is Refused like any Open Funding decline, so `POST /v1/top-ups` answers 422 `WALLET_NOT_PROVISIONED`, not 409 (S-19.6, I-21.5) | **Fixed** (you, 2026-11-20, on Claude's recommendation): 409. Still recorded as REFUSED with `topUpId` in the body; only the status follows 0.19. The code is one constant, `OpenFundingResult.WALLET_NOT_PROVISIONED` in the shared contract, used by both services (I-21.12). |
 
 ---
 
@@ -877,6 +879,66 @@ From the M3 design session (2026-11-19). Saga engine recorded as ADR-0013 (draft
 - Note: the total order across both tables (S-14.3) now leans on payment-service's uuidv7 top-up ids (S-18.8) being unique next to Wallet's Transfer ids; with 74 random bits per millisecond, a collision isn't a realistic concern.
 - Who: you (all three); Claude (keyset reason, 404 reason).
 - Interview: *"Why can't a pending item move when it settles in an infinitely scrolled list?"*
+
+## S-19. Top-up happy path (#51)
+
+**S-19.1 `POST /v1/top-ups` starts the workflow with Update-With-Start (`USE_EXISTING`): one atomic call starts the workflow if it isn't running and sends it an Update, whose handler waits (`Workflow.await`) until the workflow has the `client_secret` or a refusal. The handler waits a bounded time (10 s): 201 with the Top-up and its `client_secret`; 422 when refused; 202 with the top-up id on timeout, and the client polls `GET /v1/top-ups/{id}`. Resolves S-16.5's open choice.**
+- Why an Update (Claude taught): a Signal returns nothing; a Query answers at once and can't wait, so start-then-query is a polling loop with a guessed interval. An Update is "tell me when it's ready", recorded in history.
+- Why with-start: start and Update separately is two round trips with a crash window between them; together, a retry attaches to the existing workflow.
+- Why not the PaymentIntent in the handler (you): every step stays in workflow history; a crash between "PaymentIntent created" and "workflow started" can't orphan a PaymentIntent; Open Funding before the PaymentIntent is plain sequential code.
+- Cost: the HTTP thread waits on two hops (wallet-service, Stripe), hence the bound and the 202.
+- Who: you (Update-With-Start, 202 + poll); Claude (the message kinds, the bound).
+- Interview: *"Your request has to start a long workflow and return something it computes. How?"*
+
+**S-19.2 Deduplication is the Top-up row, not `@Idempotent`: the handler first inserts the row (backend-generated uuidv7 id, `customer_id`, `idempotency_key`, amount, CREATED) in its own short transaction, unique on `(customer_id, idempotency_key)`. A conflict loads the existing row: a different amount → 422 `IDEMPOTENCY_KEY_REUSED` (the code `@Idempotent` uses); a final state → answer from the row without calling Temporal; otherwise Update-With-Start with workflow id = the row's id.**
+- Why not `@Idempotent` (Claude found): it stores 2xx and 4xx alike, so a first 202 would be replayed forever and a retry never gets the `client_secret`; and it holds a DB transaction and the key's row lock open while the method runs, now up to 10 s on wallet-service and Stripe.
+- Why not a workflow id derived from the key (you considered, with an Update validator for a changed body): Temporal forgets a closed workflow after retention, so a late retry with the same key would start a fresh workflow and charge again. The row in Postgres has no retention, holds the amount to compare, and then makes the validator redundant (you: "might as well just deduplicate by this").
+- Why a final state skips Temporal (Claude): after retention, `USE_EXISTING` finds nothing and would start a new workflow with the same id: a second PaymentIntent. Temporal's reuse policies can't help once it has forgotten the id.
+- Why unique insert, not lookup-then-insert: two concurrent requests can both look and miss; only one wins the insert.
+- Who: you (row-first dedup, drop the validator); Claude (the two `@Idempotent` problems, the retention trap).
+- Interview: *"How do you make 'start a workflow' idempotent for an HTTP client's key?"*
+
+**S-19.3 A CREATED row with no workflow (the process died between the insert and the start, and the client never retried) is left as it is. Documented, not swept.**
+- Why (you): it's invisible and harmless. No Funding exists (Activity doesn't show it), the client never got the id, there's no list endpoint, and nothing was reserved or charged. A late retry starts the workflow and the top-up proceeds.
+- Rejected: #52's timeout (a workflow timer; an orphan has no workflow); a sweeper Schedule (code for a case no one sees).
+- Revisit when: a list-my-top-ups endpoint makes orphans visible.
+- Who: you (leave it); Claude (why #52's timer can't reach it, who can see an orphan).
+
+**S-19.4 Top-up states: CREATED → REFUSED | AWAITING_PAYMENT; AWAITING_PAYMENT → PAID | CANCELLED (#52); PAID → FUNDED | REFUNDING (#53); REFUNDING → REFUNDED | REFUND_FAILED (#53). Final: REFUSED, FUNDED, CANCELLED, REFUNDED, REFUND_FAILED. #51 builds CREATED, REFUSED, AWAITING_PAYMENT, PAID, FUNDED; each later issue adds its own. Transitions are an enum (each state lists where it may go) plus a guarded update (`WHERE state = :from`).**
+- Why REFUSED, not DECLINED (you, after Claude's push-back): in card payments "declined" means the issuer declined the card, which in our design leaves the Top-up alive in AWAITING_PAYMENT. Cost (you): the API is less homogeneous than Transfer and Funding's DECLINED; the glossary defines Refused (Top-up).
+- Why REFUSED ≠ CANCELLED (Claude): refused = our rules said no, no PaymentIntent, a DECLINED Funding; cancelled = the Customer never paid, the PaymentIntent cancelled at Stripe, the PENDING Funding released.
+- Why PAID and FUNDED are separate: between Stripe's "paid" and FundWallet there's a window (seconds, or longer while wallet-service is retried) where the card is charged and the Wallet isn't credited.
+- Why REFUNDING: a refund can take days (S-16.14); PAID during that time would look like money on its way in.
+- Why no DISPUTED (Claude): Disputes have their own record and workflow (S-16.15); the same fact twice, and the Top-up would have to move back when a dispute is won.
+- REFUSED stores the Open Funding decline code (`WALLET_*`), so GET and the 422 can say why.
+- Why a DB lookup table was not used (Claude): only our code reads the transitions; the enum catches programming mistakes, the guard catches races and late duplicates.
+- Who: you (the states, the transition table, REFUSED); Claude (the four push-backs, REFUNDING, enum + guard).
+- Interview: *"Walk me through your payment states. Why is 'paid' not the same as 'funded'?"*
+
+**S-19.5 The workflow moves the row through activities on payment-service's own worker: `TopUpActivities` (Postgres: mark refused, awaiting payment with the `pi_`, paid, funded) and `StripeActivities` (create the PaymentIntent), next to `TopUpWorkflow`. Regular activities, not local ones. Each `mark…` is a guarded update: zero rows and already in the target state → success (a retry); any other state → non-retryable failure.**
+- Why activities (you): workflow code must not do I/O; it replays.
+- Why Stripe and Postgres apart (Claude): a failed DB write retries without calling Stripe again (and Stripe's idempotency key returns the same PaymentIntent if it were); one job per class.
+- Why not local activities (Claude): retry quirks and no separate step in the UI, to save milliseconds that don't matter here.
+- Who: you (activity on payment-service's worker); Claude (split, guard semantics, regular activities).
+
+**S-19.6 A refused top-up answers 422 with the `WALLET_*` reason and the top-up id; the row is committed as REFUSED, and a retry rebuilds the same 422 from the row.**
+- Why (you): matches M2's declined Transfer (S-12.12: committed row, 422 problem).
+- Who: you.
+
+**S-19.7 In #51 the workflow waits on a `paymentSucceeded` signal carrying the `pi_`; tests send it directly. The handler ignores a `pi_` that isn't the workflow's (logged) and duplicates are harmless. No timeout until #52; a FundWallet decline after payment fails the workflow loudly (non-retryable, logged) until #53's refund.**
+- Why a signal (you): "something happened outside" is what signals are for, and it's the entry #52's webhook will use, so #51's tests exercise the real path.
+- Why waiting forever is acceptable here (Claude): M3 merges whole, so no build without #52's timer ships; and adding the timer needs no `Workflow.getVersion`, because no deployed history exists.
+- Who: you (signal, tests signal); Claude (the `pi_` check, the interim decline behaviour, no versioning needed).
+
+**S-19.8 The `client_secret` is never stored in Postgres: `GET /v1/top-ups/{id}` (owner only, anyone else 404) reads the state from the row and the secret by querying the workflow while it is AWAITING_PAYMENT.**
+- Why (you proposed querying the workflow; Claude: not storing it): whoever holds the secret can confirm the payment; keeping it out of our database is less to protect. A closed workflow is only queryable during retention, but by then the secret is useless.
+- Who: you (query); Claude (no storage, why it's safe).
+
+**S-19.9 Stripe sits behind our own `PaymentGateway` port: a Stripe adapter (Stripe Java SDK) and a fake for workflow tests. The adapter is tested with the real SDK pointed at WireMock, asserting the request: `Idempotency-Key` from the top-up id, `metadata[top_up_id]`, 3-D Secure required (`payment_method_options[card][request_three_d_secure]=any`), the amount in paise. Locally payment-service calls real Stripe test mode with `STRIPE_SECRET_KEY` from the environment, never committed; CI never calls Stripe.**
+- Why the port (you): the saga's tests stay fast and don't depend on Stripe; Stripe is one swappable adapter (layer seams).
+- Why the WireMock test too (Claude): the fake replaces exactly the code that builds the Stripe request; without it a typo in the idempotency key or 3-D Secure flag passes every workflow test. WireMock records requests, `stripe-mock` only validates their shape.
+- Who: you (port, fake, real test mode locally); Claude (the adapter test, WireMock over stripe-mock).
+- Interview: *"Your workflow tests fake Stripe. How do you know you send Stripe the right request?"*
 
 ---
 
@@ -1841,6 +1903,57 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Still open: Bruno's money folders can't fund a Wallet until #56 (S-18.6); the workflow side of S-18.10 is #51's.
 - Who: Claude.
 
+## I-21. Top-up happy path in code (#51, branch `m3/top-up-happy-path`, stacked on `m3/funding-lifecycle`)
+
+**I-21.1 Shared input code moves to `libs/platform`: `AmountInput` (from wallet's `wallet.api.dto`) to `platform.api`, used by Transfers and Top-ups; `IdempotencyProblems` becomes public, so the Top-up endpoint answers `IDEMPOTENCY_KEY_MISSING` / `_INVALID` / `_REUSED` exactly as `@Idempotent` does without using it.**
+- Why: two services now take amounts from clients; a copy would drift. The key codes are part of the API contract (ADR-0012).
+- Who: Claude.
+
+**I-21.2 The request is `{amount}` only; `TopUp.CURRENCY = INR`, `TopUp.MINIMUM = ₹100.00`. Under the minimum: 422 `PAYMENT_TOP_UP_BELOW_MINIMUM` with a `minimum` money property, before anything is written, so the key stays free for a corrected request.** Row 0.29 is the currency question.
+- Why 422 and a code (not a 400 field error): the minimum is a business rule like the Limits, not a format; the app shows the minimum from the problem.
+- Who: Claude.
+
+**I-21.3 Package layout: `topup.domain` (TopUp, TopUpState with its transition table, the `PaymentGateway` and `TopUpSaga` ports), `topup.persistence` (jOOQ, constraint registry), `topup.usecase` (StartTopUp, GetTopUp, AdvanceTopUp), `topup.workflow` (the workflow, its activities, `TemporalTopUpSaga`), `topup.api` (controller, problems), `stripe` (the adapter). Temporal and Stripe sit behind ports, so the use cases know neither (layer seams).**
+- Who: Claude.
+
+**I-21.4 Update-With-Start details (`TemporalTopUpSaga`): conflict policy `USE_EXISTING`; reuse policy `REJECT_DUPLICATE`; a fixed Update id (`await-start`) so a repeated request joins the first Update; wait stage ACCEPTED (the worker is in the same process, so acceptance is immediate), then the result with the bounded wait. A timed-out wait is `StillWorking` → 202. A closed workflow comes back as `WorkflowServiceException` with gRPC `ALREADY_EXISTS` (not `WorkflowExecutionAlreadyStarted`, found by `TopUpWorkflowTest`) → answer from the row.**
+- Why `REJECT_DUPLICATE` too: a non-final row whose workflow failed (today only a FundWallet decline after payment, until #53) must never get a second run with a second Open Funding. Within Temporal's retention that guard holds; past it, only final rows are safe (S-19.2). Revisit with #53, after which every workflow ends in a final row.
+- The workflow waits for `Workflow.isEveryHandlerFinished()` before it returns, so a repeated request's Update still in flight gets its answer.
+- Who: Claude.
+
+**I-21.5 Refusals: the workflow records REFUSED with Open Funding's code, so a Customer with no Wallet is 422 `WALLET_NOT_PROVISIONED`.** Row 0.30 asks whether that should be 409 per 0.19.
+- Who: Claude.
+
+**I-21.6 Where the `client_secret` lives: not in Postgres (S-19.8), but in Temporal: the `CreatePaymentIntent` activity's result is in the workflow's history, and the workflow holds it for the Query. Anyone with access to Temporal's database or UI can read it.**
+- Why accepted: Temporal is internal infrastructure on the private network, like Postgres; the secret only lets someone confirm (pay) that one PaymentIntent with their own card, and it stops mattering once the Top-up is paid or cancelled. Temporal's data converter can encrypt payloads (a codec) if this ever needs closing; not built.
+- Who: Claude. Flagged for you: S-19.8's "never stored" is true of our database only.
+
+**I-21.7 A repeat of a final Top-up answers from the row: REFUSED → the same 422; FUNDED → 201 with the Top-up and no `client_secret` (there is nothing left to pay). A repeat while PAID still attaches to the workflow and gets the secret back.**
+- Who: Claude.
+
+**I-21.8 Stripe adapter: the PaymentIntent is created with `allowed_payment_method_types[0]=card` (what stripe-java 34.2.0's pinned API version calls the card-only list; the WireMock test pins it), `payment_method_options[card][request_three_d_secure]=any`, `metadata[top_up_id]`, `Idempotency-Key` = the top-up id, amount in paise. The SDK makes one attempt (`maxNetworkRetries = 0`) with 3 s connect / 8 s read timeouts, under the activity's 10 s start-to-close. Stripe's invalid-request, authentication/permission and idempotency errors → `PaymentGatewayRejectedException` → non-retryable `PaymentGatewayRejected`; any other `StripeException` → transient, Temporal retries.**
+- Why one SDK attempt: retries in one place, visible in Temporal's UI; two retry layers multiply.
+- No key configured (`STRIPE_SECRET_KEY` unset): the service starts and logs a warning; every PaymentIntent is refused non-retryably without a call. The SDK needs some key to build, so it gets a placeholder that is never sent.
+- Open consequence: a non-retryable PaymentIntent failure fails the workflow and leaves the Funding PENDING (its reservation held) and the row CREATED; #52's cancel path is where that gets compensated.
+- Who: Claude.
+
+**I-21.9 Activity options for every activity the workflow calls: start-to-close 10 s; retry from 1 s, ×2, at most 1 min apart, unlimited attempts (S-18.10's numbers). The workflow logs through `Workflow.getLogger` (quiet on replay), not `@Slf4j`.**
+- Who: Claude.
+
+**I-21.10 Constraint categories (`TopUpConstraints`, docs/schema.md): `uq_top_up_idempotency_key` Expected (never raised: `ON CONFLICT ON CONSTRAINT`); key, amount and currency CHECKs Validation gaps; the rest Invariant breaches. `payment_app` may update only `state`, `refusal_reason`, `payment_intent_id`, `updated_at`.**
+- Who: Claude.
+
+**I-21.11 Tests: `TopUpStateTest`, `TopUpTest` (domain); `TopUpWorkflowTest` (8, Temporal test server via `TemporalTopUpSaga`: success, funded, repeat attaches, refused before any PaymentIntent, closed not restarted, slow → still working, foreign/duplicate signals, decline after payment fails); `StripePaymentGatewayTest` (5, WireMock: the request, paise, 400 → rejected, 500 → transient, no key → nothing sent); `TopUpAcceptanceTest` (11, HTTP + Postgres + Temporal test server, fake wallet worker and gateway: every #51 AC except the compose one).**
+- Who: Claude.
+
+**I-21.12 Rows 0.29 and 0.30 settled (you, 2026-11-20). One source of truth per fact, no copies of another service's strings:**
+- Currency (option A): `POST /v1/top-ups {amount, currency}`, validated like a Transfer's (`AmountInput`); it flows request → row → workflow → Open Funding, which checks it against the Wallet. Supersedes I-21.2's constant. The ₹100 minimum is payment's own rule (Stripe, fees, card testing), so it stays in payment-service, once: `TopUp.minimumFor(Currency)`, an exhaustive switch, so a new `Currency` doesn't compile without a minimum. V2's `ck_top_up_amount` now checks only positive and scale (V2 edited in place, unmerged: a local compose DB that already ran it needs a reset). `ck_top_up_currency` keeps `'INR'`, the project's documented mirror of `Currency` (as every `ck_*_currency`). Below the minimum: 422 with `minimum` as data and a generic detail.
+- Not built: Option A's currency mismatch as a decline (`WALLET_CURRENCY_MISMATCH`). With `INR` the only `Currency`, no mismatch can be constructed, so it would be untested dead code. Open Funding keeps its check (non-retryable `INVALID_FUNDING_REQUEST`); the decline lands with the second currency.
+- Wording: `TopUpRefusedProblem` passes wallet-service's code through with one generic detail; the app words each code, as `FundingResponse` already says. No list of wallet's codes in payment-service.
+- No Wallet (0.30): 409, by comparing with `OpenFundingResult.WALLET_NOT_PROVISIONED`, now the single definition in `libs/contracts`; wallet-service's `FundingActivitiesAdapter` and `WalletProblems` use it instead of their own strings. Every other refusal stays 422.
+- Tests: `TopUpAcceptanceTest` gains the currency (missing/unknown → 422 `VALIDATION_FAILED`), the 409 and its repeat, and the same detail for different refusals. Full build 699 tests green (payment 43).
+- Who: you (A, drop the wording, 409); Claude (the minimum's home, the mismatch deferral, the shared constant).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -1884,3 +1997,6 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-20: FundWallet on a Cancelled Funding is now a non-retryable `FundingCancelled` failure (your choice, option 3). S-18.4 amended, I-20.17 rewritten, row 0.28 updated.
 - 2026-11-20: #50 step 7 on `m3/funding-lifecycle` (f6c0867): Activity shows Pending and (on request) Cancelled Fundings, `GET /v1/fundings/{id}`, Funding limits and the Balance Cap's `reserved`. Added I-20.20–I-20.23. Step 6's commit amended with your style edits (now 7701fe8).
 - 2026-11-20: #50 step 8 (61522e1): glossary, context map and Bruno; branch `m3/funding-lifecycle` pushed, no PR. Added I-20.24. #50 built.
+- 2026-11-20: #51 design session. Added S-19 (Top-up happy path); resolves S-16.5's open choice (Update-With-Start).
+- 2026-11-20: #51 built on `m3/top-up-happy-path` (stacked on `m3/funding-lifecycle`). Added I-21; rows 0.29 (currency) and 0.30 (no-Wallet status) open.
+- 2026-11-20: rows 0.29 (currency from the client, checked by Wallet; no copied strings) and 0.30 (409) fixed. Added I-21.12. #51 committed (f05dd85..c37c0de) and pushed, no PR.

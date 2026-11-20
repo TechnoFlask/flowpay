@@ -65,6 +65,11 @@ public class WalletRepository {
                 == 1;
     }
 
+    /** The Wallet with its current Handle. */
+    public Optional<Wallet> find(UUID walletId) {
+        return findCurrent(WALLET.ID.eq(walletId));
+    }
+
     /** The Customer's Wallet with its current Handle. */
     public Optional<Wallet> findByCustomer(UUID customerId) {
         return findCurrent(WALLET.CUSTOMER_ID.eq(customerId));

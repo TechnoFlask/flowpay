@@ -4,15 +4,13 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import io.github.technoflask.flowpay.money.Currency;
-import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.RecordingSpanExporter;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestHttp;
 import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
@@ -66,7 +64,7 @@ class TransferTraceTest {
 
     @LocalServerPort private int port;
     @Autowired private ProvisionWallet provision;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
     @Autowired private ObjectMapper json;
@@ -81,7 +79,7 @@ class TransferTraceTest {
         http = RestClient.create("http://localhost:" + port);
         asha = TestWallets.provision(provision, tx);
         ravi = TestWallets.provision(provision, tx);
-        fundWallet.fund(asha.customerId(), Money.parse("1000", Currency.INR));
+        testFundings.fund(asha, "1000");
     }
 
     @Test

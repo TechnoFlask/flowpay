@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.MutableClock;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
@@ -39,7 +39,7 @@ class ReadWalletLimitsTest {
 
     @Autowired private ReadWalletLimits limits;
     @Autowired private SendTransfer sendTransfer;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private MutableClock clock;
@@ -113,7 +113,7 @@ class ReadWalletLimitsTest {
     }
 
     private Wallet funded(String amount) {
-        return TestWallets.funded(provision, tx, fundWallet, amount);
+        return testFundings.funded(amount);
     }
 
     private SendTransfer.Result send(Wallet from, Wallet to, String amount) {

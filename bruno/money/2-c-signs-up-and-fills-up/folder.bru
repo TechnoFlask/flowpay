@@ -35,10 +35,7 @@ docs {
 
   1. **Submit KYC (C)**: 201, or 409 on later runs.
   2. **My Wallet (C)**: C's Handle and balance.
-  3. **Fill C to the Balance Cap (dev)**: funds the gap up to ₹2,00,000; skipped once C is full.
-  4. **Fund ₹0.01 over the Cap (dev)**: 422 `WALLET_BALANCE_CAP_EXCEEDED`, recorded with its
-     `fundingId`.
-
-  Fundings don't count toward the Inflow Limit, so a Transfer to C later reaches the Balance Cap
+  Filling C to the Balance Cap waits for card top-ups (#56); the dev Funding endpoint is gone.
+  Fundings don't count toward the Inflow Limit, so a Transfer to a full C reaches the Balance Cap
   check rather than stopping at Inflow.
 }

@@ -8,11 +8,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.time.Duration;
@@ -44,7 +44,7 @@ class FundingRepositoryTest {
 
     @Autowired private FundingRepository fundings;
     @Autowired private ProvisionWallet provision;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
 
@@ -114,7 +114,7 @@ class FundingRepositoryTest {
         Instant since = NOW.minus(Duration.ofHours(24));
         // Counted: a Pending one and a Completed one inside the window.
         fundings.insert(pending("1000.00", NOW));
-        TestWallets.fund(fundWallet, wallet, "300.00");
+        testFundings.fund(wallet, "300.00");
         // Not counted: Declined, Cancelled, and a Pending one from before the window.
         fundings.insert(declinedAtOpening("2000.00", NOW));
         Funding toCancel = pending("4000.00", NOW);
@@ -130,7 +130,7 @@ class FundingRepositoryTest {
     void thePendingTotalCountsEveryPendingFundingOfAnyAge() {
         fundings.insert(pending("1000.00", NOW));
         fundings.insert(pending("8000.00", NOW.minus(Duration.ofDays(30))));
-        TestWallets.fund(fundWallet, wallet, "300.00");
+        testFundings.fund(wallet, "300.00");
         fundings.insert(declinedAtOpening("2000.00", NOW));
 
         assertThat(fundings.pendingTotal(wallet.id(), Currency.INR)).isEqualTo(inr("9000.00"));

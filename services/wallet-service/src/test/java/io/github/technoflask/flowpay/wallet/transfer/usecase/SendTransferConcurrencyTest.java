@@ -8,8 +8,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
@@ -44,7 +44,7 @@ class SendTransferConcurrencyTest {
     }
 
     @Autowired private SendTransfer sendTransfer;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private Ledger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
@@ -138,8 +138,7 @@ class SendTransferConcurrencyTest {
     }
 
     private void fund(Wallet wallet, String amount) {
-        assertThat(fundWallet.fund(wallet.customerId(), Money.parse(amount, Currency.INR)))
-                .isInstanceOf(FundWallet.Completed.class);
+        testFundings.fund(wallet, amount);
     }
 
     private BigDecimal balance(UUID account) {

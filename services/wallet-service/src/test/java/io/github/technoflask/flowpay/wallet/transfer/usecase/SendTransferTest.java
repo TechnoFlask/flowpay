@@ -12,8 +12,8 @@ import io.github.technoflask.flowpay.contracts.events.wallet.TransferDeclined;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.TransferRecord;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
@@ -58,7 +58,7 @@ class SendTransferTest {
     }
 
     @Autowired private SendTransfer sendTransfer;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private Ledger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
@@ -268,8 +268,7 @@ class SendTransferTest {
     }
 
     private void fund(Wallet wallet, String amount) {
-        assertThat(fundWallet.fund(wallet.customerId(), inr(amount)))
-                .isInstanceOf(FundWallet.Completed.class);
+        testFundings.fund(wallet, amount);
     }
 
     private OutboxRecord event(UUID transferId) {

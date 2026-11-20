@@ -2,17 +2,20 @@ package io.github.technoflask.flowpay.wallet;
 
 import io.github.technoflask.flowpay.contracts.events.kyc.KycVerified;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.jooq.CloseableDSLContext;
 import org.jooq.impl.DSL;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Wallets for tests that move money: provisioned the real way, frozen the only way M2 can. */
+/**
+ * Wallets for tests that move money: provisioned the real way, frozen the only way M2 can. Money
+ * comes in through {@link TestFundings}.
+ */
 public final class TestWallets {
 
     private TestWallets() {}
@@ -23,28 +26,6 @@ public final class TestWallets {
         ProvisionWallet.Result result =
                 tx.execute(status -> provision.provision(new KycVerified(customer, Instant.now())));
         return ((ProvisionWallet.Provisioned) result).wallet();
-    }
-
-    /**
-     * A new Wallet funded with this amount, committed. Funding moves no Transfer Limit; it counts
-     * only towards the Balance Cap.
-     */
-    public static Wallet funded(
-            ProvisionWallet provision,
-            TransactionTemplate tx,
-            FundWallet fundWallet,
-            String amount) {
-        Wallet wallet = provision(provision, tx);
-        fund(fundWallet, wallet, amount);
-        return wallet;
-    }
-
-    /** Funds an existing Wallet with this amount: a Completed Funding, committed. */
-    public static void fund(FundWallet fundWallet, Wallet wallet, String amount) {
-        FundWallet.Result result = fundWallet.fund(wallet.customerId(), TestMoney.inr(amount));
-        if (!(result instanceof FundWallet.Completed)) {
-            throw new IllegalStateException("Funding the test Wallet was declined: " + result);
-        }
     }
 
     /**
@@ -75,7 +56,7 @@ public final class TestWallets {
      * wallet_app} may not change {@code created_at}): money that is held but outside the Limit
      * Window, without waiting a day.
      */
-    public static void ageFundings(UUID walletId, java.time.Duration by) {
+    public static void ageFundings(UUID walletId, Duration by) {
         try (CloseableDSLContext migrator =
                 DSL.using(
                         ServicePostgres.jdbcUrl("wallet"), "wallet_migrator", "wallet_migrator")) {

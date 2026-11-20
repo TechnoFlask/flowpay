@@ -161,6 +161,19 @@ class TransferChecksTest {
                 .contains(new TransferDecline(WALLET_BALANCE_CAP_EXCEEDED, inr("300")));
     }
 
+    /** S-18.3: Pending Fundings reserve headroom, so they count like money already held. */
+    @Test
+    void reservedHeadroomCountsTowardsTheBalanceCap() {
+        assertThat(
+                        TransferChecks.firstFailure(
+                                scenario().amount("40").held("200").reserved("60").facts()))
+                .isEmpty();
+        assertThat(
+                        TransferChecks.firstFailure(
+                                scenario().amount("40.01").held("200").reserved("60").facts()))
+                .contains(new TransferDecline(WALLET_BALANCE_CAP_EXCEEDED, inr("300")));
+    }
+
     @Test
     void theInflowLimitComesBeforeTheBalanceCap() {
         assertThat(reasonOf(scenario().inflowUsed("200").held("300")))
@@ -186,6 +199,7 @@ class TransferChecksTest {
         private WalletStatus recipientStatus = OPEN;
         private Money inflowUsed = inr("0");
         private Money held = inr("0");
+        private Money reserved = inr("0");
 
         Scenario amount(String value) {
             amount = inr(value);
@@ -222,11 +236,16 @@ class TransferChecksTest {
             return this;
         }
 
+        Scenario reserved(String value) {
+            reserved = inr(value);
+            return this;
+        }
+
         UnderLocks facts() {
             return new UnderLocks(
                     amount,
                     new SenderFacts(senderStatus, senderBalance, outflowUsed, TIER),
-                    new RecipientFacts(recipientStatus, inflowUsed, held, TIER));
+                    new RecipientFacts(recipientStatus, inflowUsed, held, reserved, TIER));
         }
     }
 }

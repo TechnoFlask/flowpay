@@ -5,12 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import io.github.technoflask.flowpay.wallet.MutableClock;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestHttp;
 import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import io.github.technoflask.flowpay.wallet.TestMoney;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
@@ -59,7 +59,7 @@ class ActivityAcceptanceTest {
 
     @LocalServerPort private int port;
     @Autowired private ProvisionWallet provision;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private SendTransfer sendTransfer;
     @Autowired private TransactionTemplate tx;
     @Autowired private MutableClock clock;
@@ -143,14 +143,14 @@ class ActivityAcceptanceTest {
 
     @Test
     void listsADeclinedFundingWithItsOwnReason() {
-        assertThat(fundWallet.fund(asha.customerId(), TestMoney.inr("200000.01")))
-                .isInstanceOf(FundWallet.Declined.class);
+        testFundings.declined(asha, "50000.01");
 
         JsonNode item = items(activity(asha, "")).get(0);
 
         assertThat(item.get("kind").asString()).isEqualTo("FUNDING");
         assertThat(item.get("status").asString()).isEqualTo("DECLINED");
-        assertThat(item.get("declineReason").asString()).isEqualTo("WALLET_BALANCE_CAP_EXCEEDED");
+        assertThat(item.get("declineReason").asString())
+                .isEqualTo("WALLET_FUNDING_MAXIMUM_EXCEEDED");
     }
 
     /**
@@ -257,8 +257,7 @@ class ActivityAcceptanceTest {
     }
 
     private void fund(Wallet wallet, String amount) {
-        assertThat(fundWallet.fund(wallet.customerId(), TestMoney.inr(amount)))
-                .isInstanceOf(FundWallet.Completed.class);
+        testFundings.fund(wallet, amount);
     }
 
     private UUID send(Wallet from, Wallet to, String amount, String note) {

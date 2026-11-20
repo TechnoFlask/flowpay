@@ -7,6 +7,7 @@ import io.github.technoflask.flowpay.platform.tracing.SpanAttributes;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapReservations;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.limit.domain.WindowTotals;
 import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
@@ -70,6 +71,7 @@ public class SendTransfer {
     private final WalletRepository wallets;
     private final LimitTierRepository limitTiers;
     private final WindowTotals windowTotals;
+    private final BalanceCapReservations reservations;
     private final Ledger ledger;
     private final TransferRepository transfers;
     private final Outbox outbox;
@@ -227,7 +229,8 @@ public class SendTransfer {
         WalletStatus status = wallets.statusOf(walletId);
         Money inflowUsed = windowTotals.inflow(walletId, tier, now);
         Money held = accounts.locked().heldBy(walletId, amount.currency());
-        return new TransferChecks.RecipientFacts(status, inflowUsed, held, tier);
+        Money reserved = reservations.reservedFor(walletId, amount.currency());
+        return new TransferChecks.RecipientFacts(status, inflowUsed, held, reserved, tier);
     }
 
     // ---- 5. Record the outcome ----

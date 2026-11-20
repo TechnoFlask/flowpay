@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
@@ -48,7 +49,7 @@ class OpenFundingTest {
     }
 
     @Autowired private OpenFunding openFunding;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private FundingRepository fundings;
     @Autowired private Ledger ledger;
     @Autowired private ProvisionWallet provision;
@@ -173,7 +174,7 @@ class OpenFundingTest {
 
     @Test
     void completedFundingsInTheWindowCountAndOlderOnesDoNot() {
-        TestWallets.fund(fundWallet, wallet, "60000");
+        testFundings.fund(wallet, "60000");
         assertThat(open(UuidV7.generate(), "40000.01")).isInstanceOf(OpenFunding.Declined.class);
 
         TestWallets.ageFundings(wallet.id(), Duration.ofHours(25));
@@ -197,8 +198,8 @@ class OpenFundingTest {
      */
     @Test
     void pendingFundingsCountTowardsTheBalanceCap() {
-        TestWallets.fund(fundWallet, wallet, "100000");
-        TestWallets.fund(fundWallet, wallet, "50000");
+        testFundings.fund(wallet, "100000");
+        testFundings.fund(wallet, "50000");
         TestWallets.ageFundings(wallet.id(), Duration.ofHours(25));
         assertThat(open(UuidV7.generate(), "40000")).isInstanceOf(OpenFunding.Opened.class);
 

@@ -13,7 +13,6 @@ import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.Paymen
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.FakePayments;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.FakeWallet;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.RecordingTopUps;
-import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.client.WorkflowClient;
 import io.temporal.testing.TestWorkflowEnvironment;
@@ -32,8 +31,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * Compensations that break in a way nobody planned for (S-21.14): the refund is held for an
- * operator, REFUND_NEEDS_ATTENTION, and the release fails the workflow task. Either way the
- * workflow stays open, so a charged card is never forgotten. Same fakes as {@link
+ * operator, REFUND_NEEDS_ATTENTION, and the release is called again until wallet-service answers.
+ * Either way the workflow stays open, so a charged card is never forgotten. Same fakes as {@link
  * TopUpWorkflowTest}.
  */
 @ExtendWith(OutputCaptureExtension.class)
@@ -214,25 +213,44 @@ class BrokenCompensationWorkflowTest {
     }
 
     /**
-     * The release breaks: the workflow task fails, not the workflow. It stays open with all it did,
-     * and the alert names the way on: a fix, or a reset. The failure is in the history, so a
-     * wallet-service that answers again doesn't move it on by itself; nor can this test server
-     * reset it.
+     * The release fails outright: the workflow alerts, stays open, and calls again. Once
+     * wallet-service answers, the next call moves it on by itself: no deploy, no reset.
      */
     @Test
-    void aBrokenReleaseFailsTheTaskAndKeepsTheWorkflowOpen(CapturedOutput output) {
+    void aReleaseThatFailsIsCalledAgainUntilWalletServiceAnswers(CapturedOutput output) {
         wallet.cancelFundingFailureType = "FundingNotFound";
         TopUp topUp = paid();
-
-        await(() -> hasEvent(topUp, EventType.EVENT_TYPE_WORKFLOW_TASK_FAILED));
-
+        await(() -> !wallet.cancelFundings.isEmpty());
         assertThat(status(topUp))
                 .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
         assertThat(output.getAll())
-                .contains("releasing its Funding broke")
-                .contains("FundingNotFound")
-                .contains("reset the workflow to before CancelFunding");
+                .contains("releasing its Funding failed")
+                .contains("FundingNotFound");
+
+        wallet.cancelFundingFailureType = null;
+        awaitClose(topUp);
+
+        assertThat(wallet.cancelFundings).hasSize(2);
+        assertThat(output.getAll()).contains("released after 1 failed calls");
         assertThat(topUps.moves).last().isEqualTo("refunded " + FakePayments.refundId(topUp.id()));
+    }
+
+    /** Still failing: called again at most hourly, and the alert repeats every day, with no end. */
+    @Test
+    void aReleaseThatKeepsFailingAlertsEveryDay(CapturedOutput output) {
+        wallet.cancelFundingFailureType = "FundingNotFound";
+        TopUp topUp = paid();
+        await(() -> !wallet.cancelFundings.isEmpty());
+
+        temporal.sleep(FundingRelease.REMINDER.multipliedBy(2).plusHours(2));
+
+        assertThat(output.getAll())
+                .contains("still failing after 24 hours")
+                .contains("still failing after 48 hours");
+        // A minute, doubling to an hour, then hourly: about 50 calls in two days.
+        assertThat(wallet.cancelFundings).hasSizeBetween(45, 60);
+        assertThat(status(topUp))
+                .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
     }
 
     /** A Top-up whose card was charged: the workflow goes on to FundWallet, which declines. */
@@ -262,11 +280,6 @@ class BrokenCompensationWorkflowTest {
 
     private WorkflowExecutionStatus status(TopUp topUp) {
         return client.newUntypedWorkflowStub(topUp.id().toString()).describe().getStatus();
-    }
-
-    private boolean hasEvent(TopUp topUp, EventType type) {
-        return client.fetchHistory(topUp.id().toString()).getEvents().stream()
-                .anyMatch(event -> event.getEventType() == type);
     }
 
     /** Real time, not the test server's: the workflow's worker runs on its own threads. */

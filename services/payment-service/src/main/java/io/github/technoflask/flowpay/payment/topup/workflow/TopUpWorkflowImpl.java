@@ -43,8 +43,8 @@ import org.slf4j.Logger;
  *
  * <p>A compensation that breaks never closes the workflow on a half-undone Top-up (S-21.14): the
  * refund holds REFUND_NEEDS_ATTENTION until an operator retries it or settles it by hand ({@link
- * #retryRefund}, {@link #settleRefundManually}), and the release fails the workflow task, so the
- * workflow stays open until a fix or a reset.
+ * #retryRefund}, {@link #settleRefundManually}), and the release calls again, with alerts, until
+ * wallet-service answers.
  *
  * <p>Deterministic, as every workflow must be: no clock, no random ids, no I/O here. Everything
  * that touches the world is an activity, and its result is recorded in the workflow's history, so a
@@ -86,8 +86,9 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
 
     /**
      * Sequential, in reverse order of registration, and stopping at the first compensation that
-     * throws. Neither is meant to: the refund holds for an operator instead, and the release's
-     * throw fails the workflow task, which stops everything until a fix (S-21.14).
+     * throws. Neither is meant to: the refund holds for an operator, and the release calls again
+     * until it is answered (S-21.14). A throw left is a bug in our own workflow code: it fails the
+     * workflow task, and a deploy resumes it.
      */
     private final Saga saga = new Saga(new Saga.Options.Builder().build());
 

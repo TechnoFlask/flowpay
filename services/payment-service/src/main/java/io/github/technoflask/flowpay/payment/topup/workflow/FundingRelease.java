@@ -7,8 +7,10 @@ import io.github.technoflask.flowpay.platform.Alerts;
 import io.temporal.failure.ActivityFailure;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.workflow.Workflow;
+import java.time.Duration;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
@@ -25,12 +27,12 @@ import org.slf4j.Logger;
  *       one, so this is a broken invariant: a human is told, and nothing is done for them.
  * </ul>
  *
- * <p>Cancel Funding failing outright (a non-retryable failure from wallet-service) is not one of
- * them, and holding a reservation nobody can release is no state to close on (S-21.14). So it is
- * rethrown as a plain {@link StuckException}: that fails the workflow <em>task</em>, not the
- * workflow. The workflow stays open with everything it did, Temporal retries the task, and each
- * attempt alerts. The failure is in the history, so only a deploy of workflow code that handles it,
- * or a Temporal reset to before the release, moves it on.
+ * <p>Cancel Funding failing outright (a non-retryable failure from wallet-service, which an outage
+ * never is) is none of them, and a reservation nobody released is no state to close on (S-21.14).
+ * So the workflow alerts and calls again, on {@link StatusPolling}'s schedule (a minute, doubling,
+ * then hourly), alerting again every {@link #REMINDER} while it keeps failing, with no limit. Each
+ * call is a new activity, so once wallet-service is fixed the next one succeeds and the workflow
+ * moves on by itself: no deploy, no reset.
  */
 @RequiredArgsConstructor
 final class FundingRelease {
@@ -38,24 +40,13 @@ final class FundingRelease {
     /** Not Lombok's @Slf4j: this logger stays quiet while the workflow replays. */
     private static final Logger log = Workflow.getLogger(FundingRelease.class);
 
+    /** How often a release that keeps failing alerts again; the same as a held refund's. */
+    static final Duration REMINDER = RefundAttention.REMINDER;
+
     private final WalletActivities wallet;
 
     void release(UUID topUpId) {
-        CancelFundingResult released;
-        try {
-            released = wallet.cancelFunding(new CancelFundingRequest(topUpId));
-        } catch (ActivityFailure e) {
-            log.error(
-                    Alerts.ALERT,
-                    "Top-up {}: releasing its Funding broke ({}); the workflow is held open,"
-                            + " retrying its task. Fix the cause, then deploy a fix or reset the"
-                            + " workflow to before CancelFunding",
-                    topUpId,
-                    e.getCause() instanceof ApplicationFailure cause
-                            ? cause.getType() + ": " + cause.getOriginalMessage()
-                            : String.valueOf(e.getCause()));
-            throw new StuckException(topUpId, e);
-        }
+        CancelFundingResult released = cancelUntilAnswered(topUpId);
         if (released.outcome() == CancelFundingResult.Outcome.COMPLETED) {
             log.error(
                     Alerts.ALERT,
@@ -65,14 +56,49 @@ final class FundingRelease {
         }
     }
 
-    /**
-     * Not a {@link io.temporal.failure.TemporalFailure} on purpose: Temporal fails the workflow
-     * task on it and retries, rather than failing the workflow.
-     */
-    static final class StuckException extends RuntimeException {
-
-        StuckException(UUID topUpId, ActivityFailure cause) {
-            super("Top-up " + topUpId + ": Cancel Funding failed; the workflow is held", cause);
+    /** Cancel Funding, called again after each outright failure until wallet-service answers. */
+    private CancelFundingResult cancelUntilAnswered(UUID topUpId) {
+        StatusPolling backoff = new StatusPolling();
+        long failingSince = 0;
+        long lastAlert = 0;
+        while (true) {
+            ActivityFailure failure;
+            try {
+                CancelFundingResult answer =
+                        wallet.cancelFunding(new CancelFundingRequest(topUpId));
+                if (backoff.checks() > 0) {
+                    log.info(
+                            "Top-up {}: its Funding is released after {} failed calls",
+                            topUpId,
+                            backoff.checks());
+                }
+                return answer;
+            } catch (ActivityFailure e) {
+                failure = e;
+            }
+            long now = Workflow.currentTimeMillis();
+            if (backoff.checks() == 0) {
+                failingSince = now;
+                lastAlert = now;
+                alert(topUpId, failure, null);
+            } else if (now - lastAlert >= REMINDER.toMillis()) {
+                lastAlert = now;
+                alert(topUpId, failure, Duration.ofMillis(now - failingSince));
+            }
+            Workflow.sleep(backoff.nextWait());
+            backoff.checked();
         }
+    }
+
+    private static void alert(UUID topUpId, ActivityFailure failure, @Nullable Duration failing) {
+        log.error(
+                Alerts.ALERT,
+                "Top-up {}: releasing its Funding failed ({}){}; calling again, at most hourly."
+                        + " Fix wallet-service's Cancel Funding: the next call moves on by itself",
+                topUpId,
+                failure.getCause() instanceof ApplicationFailure cause
+                        ? cause.getType() + ": " + cause.getOriginalMessage()
+                        : String.valueOf(failure.getCause()),
+                failing == null ? "" : ", still failing after " + failing.toHours() + " hours");
     }
 }

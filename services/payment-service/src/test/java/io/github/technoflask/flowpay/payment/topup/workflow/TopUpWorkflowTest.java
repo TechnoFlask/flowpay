@@ -1,7 +1,6 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingResult;
@@ -14,6 +13,8 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.Refund;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.RefundStatus;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.AwaitingPayment;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.Failed;
@@ -23,21 +24,24 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.StillWorking
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentCanceled;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
 import io.temporal.client.WorkflowClient;
-import io.temporal.client.WorkflowFailedException;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.worker.Worker;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -190,28 +194,6 @@ class TopUpWorkflowTest {
         assertThat(topUps.moves).containsExactly("awaitPayment " + pi, "paid", "funded");
     }
 
-    /** #53 adds the refund; until then a charged card with a declined Funding fails loudly. */
-    @Test
-    void aFundingDeclinedAfterPaymentFailsTheWorkflow() {
-        wallet.fundWalletResult = FundWalletResult.declined("WALLET_NOT_OPEN");
-        TopUp topUp = topUp("500.00");
-        saga.startOrAttach(topUp, WAIT);
-
-        workflow(topUp)
-                .paymentSucceeded(new PaymentSucceeded(FakePayments.paymentIntentId(topUp.id())));
-
-        assertThatThrownBy(() -> awaitClose(topUp))
-                .isInstanceOf(WorkflowFailedException.class)
-                .cause()
-                .isInstanceOfSatisfying(
-                        ApplicationFailure.class,
-                        failure ->
-                                assertThat(failure.getType())
-                                        .isEqualTo(
-                                                TopUpWorkflowImpl.FUNDING_DECLINED_AFTER_PAYMENT));
-        assertThat(topUps.moves).doesNotContain("funded");
-    }
-
     /**
      * Nobody paid: after 5 minutes Stripe is asked to cancel, says cancelled, and only then is the
      * Funding released (S-18.10). The Top-up ends CANCELLED.
@@ -354,6 +336,7 @@ class TopUpWorkflowTest {
         volatile OpenFundingResult openFundingResult = OpenFundingResult.opened();
         volatile FundWalletResult fundWalletResult = FundWalletResult.completed();
         volatile CountDownLatch openFundingGate = new CountDownLatch(0);
+        final AtomicInteger fundWalletOutages = new AtomicInteger();
 
         @Override
         public OpenFundingResult openFunding(OpenFundingRequest request) {
@@ -371,6 +354,9 @@ class TopUpWorkflowTest {
         @Override
         public FundWalletResult fundWallet(FundWalletRequest request) {
             fundWallets.add(request);
+            if (fundWalletOutages.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
+                throw new IllegalStateException("wallet-service is unavailable");
+            }
             return fundWalletResult;
         }
 
@@ -397,7 +383,23 @@ class TopUpWorkflowTest {
         final Queue<PaymentStatus> cancelAnswers = new ConcurrentLinkedQueue<>();
         final Queue<PaymentStatus> statusAnswers = new ConcurrentLinkedQueue<>();
         volatile boolean refuseToCreate;
+
+        /** Every RefundPayment call, retries included. */
+        final List<UUID> refundCalls = new CopyOnWriteArrayList<>();
+
+        /** The refunds Stripe holds, by idempotency key: a retry gets the same one. */
+        final Map<String, Refund> refundsAtStripe = new ConcurrentHashMap<>();
+
+        final List<Long> refundChecks = new CopyOnWriteArrayList<>();
+        final Queue<RefundStatus> refundAnswers = new ConcurrentLinkedQueue<>();
+        final Queue<RefundStatus> refundStatusAnswers = new ConcurrentLinkedQueue<>();
+        final AtomicInteger refundOutagesAfterCreating = new AtomicInteger();
+        volatile @Nullable String refundFailureType;
         private final LongSupplier clock;
+
+        static String refundId(UUID topUpId) {
+            return "re_" + topUpId.toString().replace("-", "");
+        }
 
         static String paymentIntentId(UUID topUpId) {
             return "pi_" + topUpId.toString().replace("-", "");
@@ -434,6 +436,50 @@ class TopUpWorkflowTest {
             }
             return scripted;
         }
+
+        /**
+         * Like Stripe: one refund per key. An outage after creating models the reply lost on the
+         * way back, so the activity is retried against a refund that already exists.
+         */
+        @Override
+        public Refund refund(UUID topUpId, String paymentIntentId) {
+            refundCalls.add(topUpId);
+            String type = refundFailureType;
+            if (type != null) {
+                throw ApplicationFailure.newNonRetryableFailure("Stripe said no", type);
+            }
+            Refund refund =
+                    refundsAtStripe.computeIfAbsent(
+                            "refund-" + topUpId,
+                            key -> {
+                                RefundStatus scripted = refundAnswers.poll();
+                                return new Refund(
+                                        refundId(topUpId),
+                                        scripted != null ? scripted : RefundStatus.SUCCEEDED,
+                                        scripted == RefundStatus.FAILED ? "declined" : null);
+                            });
+            if (refundOutagesAfterCreating.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
+                throw new IllegalStateException("Stripe timed out");
+            }
+            return refund;
+        }
+
+        /** Answers from the script; unscripted, the refund still stands as Stripe made it. */
+        @Override
+        public Refund refundStatus(String refundId) {
+            refundChecks.add(clock.getAsLong());
+            RefundStatus scripted = refundStatusAnswers.poll();
+            if (scripted != null) {
+                return new Refund(
+                        refundId,
+                        scripted,
+                        scripted == RefundStatus.FAILED ? "expired_or_canceled_card" : null);
+            }
+            return refundsAtStripe.values().stream()
+                    .filter(refund -> refund.id().equals(refundId))
+                    .findFirst()
+                    .orElseThrow();
+        }
     }
 
     /** The Top-up row's moves, in order. */
@@ -469,6 +515,31 @@ class TopUpWorkflowTest {
         @Override
         public void funded(UUID topUpId) {
             moves.add("funded");
+        }
+
+        @Override
+        public void refunding(UUID topUpId, String walletDeclineReason) {
+            moves.add("refunding " + walletDeclineReason);
+        }
+
+        @Override
+        public void refunded(UUID topUpId, String refundId) {
+            moves.add("refunded " + refundId);
+        }
+
+        @Override
+        public void refundFailed(UUID topUpId, @Nullable String refundId) {
+            moves.add("refundFailed " + refundId);
+        }
+
+        @Override
+        public void refundFailedAfterSuccess(UUID topUpId) {
+            moves.add("refundFailedAfterSuccess");
+        }
+
+        @Override
+        public void disputed(UUID topUpId) {
+            moves.add("disputed");
         }
     }
 }

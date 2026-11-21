@@ -9,6 +9,8 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingResu
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.Refund;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.RefundStatus;
 import io.github.technoflask.flowpay.platform.Alerts;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
@@ -17,6 +19,8 @@ import io.temporal.failure.ApplicationFailure;
 import io.temporal.spring.boot.WorkflowImpl;
 import io.temporal.workflow.Workflow;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -33,6 +37,8 @@ import org.slf4j.Logger;
  *       Stripe to cancel, and Stripe's answer decides (S-18.10).
  *   <li>While Stripe says {@code processing}, ask again with backoff (S-20.4).
  *   <li>Succeeded → paid → FundWallet → funded. Cancelled → release the Funding → cancelled.
+ *   <li>FundWallet declined after the charge → refunding → refund in full → wait for its outcome:
+ *       refunded (then watched 30 days for a late failure), refund failed, or disputed (S-21).
  * </ol>
  *
  * <p>Deterministic, as every workflow must be: no clock, no random ids, no I/O here. Everything
@@ -40,8 +46,8 @@ import org.slf4j.Logger;
  * replay after a crash takes the same path without calling anything twice. The timers are
  * Temporal's: durable, held by the server, and cost nothing while they wait.
  *
- * <p>Not yet here: the refund when FundWallet declines after the card was charged (#53; until then
- * the workflow fails loudly).
+ * <p>The refund came with #53, behind {@link Workflow#getVersion}: a history recorded before it
+ * that reached the decline replays the old way, failing loudly (S-21.11).
  */
 @WorkflowImpl(taskQueues = TopUpWorkflow.TASK_QUEUE)
 public class TopUpWorkflowImpl implements TopUpWorkflow {
@@ -49,7 +55,10 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
     /** Not Lombok's @Slf4j: this logger stays quiet while the workflow replays. */
     private static final Logger log = Workflow.getLogger(TopUpWorkflowImpl.class);
 
-    /** The workflow fails with this when the card was charged but the Wallet refused the money. */
+    /**
+     * Before #53, the workflow failed with this when the card was charged but the Wallet refused
+     * the money. Kept for those histories' replay.
+     */
     static final String FUNDING_DECLINED_AFTER_PAYMENT = "FundingDeclinedAfterPayment";
 
     /**
@@ -65,8 +74,17 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
 
     static final Duration MAX_STATUS_CHECK_INTERVAL = Duration.ofHours(1);
 
-    /** Checks before a human is told; the workflow keeps checking after (S-20.4). */
+    /** Checks before a human is told; the workflow keeps checking after (S-20.4, S-21.7). */
     static final int STATUS_CHECKS_BEFORE_ALERT = 10;
+
+    /**
+     * How long a succeeded refund is watched: Stripe says a card refund can fail up to 30 days
+     * later, counted from the later of its two starting points, the success (S-21.6).
+     */
+    static final Duration LATE_FAILURE_WINDOW = Duration.ofDays(30);
+
+    /** The {@link Workflow#getVersion} change id for the refund on a declined Funding (S-21.11). */
+    static final String REFUND_ON_DECLINE = "refund-on-decline";
 
     /**
      * Transient failures retry with backoff for as long as it takes (S-18.10): 1 s, doubling, at
@@ -95,6 +113,9 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
 
     /** True from the PaymentIntent until the wait for payment ends. */
     private boolean payable;
+
+    /** Stripe's latest news per refund, by {@code re_} id; see {@link #hear}. */
+    private final Map<String, Refund> refundNews = new HashMap<>();
 
     @Override
     public void run(Input input) {
@@ -134,7 +155,7 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
             return;
         }
         topUps.paid(id);
-        fund(id);
+        fund(id, intent.id());
         finish();
     }
 
@@ -156,6 +177,21 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
         if (isOurs(event.paymentIntentId(), "cancellation")) {
             canceled = true;
         }
+    }
+
+    @Override
+    public void refundSucceeded(RefundSucceeded event) {
+        hear(new Refund(event.refundId(), RefundStatus.SUCCEEDED, null));
+    }
+
+    @Override
+    public void refundFailed(RefundFailed event) {
+        hear(new Refund(event.refundId(), RefundStatus.FAILED, event.failureReason()));
+    }
+
+    @Override
+    public void refundCanceled(RefundCanceled event) {
+        hear(new Refund(event.refundId(), RefundStatus.CANCELED, null));
     }
 
     @Override
@@ -243,23 +279,177 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
         return canceled ? PaymentStatus.CANCELED : null;
     }
 
-    private void fund(UUID id) {
+    /**
+     * FundWallet, then FUNDED; or, if the Wallet declined after the card was charged, the refund.
+     * Only a business Declined gets here: wallet-service being down is retried, never compensated
+     * (ADR-0013).
+     */
+    private void fund(UUID id, String pi) {
         FundWalletResult funded = wallet.fundWallet(new FundWalletRequest(id));
-        if (funded.outcome() == FundWalletResult.Outcome.DECLINED) {
-            // #53 replaces this with the refund. Until then: loud, never a quiet success.
+        if (funded.outcome() != FundWalletResult.Outcome.DECLINED) {
+            topUps.funded(id);
+            return;
+        }
+        String reason = Objects.requireNonNull(funded.declineCode(), "declineCode");
+        if (Workflow.getVersion(REFUND_ON_DECLINE, Workflow.DEFAULT_VERSION, 1)
+                == Workflow.DEFAULT_VERSION) {
+            // A history from before #53 that reached this branch: replay it as it ran (S-21.11).
             log.error(
                     Alerts.ALERT,
                     "Top-up {} was paid but its Funding was declined ({}); refund it by hand",
                     id,
-                    funded.declineCode());
+                    reason);
             throw ApplicationFailure.newNonRetryableFailure(
-                    "Top-up "
-                            + id
-                            + " was paid but its Funding was declined: "
-                            + funded.declineCode(),
+                    "Top-up " + id + " was paid but its Funding was declined: " + reason,
                     FUNDING_DECLINED_AFTER_PAYMENT);
         }
-        topUps.funded(id);
+        refund(id, pi, reason);
+    }
+
+    /**
+     * The compensation (S-21): REFUNDING, then the refund, then wait for its outcome. A refund that
+     * succeeds is watched for another {@link #LATE_FAILURE_WINDOW}, since a card's bank can still
+     * return it.
+     */
+    private void refund(UUID id, String pi, String walletDeclineReason) {
+        topUps.refunding(id, walletDeclineReason);
+        Refund requested = requestRefund(id, pi);
+        if (requested == null) {
+            return;
+        }
+        Refund outcome = awaitRefundOutcome(id, requested);
+        if (outcome.status() == RefundStatus.SUCCEEDED) {
+            topUps.refunded(id, outcome.id());
+            watchForLateFailure(id, outcome.id());
+            return;
+        }
+        topUps.refundFailed(id, outcome.id());
+        alertRefundFailed(id, outcome);
+    }
+
+    /**
+     * The refund Stripe made (or had made already, S-21.4); null when there is none and the Top-up
+     * has already ended: DISPUTED (S-21.5) or REFUND_FAILED because Stripe refused our request.
+     */
+    private @Nullable Refund requestRefund(UUID id, String pi) {
+        try {
+            return payments.refund(id, pi);
+        } catch (ActivityFailure e) {
+            if (!(e.getCause() instanceof ApplicationFailure failure)) {
+                throw e;
+            }
+            if (PaymentActivitiesImpl.CHARGE_DISPUTED.equals(failure.getType())) {
+                topUps.disputed(id);
+                log.error(
+                        Alerts.ALERT,
+                        "Top-up {}: the charge on {} is disputed, so it was not refunded; the"
+                                + " Top-up is DISPUTED. Don't pay the Customer by hand: the dispute"
+                                + " is bringing the money back",
+                        id,
+                        pi);
+                return null;
+            }
+            if (PaymentActivitiesImpl.PAYMENT_GATEWAY_REJECTED.equals(failure.getType())) {
+                topUps.refundFailed(id, null);
+                log.error(
+                        Alerts.ALERT,
+                        "Top-up {}: Stripe refused to refund {} ({}); REFUND_FAILED. The"
+                                + " Customer's money is in our Stripe balance: pay it back by hand",
+                        id,
+                        pi,
+                        failure.getOriginalMessage());
+                return null;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Waits until the refund is no longer pending (S-21.7): Stripe's news ends any wait, and a
+     * timer asks Stripe in case a webhook was lost, with #52's backoff and alert.
+     */
+    private Refund awaitRefundOutcome(UUID id, Refund requested) {
+        String re = requested.id();
+        Refund latest = later(requested, refundNews.get(re));
+        Duration wait = FIRST_STATUS_CHECK;
+        int checks = 0;
+        while (latest.status() == RefundStatus.PENDING) {
+            Workflow.await(wait, () -> isDecided(refundNews.get(re)));
+            checks++;
+            Refund news = refundNews.get(re);
+            latest = isDecided(news) ? Objects.requireNonNull(news) : payments.refundStatus(re);
+            if (latest.status() == RefundStatus.PENDING && checks == STATUS_CHECKS_BEFORE_ALERT) {
+                log.error(
+                        Alerts.ALERT,
+                        "Top-up {}: refund {} still pending after {} checks; still checking"
+                                + " hourly. A pending card refund usually means our Stripe balance"
+                                + " can't cover it",
+                        id,
+                        re,
+                        checks);
+            }
+            wait = min(wait.multipliedBy(2), MAX_STATUS_CHECK_INTERVAL);
+        }
+        return latest;
+    }
+
+    /**
+     * After a success, wait {@link #LATE_FAILURE_WINDOW} for a {@code refund.failed}, then ask
+     * Stripe once more in case its webhook was lost. A later failure finds the workflow closed and
+     * the webhook records it (S-21.10).
+     */
+    private void watchForLateFailure(UUID id, String re) {
+        boolean told = Workflow.await(LATE_FAILURE_WINDOW, () -> hasFailed(refundNews.get(re)));
+        Refund last = told ? Objects.requireNonNull(refundNews.get(re)) : payments.refundStatus(re);
+        if (hasFailed(last)) {
+            topUps.refundFailedAfterSuccess(id);
+            alertRefundFailed(id, last);
+        }
+    }
+
+    private static void alertRefundFailed(UUID id, Refund refund) {
+        log.error(
+                Alerts.ALERT,
+                "Top-up {}: refund {} ended {} ({}); REFUND_FAILED. The Customer's money is in our"
+                        + " Stripe balance: pay it back by hand, then mark it REFUNDED_MANUALLY",
+                id,
+                refund.id(),
+                refund.status(),
+                refund.failureReason());
+    }
+
+    /** Stripe's news, kept by {@code re_} id: a webhook can arrive before the activity's result. */
+    private void hear(Refund news) {
+        refundNews.merge(news.id(), news, TopUpWorkflowImpl::later);
+    }
+
+    /**
+     * The more final of two answers about one refund, since webhooks can arrive out of order: a
+     * success can turn into a failure, never the other way.
+     */
+    private static Refund later(Refund known, @Nullable Refund news) {
+        if (news == null) {
+            return known;
+        }
+        return rank(news.status()) > rank(known.status()) ? news : known;
+    }
+
+    private static int rank(RefundStatus status) {
+        return switch (status) {
+            case PENDING -> 0;
+            case SUCCEEDED -> 1;
+            case FAILED, CANCELED -> 2;
+        };
+    }
+
+    private static boolean isDecided(@Nullable Refund refund) {
+        return refund != null && refund.status() != RefundStatus.PENDING;
+    }
+
+    private static boolean hasFailed(@Nullable Refund refund) {
+        return refund != null
+                && (refund.status() == RefundStatus.FAILED
+                        || refund.status() == RefundStatus.CANCELED);
     }
 
     /**

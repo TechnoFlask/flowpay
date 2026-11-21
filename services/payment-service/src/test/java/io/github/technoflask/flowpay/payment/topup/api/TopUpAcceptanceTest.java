@@ -147,7 +147,7 @@ class TopUpAcceptanceTest {
         UUID id = UUID.fromString(problem.get("topUpId").asString());
         assertThat(gateway.createdFor(id)).isZero();
         assertThat(json(get(asha, id.toString())).get("state").asString()).isEqualTo("REFUSED");
-        assertThat(json(get(asha, id.toString())).get("refusalReason").asString())
+        assertThat(json(get(asha, id.toString())).get("walletDeclineReason").asString())
                 .isEqualTo("WALLET_NOT_OPEN");
 
         Response repeat = post(asha, key, "500");
@@ -392,8 +392,15 @@ class TopUpAcceptanceTest {
         final List<FundWalletRequest> fundWallets = new CopyOnWriteArrayList<>();
         final List<CancelFundingRequest> cancelFundings = new CopyOnWriteArrayList<>();
 
+        private final ConcurrentHashMap<UUID, String> fundingDeclines = new ConcurrentHashMap<>();
+
         void refuse(UUID customerId, String code) {
             refusals.put(customerId, code);
+        }
+
+        /** FundWallet declines this Top-up after its card was charged: the refund path. */
+        void declineFunding(UUID topUpId, String code) {
+            fundingDeclines.put(topUpId, code);
         }
 
         /** Open Funding for this Customer waits until the returned latch is released. */
@@ -429,7 +436,10 @@ class TopUpAcceptanceTest {
         @Override
         public FundWalletResult fundWallet(FundWalletRequest request) {
             fundWallets.add(request);
-            return FundWalletResult.completed();
+            String decline = fundingDeclines.get(request.topUpId());
+            return decline == null
+                    ? FundWalletResult.completed()
+                    : FundWalletResult.declined(decline);
         }
 
         @Override
@@ -480,6 +490,21 @@ class TopUpAcceptanceTest {
         @Override
         public PaymentStatus paymentStatus(String paymentIntentId) {
             return PaymentStatus.AWAITING_CUSTOMER;
+        }
+
+        static String refundId(String topUpId) {
+            return "re_" + topUpId.replace("-", "");
+        }
+
+        /** Pending until the test delivers Stripe's webhook for it. */
+        @Override
+        public Refund refund(UUID topUpId, String paymentIntentId) {
+            return new Refund(refundId(topUpId.toString()), RefundStatus.PENDING, null);
+        }
+
+        @Override
+        public Refund refundStatus(String refundId) {
+            return new Refund(refundId, RefundStatus.PENDING, null);
         }
     }
 }

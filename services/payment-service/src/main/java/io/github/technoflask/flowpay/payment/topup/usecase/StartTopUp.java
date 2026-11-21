@@ -53,7 +53,7 @@ public class StartTopUp {
     /** Open Funding refused it; no card was charged. */
     public record Refused(TopUp topUp) implements Result {
         public String reason() {
-            String reason = topUp.refusalReason();
+            String reason = topUp.walletDeclineReason();
             if (reason == null) {
                 throw new IllegalStateException("Refused Top-up " + topUp.id() + " has no reason");
             }
@@ -81,7 +81,7 @@ public class StartTopUp {
         if (!topUp.isSameRequestAs(amount)) {
             throw new IdempotencyKeyReusedException(topUp.id());
         }
-        if (topUp.state().isFinal()) {
+        if (topUp.state().isPastStart()) {
             return fromRow(topUp);
         }
         return switch (saga.startOrAttach(topUp, properties.startWait())) {
@@ -112,7 +112,7 @@ public class StartTopUp {
                                         "Top-up for key " + idempotencyKey + " vanished"));
     }
 
-    /** A final Top-up's answer, the same every time it is asked. */
+    /** The answer for a Top-up past its start, the same every time it is asked. */
     private static Result fromRow(TopUp topUp) {
         return switch (topUp.state()) {
             case REFUSED -> new Refused(topUp);

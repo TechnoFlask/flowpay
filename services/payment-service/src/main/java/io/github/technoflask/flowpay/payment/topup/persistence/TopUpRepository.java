@@ -23,8 +23,9 @@ import org.springframework.stereotype.Repository;
  * move is allowed.
  *
  * <p>A Top-up is inserted once by the request handler, then moved by the workflow's activities, one
- * guarded update per transition. {@code payment_app} may update only the columns a transition
- * writes.
+ * guarded update per transition; two moves come from elsewhere: the webhook's late refund failure
+ * and the {@code ops} manual settlement (S-21.9, S-21.10). {@code payment_app} may update only the
+ * columns a transition writes.
  */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -47,8 +48,9 @@ public class TopUpRepository {
                         .set(TOP_UP.AMOUNT, topUp.amount().amount())
                         .set(TOP_UP.CURRENCY, topUp.amount().currency().name())
                         .set(TOP_UP.STATE, topUp.state().name())
-                        .set(TOP_UP.REFUSAL_REASON, topUp.refusalReason())
+                        .set(TOP_UP.WALLET_DECLINE_REASON, topUp.walletDeclineReason())
                         .set(TOP_UP.PAYMENT_INTENT_ID, topUp.paymentIntentId())
+                        .set(TOP_UP.REFUND_ID, topUp.refundId())
                         .set(TOP_UP.CREATED_AT, Timestamps.toColumn(topUp.createdAt()))
                         .set(TOP_UP.UPDATED_AT, Timestamps.toColumn(topUp.updatedAt()))
                         .onConflictOnConstraint(UQ_TOP_UP_IDEMPOTENCY_KEY)
@@ -68,28 +70,58 @@ public class TopUpRepository {
                 .fetchOptional(TopUpRepository::row);
     }
 
+    /** The Top-up whose PaymentIntent this is: how a refund's events find it (S-21.12). */
+    public Optional<TopUp> findByPaymentIntent(String paymentIntentId) {
+        return dsl.selectFrom(TOP_UP)
+                .where(TOP_UP.PAYMENT_INTENT_ID.eq(paymentIntentId))
+                .fetchOptional(TopUpRepository::row);
+    }
+
+    /**
+     * What a move writes besides the state: the fact the new state carries, if any. Null leaves the
+     * column as it is.
+     */
+    public record Written(
+            @Nullable String walletDeclineReason,
+            @Nullable String paymentIntentId,
+            @Nullable String refundId) {
+
+        public static Written nothing() {
+            return new Written(null, null, null);
+        }
+
+        public static Written walletDeclineReason(String reason) {
+            return new Written(reason, null, null);
+        }
+
+        public static Written paymentIntent(String paymentIntentId) {
+            return new Written(null, paymentIntentId, null);
+        }
+
+        public static Written refund(@Nullable String refundId) {
+            return new Written(null, null, refundId);
+        }
+    }
+
     /**
      * Moves the Top-up from {@code from} to {@code to}, guarded by {@code state = from} in the
-     * database, writing the reason or the PaymentIntent id the new state carries.
+     * database, writing what the new state carries.
      *
      * @return false if the stored row was not in {@code from} (or is missing): nothing was written
      */
-    public boolean move(
-            UUID id,
-            TopUpState from,
-            TopUpState to,
-            @Nullable String refusalReason,
-            @Nullable String paymentIntentId,
-            Instant now) {
+    public boolean move(UUID id, TopUpState from, TopUpState to, Written written, Instant now) {
         var update =
                 dsl.update(TOP_UP)
                         .set(TOP_UP.STATE, to.name())
                         .set(TOP_UP.UPDATED_AT, Timestamps.toColumn(now));
-        if (refusalReason != null) {
-            update = update.set(TOP_UP.REFUSAL_REASON, refusalReason);
+        if (written.walletDeclineReason() != null) {
+            update = update.set(TOP_UP.WALLET_DECLINE_REASON, written.walletDeclineReason());
         }
-        if (paymentIntentId != null) {
-            update = update.set(TOP_UP.PAYMENT_INTENT_ID, paymentIntentId);
+        if (written.paymentIntentId() != null) {
+            update = update.set(TOP_UP.PAYMENT_INTENT_ID, written.paymentIntentId());
+        }
+        if (written.refundId() != null) {
+            update = update.set(TOP_UP.REFUND_ID, written.refundId());
         }
         int updated = update.where(TOP_UP.ID.eq(id)).and(TOP_UP.STATE.eq(from.name())).execute();
         return updated == 1;
@@ -103,8 +135,9 @@ public class TopUpRepository {
                 row.get(TOP_UP.IDEMPOTENCY_KEY),
                 new Money(row.get(TOP_UP.AMOUNT), currency),
                 TopUpState.valueOf(row.get(TOP_UP.STATE)),
-                row.get(TOP_UP.REFUSAL_REASON),
+                row.get(TOP_UP.WALLET_DECLINE_REASON),
                 row.get(TOP_UP.PAYMENT_INTENT_ID),
+                row.get(TOP_UP.REFUND_ID),
                 row.get(TOP_UP.CREATED_AT).toInstant(),
                 row.get(TOP_UP.UPDATED_AT).toInstant());
     }

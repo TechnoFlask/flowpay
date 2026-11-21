@@ -53,8 +53,30 @@ public interface PaymentEvents {
     }
 
     /**
-     * Any other event: refunds and disputes until #53/#54 give them a meaning, or a type we never
-     * subscribed to. Logged and answered 200.
+     * A refund reached an outcome (S-21.12). It names its payment, not our Top-up: an adopted
+     * refund, made by a human in the provider's dashboard, carries none of our metadata.
+     *
+     * @param paymentIntentId the payment it refunds, which finds the Top-up
+     * @param failureReason the provider's words for a failure, for the alert only; else null
+     */
+    record RefundChanged(
+            String eventId,
+            String type,
+            RefundChange change,
+            String refundId,
+            String paymentIntentId,
+            @Nullable String failureReason)
+            implements PaymentEvent {}
+
+    enum RefundChange {
+        SUCCEEDED,
+        FAILED,
+        CANCELED
+    }
+
+    /**
+     * Any other event: a pending refund (no outcome yet), disputes until #54 gives them a meaning,
+     * or a type we never subscribed to. Logged and answered 200.
      *
      * @param paymentIntentId the {@code pi_} it refers to, if it names one
      */

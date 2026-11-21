@@ -6,6 +6,9 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.Input;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentCanceled;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.RefundCanceled;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.RefundFailed;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.RefundSucceeded;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.StartOutcome;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -128,6 +131,27 @@ class TemporalTopUpSaga implements TopUpSaga {
             switch (change) {
                 case SUCCEEDED -> workflow.paymentSucceeded(new PaymentSucceeded(paymentIntentId));
                 case CANCELED -> workflow.paymentCanceled(new PaymentCanceled(paymentIntentId));
+            }
+            return true;
+        } catch (WorkflowNotFoundException e) {
+            return false;
+        } catch (WorkflowServiceException e) {
+            throw new UnavailableException("Temporal could not take the signal", e);
+        }
+    }
+
+    @Override
+    public boolean tellRefund(
+            UUID topUpId,
+            PaymentEvents.RefundChange change,
+            String refundId,
+            @Nullable String failureReason) {
+        TopUpWorkflow workflow = client.newWorkflowStub(TopUpWorkflow.class, topUpId.toString());
+        try {
+            switch (change) {
+                case SUCCEEDED -> workflow.refundSucceeded(new RefundSucceeded(refundId));
+                case FAILED -> workflow.refundFailed(new RefundFailed(refundId, failureReason));
+                case CANCELED -> workflow.refundCanceled(new RefundCanceled(refundId));
             }
             return true;
         } catch (WorkflowNotFoundException e) {

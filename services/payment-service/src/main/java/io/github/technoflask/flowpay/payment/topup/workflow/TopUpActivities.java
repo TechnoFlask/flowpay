@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.payment.topup.workflow;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The Top-up's row, moved by its workflow (S-19.5): workflow code can't touch the database, since
@@ -28,4 +29,20 @@ public interface TopUpActivities {
 
     @ActivityMethod(name = "MarkTopUpFunded")
     void funded(UUID topUpId);
+
+    @ActivityMethod(name = "MarkTopUpRefunding")
+    void refunding(UUID topUpId, String walletDeclineReason);
+
+    @ActivityMethod(name = "MarkTopUpRefunded")
+    void refunded(UUID topUpId, String refundId);
+
+    /** {@code refundId} is null when Stripe refused to create the refund. */
+    @ActivityMethod(name = "MarkTopUpRefundFailed")
+    void refundFailed(UUID topUpId, @Nullable String refundId);
+
+    @ActivityMethod(name = "MarkTopUpRefundFailedAfterSuccess")
+    void refundFailedAfterSuccess(UUID topUpId);
+
+    @ActivityMethod(name = "MarkTopUpDisputed")
+    void disputed(UUID topUpId);
 }

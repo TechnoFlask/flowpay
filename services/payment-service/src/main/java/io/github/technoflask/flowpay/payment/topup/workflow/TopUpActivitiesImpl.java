@@ -8,6 +8,7 @@ import io.temporal.spring.boot.ActivityImpl;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -54,6 +55,31 @@ public class TopUpActivitiesImpl implements TopUpActivities {
     @Override
     public void funded(UUID topUpId) {
         guarded(() -> advance.funded(topUpId));
+    }
+
+    @Override
+    public void refunding(UUID topUpId, String walletDeclineReason) {
+        guarded(() -> advance.refunding(topUpId, walletDeclineReason));
+    }
+
+    @Override
+    public void refunded(UUID topUpId, String refundId) {
+        guarded(() -> advance.refunded(topUpId, refundId));
+    }
+
+    @Override
+    public void refundFailed(UUID topUpId, @Nullable String refundId) {
+        guarded(() -> advance.refundFailed(topUpId, refundId));
+    }
+
+    @Override
+    public void refundFailedAfterSuccess(UUID topUpId) {
+        guarded(() -> advance.refundFailedAfterSuccess(topUpId));
+    }
+
+    @Override
+    public void disputed(UUID topUpId) {
+        guarded(() -> advance.disputed(topUpId));
     }
 
     private static void guarded(Runnable move) {

@@ -14,18 +14,52 @@ import java.util.Set;
  * CREATED ─▶ REFUSED
  *    ├─▶ FAILED
  *    └─▶ AWAITING_PAYMENT ─▶ PAID ─▶ FUNDED
+ *              │              └─▶ REFUNDING ─▶ REFUNDED ─▶ REFUND_FAILED ─▶ REFUNDED_MANUALLY
+ *              │                      ├─▶ REFUND_FAILED
+ *              │                      └─▶ DISPUTED
  *              └─▶ CANCELLED
  * </pre>
  *
- * REFUNDING, REFUNDED and REFUND_FAILED (#53) join with their issue.
+ * <p>The refund states (#53, S-21) are the compensation for a card that was charged while the
+ * Wallet declined the Funding. REFUNDED isn't final: a card refund can still fail weeks later
+ * (S-21.6).
  */
 public enum TopUpState {
 
     /** FUNDED: the money is in the Wallet's Main Balance. */
     FUNDED(Set.of()),
 
+    /**
+     * REFUNDED_MANUALLY: the refund failed and a human paid the Customer outside Stripe (S-21.9).
+     */
+    REFUNDED_MANUALLY(Set.of()),
+
+    /**
+     * REFUND_FAILED: the money came back to our Stripe balance, or Stripe wouldn't refund at all.
+     * We owe the Customer; a human pays them some other way (S-21.3).
+     */
+    REFUND_FAILED(Set.of(REFUNDED_MANUALLY)),
+
+    /**
+     * REFUNDED: Stripe says the refund succeeded. Not final: the card's bank can still return it,
+     * up to 30 days later (S-21.6).
+     */
+    REFUNDED(Set.of(REFUND_FAILED)),
+
+    /**
+     * DISPUTED: the Customer disputed the charge with their bank before we could refund it, so no
+     * refund is made: the dispute is already bringing the money back (S-21.5, #54).
+     */
+    DISPUTED(Set.of()),
+
+    /**
+     * REFUNDING: the card was charged, the Wallet declined the Funding, and the money is on its way
+     * back to the card (S-21.1).
+     */
+    REFUNDING(Set.of(REFUNDED, REFUND_FAILED, DISPUTED)),
+
     /** PAID: the card is charged; the Wallet is not credited yet. */
-    PAID(Set.of(FUNDED)),
+    PAID(Set.of(FUNDED, REFUNDING)),
 
     /**
      * CANCELLED: nobody paid in time (or the PaymentIntent was cancelled at Stripe); Stripe
@@ -66,5 +100,13 @@ public enum TopUpState {
     /** No transition leaves it: the Top-up's story is over. */
     public boolean isFinal() {
         return next.isEmpty();
+    }
+
+    /**
+     * The start has its final answer: refused, failed, or past the payment window. Only CREATED and
+     * AWAITING_PAYMENT still need the workflow to answer a repeated request.
+     */
+    public boolean isPastStart() {
+        return this != CREATED && this != AWAITING_PAYMENT;
     }
 }

@@ -32,6 +32,19 @@ public interface TopUpSaga {
      */
     boolean tell(UUID topUpId, PaymentEvents.Change change, String paymentIntentId);
 
+    /**
+     * Gives the Top-up's workflow the provider's news about its refund (S-21.12). Safe to repeat:
+     * the workflow keeps the most final answer per refund.
+     *
+     * @return false if no workflow is running for it any more
+     * @throws UnavailableException if the workflow engine can't be reached; worth retrying
+     */
+    boolean tellRefund(
+            UUID topUpId,
+            PaymentEvents.RefundChange change,
+            String refundId,
+            @Nullable String failureReason);
+
     /** The workflow engine can't be reached right now. */
     class UnavailableException extends RuntimeException {
         public UnavailableException(String message, Throwable cause) {

@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.payment.topup.domain;
 
 import io.github.technoflask.flowpay.money.Money;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The card payment provider, as the top-up needs it (S-19.9). Stripe is one adapter; the workflow
@@ -35,6 +36,43 @@ public interface PaymentGateway {
      * @throws PaymentGatewayRejectedException if the provider refused the request itself
      */
     PaymentStatus paymentStatus(String paymentIntentId);
+
+    /**
+     * Refunds the payment in full (S-21.4). Idempotent twice over: on the top-up id while the
+     * provider remembers the key, and on the money after that, since a full refund can't be made
+     * twice. A payment that is already refunded (by a human, or by a retry the provider forgot)
+     * answers with the refund that did it, for the workflow to adopt.
+     *
+     * @throws ChargeDisputedException if the Customer disputed the charge: no refund is made
+     * @throws PaymentGatewayRejectedException if the provider refused the request itself
+     */
+    Refund refund(UUID topUpId, String paymentIntentId);
+
+    /**
+     * The refund now, from the provider: the truth when a webhook may be lost (S-21.7).
+     *
+     * @throws PaymentGatewayRejectedException if the provider refused the request itself
+     */
+    Refund refundStatus(String refundId);
+
+    /** Where a refund is at the provider, in the words the workflow branches on. */
+    enum RefundStatus {
+        /** Sent, outcome unknown: for cards, mostly our provider balance can't cover it yet. */
+        PENDING,
+        /** The provider sent it to the card's bank. A card refund can still fail later. */
+        SUCCEEDED,
+        /** The card's bank couldn't take it; the money is back in our provider balance. */
+        FAILED,
+        /** A human stopped it from the provider's dashboard; the money never left. */
+        CANCELED
+    }
+
+    /**
+     * @param id the provider's id, {@code re_…}
+     * @param failureReason the provider's own words for a failed or cancelled refund, for the alert
+     *     only, never the API (S-21.3); else null
+     */
+    record Refund(String id, RefundStatus status, @Nullable String failureReason) {}
 
     /** Where a payment is at the provider, in the words the workflow branches on. */
     enum PaymentStatus {

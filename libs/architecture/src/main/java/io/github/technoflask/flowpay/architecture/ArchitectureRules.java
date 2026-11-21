@@ -1,14 +1,17 @@
 package io.github.technoflask.flowpay.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.codeUnits;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.util.Optional;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -90,6 +93,38 @@ public final class ArchitectureRules {
                     .resideOutsideOfPackage(GENERATED_JOOQ)
                     .should(beInANullMarkedPackage())
                     .because("NullAway skips unmarked code without a warning");
+
+    /**
+     * {@code Optional} is a return type, for "may find nothing", never a parameter: not a method's,
+     * a constructor's or a record component's. A value that may be absent is a {@code @Nullable}
+     * parameter, documented "or null". An {@code Optional} argument makes every caller wrap and
+     * every callee unwrap, and still doesn't keep out a null {@code Optional}.
+     */
+    @ArchTest
+    public static final ArchRule noOptionalParameters =
+            codeUnits()
+                    .that()
+                    .areDeclaredInClassesThat()
+                    .resideOutsideOfPackage(GENERATED_JOOQ)
+                    .should(takeNoOptionalParameter())
+                    .because("a value that may be absent is a @Nullable parameter");
+
+    private static ArchCondition<JavaCodeUnit> takeNoOptionalParameter() {
+        return new ArchCondition<>("take no Optional parameter") {
+            @Override
+            public void check(JavaCodeUnit codeUnit, ConditionEvents events) {
+                boolean takesOptional =
+                        codeUnit.getRawParameterTypes().stream()
+                                .anyMatch(type -> type.isEquivalentTo(Optional.class));
+                if (takesOptional) {
+                    events.add(
+                            SimpleConditionEvent.violated(
+                                    codeUnit,
+                                    codeUnit.getFullName() + " takes an Optional parameter"));
+                }
+            }
+        };
+    }
 
     private static ArchCondition<JavaClass> beInANullMarkedPackage() {
         return new ArchCondition<>("be in a @NullMarked package") {

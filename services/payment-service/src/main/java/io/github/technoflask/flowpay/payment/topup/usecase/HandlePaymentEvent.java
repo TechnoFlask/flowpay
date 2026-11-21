@@ -104,19 +104,23 @@ public class HandlePaymentEvent {
                             changed.topUpId(),
                             handle(changed));
             case RefundChanged refund -> {
-                Optional<TopUp> topUp = topUps.findByPaymentIntent(refund.paymentIntentId());
+                @Nullable TopUp topUp =
+                        topUps.findByPaymentIntent(refund.paymentIntentId()).orElse(null);
                 yield logged(
                         refund.eventId(),
                         refund.type(),
                         refund.paymentIntentId(),
-                        topUp.map(TopUp::id).orElse(null),
+                        topUp == null ? null : topUp.id(),
                         handle(refund, topUp));
             }
         };
     }
 
-    private Outcome handle(RefundChanged event, Optional<TopUp> found) {
-        if (found.isEmpty()) {
+    /**
+     * @param topUp the Top-up whose payment the refund is for, or null if none of ours has it
+     */
+    private Outcome handle(RefundChanged event, @Nullable TopUp topUp) {
+        if (topUp == null) {
             log.warn(
                     "Stripe event {} for refund {} names a payment {} no Top-up of ours has",
                     event.eventId(),
@@ -124,7 +128,6 @@ public class HandlePaymentEvent {
                     event.paymentIntentId());
             return Outcome.UNKNOWN_TOP_UP;
         }
-        TopUp topUp = found.get();
         if (saga.tellRefund(topUp.id(), event.change(), event.refundId(), event.failureReason())) {
             return Outcome.SIGNALLED;
         }

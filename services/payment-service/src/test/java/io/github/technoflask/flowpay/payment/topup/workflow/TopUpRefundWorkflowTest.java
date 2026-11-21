@@ -1,7 +1,9 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletResult;
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.money.Currency;
@@ -14,6 +16,7 @@ import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.Fa
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.FakeWallet;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.RecordingTopUps;
 import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowFailedException;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.testing.WorkflowReplayer;
@@ -27,6 +30,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -91,7 +95,42 @@ class TopUpRefundWorkflowTest {
         assertThat(payments.refundsAtStripe).hasSize(1);
         assertThat(payments.refundChecks).hasSize(1);
         assertThat(payments.refundChecks.getFirst() - paidAt)
-                .isGreaterThanOrEqualTo(TopUpWorkflowImpl.LATE_FAILURE_WINDOW.toMillis());
+                .isGreaterThanOrEqualTo(RefundCompensation.LATE_FAILURE_WINDOW.toMillis());
+    }
+
+    /**
+     * The saga unwinds every step it registered, in reverse (S-21.13): the refund for the charge,
+     * then the release for Open Funding, which a declined FundWallet already ended. That is no
+     * anomaly, so nobody is told.
+     */
+    @Test
+    void theSagaRefundsTheChargeThenReleasesTheFunding(CapturedOutput output) {
+        TopUp topUp = paid();
+
+        awaitClose(topUp);
+
+        assertThat(payments.refundsAtStripe).hasSize(1);
+        assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUp.id()));
+        assertThat(output.getAll()).doesNotContain("releasing its Funding found it");
+    }
+
+    /**
+     * A compensation that breaks an invariant stops the saga where it is, so nothing after it runs
+     * on a state nobody understands, and the workflow fails as it would anywhere else, rather than
+     * hanging on a workflow task that can't complete. This also shows the order: the refund ran
+     * first, and the release never ran.
+     */
+    @Test
+    @Timeout(30)
+    void aCompensationThatBreaksStopsTheSagaAndFailsTheWorkflow() {
+        payments.refundFailureType = "SomethingNobodyExpected";
+        TopUp topUp = paid();
+
+        assertThatThrownBy(() -> awaitClose(topUp)).isInstanceOf(WorkflowFailedException.class);
+
+        assertThat(payments.refundCalls).hasSize(1);
+        assertThat(wallet.cancelFundings).isEmpty();
+        assertThat(topUps.moves).last().isEqualTo("refunding " + DECLINE);
     }
 
     /** The reply to the refund is lost and the activity retried: Stripe still holds one refund. */
@@ -228,6 +267,17 @@ class TopUpRefundWorkflowTest {
                 history("funding-declined-before-refund.json"), TopUpWorkflowImpl.class);
         WorkflowReplayer.replayWorkflowExecution(
                 history("funded-before-refund.json"), TopUpWorkflowImpl.class);
+    }
+
+    /**
+     * The saga's own path, recorded (S-21.13): refund, REFUNDED, release, then the 30-day watch. A
+     * change that reorders the compensations, or adds a command, fails here before it can strand a
+     * workflow in flight.
+     */
+    @Test
+    void theSagasRefundStillReplays() throws Exception {
+        WorkflowReplayer.replayWorkflowExecution(
+                history("refunded-by-saga.json"), TopUpWorkflowImpl.class);
     }
 
     /** A Top-up whose card was charged: the workflow goes on to FundWallet. */

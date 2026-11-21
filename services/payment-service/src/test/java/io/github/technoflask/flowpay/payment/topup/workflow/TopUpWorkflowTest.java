@@ -210,7 +210,7 @@ class TopUpWorkflowTest {
         assertThat(payments.cancels).hasSize(1);
         assertThat(payments.cancels.getFirst().paymentIntentId()).isEqualTo(pi);
         assertThat(payments.cancels.getFirst().at() - started)
-                .isGreaterThanOrEqualTo(TopUpWorkflowImpl.PAYMENT_WINDOW.toMillis());
+                .isGreaterThanOrEqualTo(PaymentSettlement.PAYMENT_WINDOW.toMillis());
         assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUp.id()));
         assertThat(topUps.moves).containsExactly("awaitPayment " + pi, "cancel");
         assertThat(wallet.fundWallets).isEmpty();
@@ -310,6 +310,23 @@ class TopUpWorkflowTest {
         assertThat(output.getAll()).contains("Stripe refused to create its PaymentIntent");
     }
 
+    /**
+     * Releasing the Funding finds money in the Wallet: a broken invariant, so a human is told and
+     * the Top-up still ends as Stripe said (S-21.13).
+     */
+    @Test
+    void aReleaseThatFindsTheFundingCompletedAlerts(CapturedOutput output) {
+        wallet.cancelFundingOutcome = CancelFundingResult.Outcome.COMPLETED;
+        TopUp topUp = topUp("500.00");
+        saga.startOrAttach(topUp, WAIT);
+
+        awaitClose(topUp);
+
+        assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUp.id()));
+        assertThat(topUps.moves).endsWith("cancel");
+        assertThat(output.getAll()).contains("releasing its Funding found it COMPLETED");
+    }
+
     private TopUpWorkflow workflow(TopUp topUp) {
         return client.newWorkflowStub(TopUpWorkflow.class, topUp.id().toString());
     }
@@ -360,10 +377,27 @@ class TopUpWorkflowTest {
             return fundWalletResult;
         }
 
+        /** Overrides what Cancel Funding finds; unset, it answers like wallet-service. */
+        volatile CancelFundingResult.@Nullable Outcome cancelFundingOutcome;
+
+        /**
+         * Like wallet-service: a Pending Funding is cancelled, and one a FundWallet declined stays
+         * DECLINED.
+         */
         @Override
         public CancelFundingResult cancelFunding(CancelFundingRequest request) {
             cancelFundings.add(request);
-            return new CancelFundingResult(CancelFundingResult.Outcome.CANCELLED);
+            CancelFundingResult.Outcome scripted = cancelFundingOutcome;
+            if (scripted != null) {
+                return new CancelFundingResult(scripted);
+            }
+            boolean declined =
+                    !fundWallets.isEmpty()
+                            && fundWalletResult.outcome() == FundWalletResult.Outcome.DECLINED;
+            return new CancelFundingResult(
+                    declined
+                            ? CancelFundingResult.Outcome.DECLINED
+                            : CancelFundingResult.Outcome.CANCELLED);
         }
     }
 

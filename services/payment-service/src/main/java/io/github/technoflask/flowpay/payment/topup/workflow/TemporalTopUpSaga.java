@@ -21,6 +21,7 @@ import io.temporal.client.WorkflowException;
 import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowServiceException;
+import io.temporal.client.WorkflowUpdateException;
 import io.temporal.client.WorkflowUpdateHandle;
 import io.temporal.client.WorkflowUpdateStage;
 import io.temporal.client.WorkflowUpdateTimeoutOrCancelledException;
@@ -158,6 +159,28 @@ class TemporalTopUpSaga implements TopUpSaga {
             return false;
         } catch (WorkflowServiceException e) {
             throw new UnavailableException("Temporal could not take the signal", e);
+        }
+    }
+
+    /**
+     * An Update, so the workflow's validator rejects it unless the refund is held, and the call
+     * returns once the row has moved. A rejected Update and a closed workflow both mean "not
+     * holding".
+     */
+    @Override
+    public boolean decideHeldRefund(UUID topUpId, HeldRefundDecision decision) {
+        TopUpWorkflow workflow = client.newWorkflowStub(TopUpWorkflow.class, topUpId.toString());
+        try {
+            switch (decision) {
+                case RETRY -> workflow.retryRefund();
+                case SETTLE_MANUALLY -> workflow.settleRefundManually();
+            }
+            return true;
+        } catch (WorkflowUpdateException | WorkflowNotFoundException e) {
+            log.info("Top-up {} isn't holding a refund: {}", topUpId, e.getMessage());
+            return false;
+        } catch (WorkflowServiceException e) {
+            throw new UnavailableException("Temporal could not take the decision", e);
         }
     }
 

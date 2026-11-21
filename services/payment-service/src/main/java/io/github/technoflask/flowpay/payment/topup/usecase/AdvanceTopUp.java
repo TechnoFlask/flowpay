@@ -6,6 +6,7 @@ import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository.Written;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.time.Clock;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Service;
  * run again, since an activity runs at least once:
  *
  * <ul>
- *   <li>the row is in {@code from}: it moves (a guarded update);
+ *   <li>the row is in {@code from} (or one of them): it moves (a guarded update);
  *   <li>it is already in the target state: a retry of a move that worked, so nothing to do;
  *   <li>anything else is a broken invariant: {@link TopUpStateConflictException}.
  * </ul>
@@ -69,10 +70,36 @@ public class AdvanceTopUp {
 
     /**
      * The card was charged but FundWallet declined; {@code reason} is wallet-service's code.
-     * Written before the refund is asked for (S-21.1).
+     * Written before the refund is asked for (S-21.1). Also an operator's retry of a held refund
+     * (S-21.14).
      */
     public void refunding(UUID id, String reason) {
-        move(id, TopUpState.PAID, TopUpState.REFUNDING, Written.walletDeclineReason(reason));
+        move(
+                id,
+                List.of(TopUpState.PAID, TopUpState.REFUND_NEEDS_ATTENTION),
+                TopUpState.REFUNDING,
+                Written.walletDeclineReason(reason));
+    }
+
+    /**
+     * The refund broke in a way nobody planned for, and waits for an operator (S-21.14). From
+     * REFUNDING, or from PAID when the very first move is what broke.
+     */
+    public void needsAttention(UUID id, String reason) {
+        move(
+                id,
+                List.of(TopUpState.REFUNDING, TopUpState.PAID),
+                TopUpState.REFUND_NEEDS_ATTENTION,
+                Written.walletDeclineReason(reason));
+    }
+
+    /** An operator paid the Customer back outside Stripe while the refund was held (S-21.14). */
+    public void refundedManually(UUID id) {
+        move(
+                id,
+                TopUpState.REFUND_NEEDS_ATTENTION,
+                TopUpState.REFUNDED_MANUALLY,
+                Written.nothing());
     }
 
     /** Stripe says the refund succeeded (S-21.6). */
@@ -99,11 +126,21 @@ public class AdvanceTopUp {
     }
 
     private void move(UUID id, TopUpState from, TopUpState to, Written written) {
-        if (!from.canMoveTo(to)) {
-            throw new IllegalArgumentException("A Top-up never moves from " + from + " to " + to);
+        move(id, List.of(from), to, written);
+    }
+
+    /** Tries each state it may come from in turn; the guard lets at most one of them match. */
+    private void move(UUID id, List<TopUpState> froms, TopUpState to, Written written) {
+        for (TopUpState from : froms) {
+            if (!from.canMoveTo(to)) {
+                throw new IllegalArgumentException(
+                        "A Top-up never moves from " + from + " to " + to);
+            }
         }
-        if (topUps.move(id, from, to, written, Timestamps.now(clock))) {
-            return;
+        for (TopUpState from : froms) {
+            if (topUps.move(id, from, to, written, Timestamps.now(clock))) {
+                return;
+            }
         }
         TopUp current = topUps.find(id).orElseThrow(() -> new TopUpNotFoundException(id));
         if (current.state() != to || !wasWritten(written, current)) {

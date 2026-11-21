@@ -82,6 +82,16 @@ public class TopUpActivitiesImpl implements TopUpActivities {
         guarded(() -> advance.disputed(topUpId));
     }
 
+    @Override
+    public void needsAttention(UUID topUpId, String walletDeclineReason) {
+        guarded(() -> advance.needsAttention(topUpId, walletDeclineReason));
+    }
+
+    @Override
+    public void refundedManually(UUID topUpId) {
+        guarded(() -> advance.refundedManually(topUpId));
+    }
+
     private static void guarded(Runnable move) {
         try {
             move.run();

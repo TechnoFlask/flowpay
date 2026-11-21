@@ -13,12 +13,12 @@ import org.jspecify.annotations.Nullable;
  *
  * @param state {@code CREATED}, {@code REFUSED}, {@code FAILED}, {@code AWAITING_PAYMENT}, {@code
  *     PAID}, {@code FUNDED}, {@code CANCELLED}, {@code REFUNDING}, {@code REFUNDED}, {@code
- *     REFUND_FAILED}, {@code REFUNDED_MANUALLY} or {@code DISPUTED}
+ *     REFUND_FAILED}, {@code REFUNDED_MANUALLY}, {@code DISPUTED} or {@code REFUND_NEEDS_ATTENTION}
  * @param walletDeclineReason why the Wallet said no, wallet-service's code ({@code WALLET_…}):
  *     before the charge (REFUSED) or after it (the refund states, S-21.2); else null
  * @param failureCode our code when we failed the Customer: {@value #FAILURE_CODE} for a Failed
- *     Top-up (S-20.6), {@value #REFUND_FAILURE_CODE} for a refund that failed, meaning "your money
- *     is with us; contact support" (S-21.3); else null
+ *     Top-up (S-20.6), {@value #REFUND_FAILURE_CODE} for a refund that failed or is held for an
+ *     operator, meaning "your money is with us; contact support" (S-21.3, S-21.14); else null
  * @param clientSecret for Stripe's Payment Element, while the Top-up awaits payment; else null.
  *     Shown only to the owner and never stored by FlowPay (S-19.8)
  */
@@ -67,7 +67,7 @@ public record TopUpResponse(
     private static @Nullable String failureCode(TopUpState state) {
         return switch (state) {
             case FAILED -> FAILURE_CODE;
-            case REFUND_FAILED -> REFUND_FAILURE_CODE;
+            case REFUND_FAILED, REFUND_NEEDS_ATTENTION -> REFUND_FAILURE_CODE;
             default -> null;
         };
     }

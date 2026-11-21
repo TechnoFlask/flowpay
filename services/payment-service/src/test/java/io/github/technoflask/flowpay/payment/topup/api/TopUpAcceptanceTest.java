@@ -17,6 +17,7 @@ import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.Paymen
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import io.temporal.client.WorkflowClient;
+import io.temporal.failure.ApplicationFailure;
 import io.temporal.spring.boot.ActivityImpl;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -496,9 +497,16 @@ class TopUpAcceptanceTest {
             return "re_" + topUpId.replace("-", "");
         }
 
+        /** Refunds for these Top-ups break in a way no code plans for, until removed (S-21.14). */
+        final Set<UUID> brokenRefunds = ConcurrentHashMap.newKeySet();
+
         /** Pending until the test delivers Stripe's webhook for it. */
         @Override
         public Refund refund(UUID topUpId, String paymentIntentId) {
+            if (brokenRefunds.contains(topUpId)) {
+                throw ApplicationFailure.newNonRetryableFailure(
+                        "Stripe answered nonsense", "SomethingNobodyExpected");
+            }
             return new Refund(refundId(topUpId.toString()), RefundStatus.PENDING, null);
         }
 

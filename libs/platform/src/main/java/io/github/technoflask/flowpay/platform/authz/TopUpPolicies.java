@@ -12,6 +12,15 @@ final class TopUpPolicies {
      * role gate reveals nothing about the Top-up, so anyone else is forbidden (403), not concealed.
      */
     static Decision settleManually(AuthzContext context) {
+        return opsOnly(context);
+    }
+
+    /** Only {@code ops} may retry a refund held for an operator (S-21.14); the same role gate. */
+    static Decision retryRefund(AuthzContext context) {
+        return opsOnly(context);
+    }
+
+    private static Decision opsOnly(AuthzContext context) {
         return context.subject().hasRole(OPS)
                 ? Decision.allow()
                 : Decision.forbid("PAYMENT_OPS_ONLY");

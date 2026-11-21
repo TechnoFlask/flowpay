@@ -1,7 +1,6 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletResult;
@@ -16,7 +15,6 @@ import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.Fa
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.FakeWallet;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.RecordingTopUps;
 import io.temporal.client.WorkflowClient;
-import io.temporal.client.WorkflowFailedException;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.testing.WorkflowReplayer;
@@ -30,7 +28,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -112,25 +109,6 @@ class TopUpRefundWorkflowTest {
         assertThat(payments.refundsAtStripe).hasSize(1);
         assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUp.id()));
         assertThat(output.getAll()).doesNotContain("releasing its Funding found it");
-    }
-
-    /**
-     * A compensation that breaks an invariant stops the saga where it is, so nothing after it runs
-     * on a state nobody understands, and the workflow fails as it would anywhere else, rather than
-     * hanging on a workflow task that can't complete. This also shows the order: the refund ran
-     * first, and the release never ran.
-     */
-    @Test
-    @Timeout(30)
-    void aCompensationThatBreaksStopsTheSagaAndFailsTheWorkflow() {
-        payments.refundFailureType = "SomethingNobodyExpected";
-        TopUp topUp = paid();
-
-        assertThatThrownBy(() -> awaitClose(topUp)).isInstanceOf(WorkflowFailedException.class);
-
-        assertThat(payments.refundCalls).hasSize(1);
-        assertThat(wallet.cancelFundings).isEmpty();
-        assertThat(topUps.moves).last().isEqualTo("refunding " + DECLINE);
     }
 
     /** The reply to the refund is lost and the activity retried: Stripe still holds one refund. */

@@ -8,7 +8,7 @@ Designed in the #51 session (S-19). The migration is [V2__top_up.sql](../src/mai
 |---|---|
 | `top_up` | One row per card top-up: who (`customer_id`), how much, the client's `idempotency_key`, its `state`, the refusal reason or Stripe's `payment_intent_id`. The `client_secret` is never stored (S-19.8). |
 
-The request handler inserts the row (CREATED); the workflow's activities move it, one guarded update per transition (`WHERE state = :from`). States: CREATED → REFUSED | FAILED | AWAITING_PAYMENT; AWAITING_PAYMENT → PAID | CANCELLED; PAID → FUNDED | REFUNDING; REFUNDING → REFUNDED | REFUND_FAILED | DISPUTED; REFUNDED → REFUND_FAILED; REFUND_FAILED → REFUNDED_MANUALLY. FAILED and CANCELLED came with #52 (S-20.5, S-20.7); the refund states with #53 (S-21).
+The request handler inserts the row (CREATED); the workflow's activities move it, one guarded update per transition (`WHERE state = :from`). States: CREATED → REFUSED | FAILED | AWAITING_PAYMENT; AWAITING_PAYMENT → PAID | CANCELLED; PAID → FUNDED | REFUNDING | REFUND_NEEDS_ATTENTION; REFUNDING → REFUNDED | REFUND_FAILED | DISPUTED | REFUND_NEEDS_ATTENTION; REFUND_NEEDS_ATTENTION → REFUNDING | REFUNDED_MANUALLY; REFUNDED → REFUND_FAILED; REFUND_FAILED → REFUNDED_MANUALLY. FAILED and CANCELLED came with #52 (S-20.5, S-20.7); the refund states with #53 (S-21, S-21.14).
 
 A CREATED row whose workflow never started (the process died between the insert and the start, and the client never retried) stays as it is: no Funding, no charge, nobody can see it (S-19.3).
 
@@ -20,6 +20,7 @@ Designed in the #53 session (S-21). The migration is [V4__refund.sql](../src/mai
 - `refund_id`: Stripe's Refund (`re_…`), written with the refund's outcome. Required on REFUNDED; REFUND_FAILED may lack it (Stripe refused to create one).
 - Two writers move a Top-up besides the workflow: the webhook moves REFUNDED → REFUND_FAILED for a `refund.failed` after the workflow closed (S-21.10), and the `ops` endpoint moves REFUND_FAILED → REFUNDED_MANUALLY (S-21.9). Both use the same guarded update.
 - `payment_event.outcome` gains `REFUND_FAILED_LATE`.
+- [V5__refund_needs_attention.sql](../src/main/resources/db/migration/V5__refund_needs_attention.sql) adds REFUND_NEEDS_ATTENTION (S-21.14): a refund that broke, held by its workflow for an operator. It has a decline reason and a PaymentIntent, and no refund id. Its workflow is still open, so only the workflow moves it, also when `ops` decides: the endpoints send the decision as a Temporal Update. The constraint names are unchanged.
 
 ## M3: Stripe events (#52)
 

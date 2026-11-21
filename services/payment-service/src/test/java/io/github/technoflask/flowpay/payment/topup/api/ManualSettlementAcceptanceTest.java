@@ -95,7 +95,7 @@ class ManualSettlementAcceptanceTest {
         assertThat(topUps.find(id).orElseThrow().state()).isEqualTo(TopUpState.REFUND_FAILED);
     }
 
-    /** Only a Top-up whose refund failed owes the Customer money. */
+    /** Only a Top-up whose refund failed (or is held) owes the Customer money. */
     @Test
     void anyOtherStateIsAConflict() {
         UUID id = topUpIn(TopUpState.REFUNDED);
@@ -104,7 +104,7 @@ class ManualSettlementAcceptanceTest {
 
         assertThat(conflict.status()).isEqualTo(409);
         assertThat(json(conflict).get("code").asString())
-                .isEqualTo(ManualSettlementController.NOT_REFUND_FAILED);
+                .isEqualTo(ManualSettlementController.NOT_SETTLEABLE);
         assertThat(topUps.find(id).orElseThrow().state()).isEqualTo(TopUpState.REFUNDED);
     }
 

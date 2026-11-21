@@ -9,27 +9,33 @@ import java.util.UUID;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** {@link Action#SETTLE_TOP_UP_MANUALLY} as a decision table (ADR-0010). */
+/**
+ * {@link Action#SETTLE_TOP_UP_MANUALLY} and {@link Action#RETRY_TOP_UP_REFUND} as a decision table
+ * (ADR-0010): both are the same {@code ops} gate.
+ */
 class TopUpPoliciesTest {
 
-    @ParameterizedTest(name = "roles {0}: {1}")
+    @ParameterizedTest(name = "{0}, roles {1}: {2}")
     @CsvSource({
-        "ops,          ALLOW,",
-        "customer;ops, ALLOW,",
+        "SETTLE_TOP_UP_MANUALLY, ops,          ALLOW,",
+        "SETTLE_TOP_UP_MANUALLY, customer;ops, ALLOW,",
         // The Top-up's own Customer may not mark their refund paid either.
-        "customer,     FORBID, PAYMENT_OPS_ONLY",
-        "'',           FORBID, PAYMENT_OPS_ONLY",
+        "SETTLE_TOP_UP_MANUALLY, customer,     FORBID, PAYMENT_OPS_ONLY",
+        "SETTLE_TOP_UP_MANUALLY, '',           FORBID, PAYMENT_OPS_ONLY",
+        "RETRY_TOP_UP_REFUND,    ops,          ALLOW,",
+        "RETRY_TOP_UP_REFUND,    customer,     FORBID, PAYMENT_OPS_ONLY",
+        "RETRY_TOP_UP_REFUND,    '',           FORBID, PAYMENT_OPS_ONLY",
     })
-    void settleManually(String roles, String outcome, String reason) {
+    void opsOnly(Action action, String roles, String outcome, String reason) {
         Set<String> roleSet = roles.isEmpty() ? Set.of() : Set.of(roles.split(";"));
         AuthzContext context =
                 new AuthzContext(
                         new Subject(UUID.randomUUID(), roleSet),
-                        Action.SETTLE_TOP_UP_MANUALLY,
+                        action,
                         new TopUpResource(UUID.randomUUID()),
                         new Environment(Instant.parse("2026-11-21T10:00:00Z"), null));
 
-        Decision decision = Action.SETTLE_TOP_UP_MANUALLY.policy().evaluate(context);
+        Decision decision = action.policy().evaluate(context);
 
         if (outcome.equals("ALLOW")) {
             assertThat(decision).isInstanceOf(Decision.Allow.class);

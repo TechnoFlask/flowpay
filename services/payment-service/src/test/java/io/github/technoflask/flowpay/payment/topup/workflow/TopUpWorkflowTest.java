@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -380,6 +381,9 @@ class TopUpWorkflowTest {
         /** Overrides what Cancel Funding finds; unset, it answers like wallet-service. */
         volatile CancelFundingResult.@Nullable Outcome cancelFundingOutcome;
 
+        /** Cancel Funding fails non-retryable with this type, as no wallet-service answer would. */
+        volatile @Nullable String cancelFundingFailureType;
+
         /**
          * Like wallet-service: a Pending Funding is cancelled, and one a FundWallet declined stays
          * DECLINED.
@@ -387,6 +391,10 @@ class TopUpWorkflowTest {
         @Override
         public CancelFundingResult cancelFunding(CancelFundingRequest request) {
             cancelFundings.add(request);
+            String failure = cancelFundingFailureType;
+            if (failure != null) {
+                throw ApplicationFailure.newNonRetryableFailure("wallet-service broke", failure);
+            }
             CancelFundingResult.Outcome scripted = cancelFundingOutcome;
             if (scripted != null) {
                 return new CancelFundingResult(scripted);
@@ -521,6 +529,21 @@ class TopUpWorkflowTest {
 
         final List<String> moves = new CopyOnWriteArrayList<>();
 
+        /**
+         * Moves, by name, that fail non-retryable (a state conflict, as a broken invariant would),
+         * until removed.
+         */
+        final Set<String> broken = ConcurrentHashMap.newKeySet();
+
+        private void attempt(String name, String move) {
+            if (broken.contains(name)) {
+                throw ApplicationFailure.newNonRetryableFailure(
+                        "The row isn't where " + name + " expects it",
+                        TopUpActivitiesImpl.TOP_UP_STATE_CONFLICT);
+            }
+            moves.add(move);
+        }
+
         @Override
         public void refuse(UUID topUpId, String reason) {
             moves.add("refuse " + reason);
@@ -553,7 +576,7 @@ class TopUpWorkflowTest {
 
         @Override
         public void refunding(UUID topUpId, String walletDeclineReason) {
-            moves.add("refunding " + walletDeclineReason);
+            attempt("refunding", "refunding " + walletDeclineReason);
         }
 
         @Override
@@ -574,6 +597,16 @@ class TopUpWorkflowTest {
         @Override
         public void disputed(UUID topUpId) {
             moves.add("disputed");
+        }
+
+        @Override
+        public void needsAttention(UUID topUpId, String walletDeclineReason) {
+            attempt("needsAttention", "needsAttention " + walletDeclineReason);
+        }
+
+        @Override
+        public void refundedManually(UUID topUpId) {
+            attempt("refundedManually", "refundedManually");
         }
     }
 }

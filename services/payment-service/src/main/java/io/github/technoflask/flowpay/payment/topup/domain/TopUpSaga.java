@@ -45,6 +45,23 @@ public interface TopUpSaga {
             String refundId,
             @Nullable String failureReason);
 
+    /**
+     * Gives the Top-up's workflow an operator's decision for a refund it holds
+     * REFUND_NEEDS_ATTENTION (S-21.14), and waits until the workflow has moved the row.
+     *
+     * @return false if the workflow isn't holding a refund (or isn't running): nothing was done
+     * @throws UnavailableException if the workflow engine can't be reached; worth retrying
+     */
+    boolean decideHeldRefund(UUID topUpId, HeldRefundDecision decision);
+
+    /** What an operator may decide for a held refund. */
+    enum HeldRefundDecision {
+        /** Back to REFUNDING, and the refund runs again. */
+        RETRY,
+        /** The Customer was paid outside Stripe: REFUNDED_MANUALLY. */
+        SETTLE_MANUALLY
+    }
+
     /** The workflow engine can't be reached right now. */
     class UnavailableException extends RuntimeException {
         public UnavailableException(String message, Throwable cause) {

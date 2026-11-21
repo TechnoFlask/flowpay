@@ -42,8 +42,12 @@ Stripe says the refund succeeded. Not quite final: a card's bank can still retur
 **Refund Failed**:
 The refund came back to our Stripe balance (a closed or lost card, the bank declining it), was cancelled from Stripe's dashboard, or Stripe wouldn't make it. We owe the Customer; they see `PAYMENT_REFUND_FAILED`, "contact support". Stripe's own reason is for the operator only.
 
+**Refund Needs Attention**:
+The refund broke in a way nobody planned for (a bug, a broken invariant), so the workflow holds the Top-up for an operator instead of closing on it, alerting every day. The Customer sees `PAYMENT_REFUND_FAILED`, "contact support", as for a Refund Failed. `ops` either retries the refund once the cause is fixed (`POST /v1/top-ups/{id}/refund-retry`; back to Refunding) or pays the Customer by hand (`POST /v1/top-ups/{id}/manual-settlement`; Refunded Manually).
+_Avoid_: Stuck, Errored
+
 **Refunded Manually**:
-An operator (`ops`) recorded that a failed refund was paid back outside Stripe.
+An operator (`ops`) recorded that a Customer whose refund failed, or was held for attention, was paid back outside Stripe.
 
 **Disputed (Top-up)**:
 The Customer disputed the charge with their bank before we could refund it, so no refund was made: the dispute is already bringing the money back. Nobody pays the Customer by hand.

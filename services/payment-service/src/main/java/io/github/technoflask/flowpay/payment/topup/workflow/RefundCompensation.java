@@ -26,6 +26,9 @@ import org.slf4j.Logger;
  *   <li>REFUNDED, or REFUND_FAILED and an alert.
  * </ol>
  *
+ * <p>Each named outcome ends inside it. Anything else (an activity failing in a way nobody planned
+ * for) is thrown, and {@link RefundAttention} holds the Top-up for an operator (S-21.14).
+ *
  * <p>{@link #compensate} ends there, so the saga can go on to the next compensation. A succeeded
  * refund can still fail later, so the workflow then calls {@link #watchForLateFailure}: aftercare,
  * not part of undoing the charge.
@@ -52,6 +55,14 @@ final class RefundCompensation {
     /** Refunds the charge on {@code paymentIntentId} and records how the refund ended. */
     void compensate(UUID topUpId, String paymentIntentId, String walletDeclineReason) {
         topUps.refunding(topUpId, walletDeclineReason);
+        refund(topUpId, paymentIntentId);
+    }
+
+    /**
+     * Steps 2 to 4, for a Top-up already REFUNDING: what an operator's retry runs again after
+     * {@link RefundAttention} has moved the row back (S-21.14).
+     */
+    void refund(UUID topUpId, String paymentIntentId) {
         Refund requested = request(topUpId, paymentIntentId);
         if (requested == null) {
             return;

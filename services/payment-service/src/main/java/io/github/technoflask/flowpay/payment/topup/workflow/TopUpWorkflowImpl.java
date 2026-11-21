@@ -32,14 +32,19 @@ import org.slf4j.Logger;
  *       <td>declined: REFUSED, nothing to undo</td></tr>
  *   <tr><td>Create the PaymentIntent</td><td>none: no money moved</td>
  *       <td>Stripe refuses: compensate, FAILED</td></tr>
- *   <tr><td>The Customer pays ({@link PaymentSettlement})</td><td>{@link RefundCompensation}
- *       </td><td>cancelled: compensate, CANCELLED</td></tr>
+ *   <tr><td>The Customer pays ({@link PaymentSettlement})</td><td>{@link RefundAttention}
+ *       around {@link RefundCompensation}</td><td>cancelled: compensate, CANCELLED</td></tr>
  *   <tr><td>FundWallet, the pivot</td><td>none: last step</td>
  *       <td>declined: compensate (refund, then release), then watch the refund</td></tr>
  * </table>
  *
  * <p>Only a business "no" compensates. An outage is retried until it passes (ADR-0013), so {@code
  * saga.compensate()} is called on named outcomes only, never from a catch-all.
+ *
+ * <p>A compensation that breaks never closes the workflow on a half-undone Top-up (S-21.14): the
+ * refund holds REFUND_NEEDS_ATTENTION until an operator retries it or settles it by hand ({@link
+ * #retryRefund}, {@link #settleRefundManually}), and the release fails the workflow task, so the
+ * workflow stays open until a fix or a reset.
  *
  * <p>Deterministic, as every workflow must be: no clock, no random ids, no I/O here. Everything
  * that touches the world is an activity, and its result is recorded in the workflow's history, so a
@@ -61,6 +66,9 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
      */
     static final String FUNDING_DECLINED_AFTER_PAYMENT = "FundingDeclinedAfterPayment";
 
+    /** Why an operator's Update was rejected: the refund isn't held (S-21.14). */
+    static final String NOT_HOLDING = "The refund isn't waiting for an operator";
+
     /** The {@link Workflow#getVersion} change id for the refund on a declined Funding (S-21.11). */
     static final String REFUND_ON_DECLINE = "refund-on-decline";
 
@@ -74,11 +82,12 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
     private final RefundNews refundNews = new RefundNews();
     private final FundingRelease fundingRelease = new FundingRelease(wallet);
     private final RefundCompensation refund = new RefundCompensation(payments, topUps, refundNews);
+    private final RefundAttention refundAttention = new RefundAttention(refund, topUps);
 
     /**
      * Sequential, in reverse order of registration, and stopping at the first compensation that
-     * throws: each one handles its own business failures, so a throw is a broken invariant, and the
-     * workflow fails on it as it would anywhere else.
+     * throws. Neither is meant to: the refund holds for an operator instead, and the release's
+     * throw fails the workflow task, which stops everything until a fix (S-21.14).
      */
     private final Saga saga = new Saga(new Saga.Options.Builder().build());
 
@@ -123,7 +132,7 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
         topUps.paid(id);
         saga.addCompensation(
                 () ->
-                        refund.compensate(
+                        refundAttention.compensate(
                                 id,
                                 intent.id(),
                                 Objects.requireNonNull(
@@ -176,6 +185,26 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
     }
 
     @Override
+    public void retryRefund() {
+        refundAttention.decide(RefundAttention.Choice.RETRY);
+    }
+
+    @Override
+    public void validateRetryRefund() {
+        requireHeldRefund();
+    }
+
+    @Override
+    public void settleRefundManually() {
+        refundAttention.decide(RefundAttention.Choice.SETTLE_MANUALLY);
+    }
+
+    @Override
+    public void validateSettleRefundManually() {
+        requireHeldRefund();
+    }
+
+    @Override
     public @Nullable String clientSecret() {
         return payment.clientSecret();
     }
@@ -198,6 +227,13 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
                 return null;
             }
             throw e;
+        }
+    }
+
+    /** An operator's decision is only taken for a held refund; the Update is rejected otherwise. */
+    private void requireHeldRefund() {
+        if (!refundAttention.isAwaitingOps()) {
+            throw new IllegalStateException(NOT_HOLDING);
         }
     }
 

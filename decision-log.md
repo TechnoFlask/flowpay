@@ -58,6 +58,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.28 | S-18.4: FundWallet answers a Cancelled Funding as declined | The use case returns a third result, `FundWallet.Cancelled` (I-20.11); the activity adapter throws a non-retryable `FundingCancelled` failure instead of answering DECLINED (S-18.4 amended, I-20.17) | **Claude, 2026-11-20**: a Cancelled Funding has no decline reason, so `Declined` would carry an invalid shape. The contract mapping S-18.4 describes still happens, one layer up. |
 | 0.29 | Issue #51: "currency from the Wallet" | payment-service can't read a Wallet, so the currency is a constant, `TopUp.CURRENCY = INR` (every Wallet is INR, S-16.16); the request has no currency field. A Wallet in another currency would get a non-retryable `INVALID_FUNDING_REQUEST` from Open Funding (I-21.2) | **Fixed** (you, 2026-11-20: "a single source of truth, not magic strings"; option A): the client names the currency, as for a Transfer, and wallet-service, the only record of the Wallet's currency, checks it. `TopUp.CURRENCY` removed; the minimum is `TopUp.minimumFor(Currency)`, an exhaustive switch; V2's CHECK no longer copies the ₹100; the refusal wording switch is gone (I-21.12). |
 | 0.30 | 0.19: one fact, one answer: "no Wallet" is 409 `WALLET_NOT_PROVISIONED` | A top-up by a Customer with no Wallet is Refused like any Open Funding decline, so `POST /v1/top-ups` answers 422 `WALLET_NOT_PROVISIONED`, not 409 (S-19.6, I-21.5) | **Fixed** (you, 2026-11-20, on Claude's recommendation): 409. Still recorded as REFUSED with `topUpId` in the body; only the status follows 0.19. The code is one constant, `OpenFundingResult.WALLET_NOT_PROVISIONED` in the shared contract, used by both services (I-21.12). |
+| 0.31 | ADR-0012: services' domain codes are "prefixed by their context"; the platform's own codes are listed | The `ops` gate's deny reason, which is also the 403 problem's `code`, is `OPS_ONLY`: no prefix, and not in ADR-0012's platform list (I-23.7) | **Fixed** (you, 2026-11-21): renamed `PAYMENT_OPS_ONLY`, prefixed by the context whose action it gates, like every service code. ADR-0012 unchanged. A future `ops` action elsewhere gets its own context's code. |
 
 ---
 
@@ -984,6 +985,85 @@ Already decided before this session and not reopened: S-16.9 (5-minute timeout, 
 
 **S-20.8 Webhook outcomes: bad or old signature → 400, nothing signalled; a PaymentIntent event with no `top_up_id`, or for a Top-up we don't have → log, 200; mismatch → S-20.2; consistent → signal, 200; workflow already closed → read the row: agrees with the event → 200, contradicts → 200 + alert; Temporal unreachable → 503 so Stripe retries. Every event answered 200 is written to the event log (`evt_` primary key, `ON CONFLICT DO NOTHING`), extending S-16.11's "after a successful signal" to mismatches and unknown Top-ups: it's an audit trail.**
 - Who: Claude (assembled from S-16.10/S-16.11 and the answers above); you approved the whole design ("lgtm").
+
+## S-21. Refund on a declined Funding (#53)
+
+Already decided before this session and not reopened (ADR-0013, #53's scope): only a business Declined from FundWallet triggers a refund; infrastructure failures are retried and alerted, never compensated; the refund is an activity idempotent on a key from the top-up id; workflow changes are guarded with `Workflow.getVersion`. FundWallet answering DECLINED has already ended the Funding in wallet-service, so the refund is the only compensation left.
+
+**S-21.1 New Top-up states: PAID → REFUNDING → REFUNDED | REFUND_FAILED. REFUNDING is written before the refund is requested from Stripe. Only PAID can move to REFUNDING; a FUNDED Top-up never does (money in the Wallet coming back is a dispute, #54, or out of scope). V3 migration adds the states to `ck_top_up_state`; V2 is not edited, though unmerged, since local databases already hold its checksum.**
+- Why an in-between state (you): without it the Top-up stays PAID, and GET tells the Customer "charged, on its way to your Wallet" for the days a refund can take.
+- Why written before the Stripe call (Claude): Temporal makes either order crash-safe; this one means our row never claims less than is happening.
+- Name: you proposed REFUNDING or REFUND_IN_PROGRESS; REFUNDING (Claude) matches the other states, short words about the money (PAID, FUNDED), and the verb form already says "in progress".
+- Who: you (the state, the transitions, shown in the API); Claude (the name, the write order, V3 over editing V2).
+
+**S-21.2 `refusalReason` / `refusal_reason` is renamed `walletDeclineReason` / `wallet_decline_reason`, and holds wallet-service's `WALLET_…` code whenever the Wallet said no: REFUSED (before the charge), REFUNDING, REFUNDED and REFUND_FAILED (after it). The check becomes: a reason ⇔ state in (REFUSED, REFUNDING, REFUNDED, REFUND_FAILED).**
+- Why tell the Customer (you): a charge coming back with no reason reads as a bug; give an accurate reason without exposing internals. Claude: the `WALLET_…` codes are already that, ADR-0012's public codes, shown for REFUSED today.
+- Why one field named for its source (Claude, after you asked for something better than a separate field): the state says what happened, the field says why the Wallet said no. A separate `refundReason` would carry the same codes from the same source, and every client would need a table of which field to read per state; reusing `refusalReason` would say "refused" for a Top-up that wasn't. The rename is free while M3 is unmerged.
+- Rejected: a separate refund reason field; reusing `refusalReason` as named.
+- Who: you (show a reason, a separate field or better); Claude (the rename and the constraint).
+
+**S-21.3 A REFUND_FAILED Top-up shows `failureCode: PAYMENT_REFUND_FAILED`: our code, meaning "your money is with us; contact support". Stripe's `failure_reason` goes into the alert only, never the API. No support system is built; the code is the contract a client would map to a "contact support" screen.**
+- When a refund really fails (Claude, you asked whether Stripe being down is one): it isn't; that's infrastructure, retried for as long as it takes under the same idempotency key. REFUND_FAILED is Stripe accepting the refund and the card network returning it, usually days later: the card closed, cancelled, lost or stolen since the charge; the issuer declining the credit; rarely our Stripe balance too low. Stripe sends `refund.failed` and the money lands back in our Stripe balance. Retrying fails the same way, so it ends with a human, who pays the Customer some other way.
+- Why the Customer sees it (you, Claude agreeing): we owe them money and they must act; showing REFUNDING would have them wait for money that never arrives.
+- Why our code, not Stripe's reason (Claude): `failureCode` already means "we failed you" (`PAYMENT_TOP_UP_FAILED`, S-20.6); Stripe's vocabulary stays behind the adapter so the API survives a provider change; `lost_or_stolen_card` is a fraud signal, not Customer text.
+- Who: you (our own "contact support" code, no support system); Claude (when refunds fail, `failureCode` reuse, Stripe's reason internal only).
+- Interview: *"The card was charged, the Wallet refused, and the refund failed. Where is the money, and what do you do?"*
+
+**S-21.4 The `Refund` activity (in `PaymentActivities`) refunds the PaymentIntent in full with idempotency key `refund-<topUpId>`. If Stripe answers that the charge is already refunded, the activity looks up the existing refund on the PaymentIntent and the workflow adopts it: it waits for that refund's final state as if it had created it (S-21.6). The Top-up becomes REFUNDED only when a refund succeeds.**
+- Why the prefix (Claude, your key): Stripe's idempotency keys are account-wide; the bare top-up id is already the PaymentIntent's key, and reusing it on another endpoint with other parameters is an idempotency error, which would read as a refusal.
+- Why no double refund after Stripe forgets the key at 24 h (Claude): the refund is always the full amount, and Stripe won't refund more than was charged; a second request fails "already refunded" and is adopted. The money rule is the real guard; the key saves a round trip inside 24 h.
+- Why adopt, not jump to REFUNDED (Claude correcting your "already refunded → REFUNDED"): "already refunded" means a refund exists, not that it reached the card. A dashboard refund (after #52's "refund it by hand" alert) can still be pending or fail days later.
+- Who: you (the key, already refunded ends well); Claude (why the prefix, the 24 h guard, adopt and wait).
+
+**S-21.5 Stripe refusing to create the refund: a disputed charge → REFUNDING → DISPUTED, no refund, an alert that says not to pay out by hand; any other refusal (our request wrong, a bug) is non-retryable → REFUND_FAILED with an alert (S-21.3). DISPUTED is a new final Top-up state, the end of the Top-up's own story; #54's dispute workflow owns the money from there. It keeps `walletDeclineReason`, no `failureCode`. S-21.2's check adds DISPUTED.**
+- Why not "contact support" for a dispute (Claude pushed back on your "customer support"): the money isn't stuck, the Customer's bank is already pulling it back; a support payout plus a won dispute pays them twice, and `PAYMENT_REFUND_FAILED` would mislead them.
+- Why the state now (you, option 2): an honest ending from the first build. Rejected: option 1, REFUND_FAILED with a "disputed" alert until #54 (nothing new now, but tells the Customer to contact support while their bank handles it).
+- Cost: #53 adds a state #54 designs fully.
+- Who: you (support for real refusals, DISPUTED now); Claude (dispute ≠ stuck money, the two options).
+- Interview: *"You try to refund a charge and Stripe says it's disputed. What now?"*
+
+**S-21.6 Stripe `succeeded` → REFUNDED, and the workflow stays open 30 days after it (a timer) so a late `refund.failed` moves the Top-up REFUNDED → REFUND_FAILED through the same code as an early one (option A). A `refund.failed` after the 30 days reaches a closed workflow and takes S-20.8's "contradicts the row → 200 + alert" path; #55's reconciliation is the backstop. REFUNDED therefore has an outgoing transition and isn't final in `TopUpState`'s sense; the workflow ends at the timer.**
+- What Claude checked (Stripe's refund docs, after you asked why a failure could follow a success): a card refund "can fail if the customer's bank or card issuer can't process it", up to 30 days later; money returns to our Stripe balance with `refund.failed`. The docs don't say whether a card refund shows `succeeded` first; Claude's earlier "succeeded → failed" was stated more strongly than the docs support, and was corrected. Why "succeeded" can't be the bank's confirmation: a card refund is a credit pushed through the network and posted in batches days later (the Customer sees it in 5–10 business days); nobody answers in real time.
+- Why 30 days after `succeeded`, not after creation (Claude): the docs give both "from the post date" and "from requesting the refund"; counting from the later point covers both.
+- Rejected: option B, REFUNDED final and the workflow ends (simpler, but the Customer's row says REFUNDED while the money is back with us, and the fix depends on someone reading an alert).
+- Cost: a month-long workflow per refund (one timer, a handful of history events; no Continue-As-New needed); REFUNDED isn't terminal.
+- Who: you (option A); Claude (the docs, why not bank confirmation, the 30-day count).
+- Interview: *"Stripe says the refund succeeded. Is the Customer's money back?"*
+
+**S-21.7 While the refund is `pending`: #52's loop (S-20.4) — first re-fetch after 1 minute, doubling, at most 1 hour apart; an alert after 10 checks (about 5 hours); keep checking until Stripe answers finally. A signal ends any wait.**
+- Why the same numbers (you, Claude agreeing): for cards, pending mostly means our Stripe balance can't cover the refund (an operations problem, so 5 hours is time to top it up), and Stripe itself fails it with `insufficient_funds` after 45 days, so "until it answers" is bounded.
+- Who: you; Claude (what pending means for cards, the 45-day bound).
+
+**S-21.8 A refund `canceled` (a human, from the Stripe dashboard, within 30 minutes of creation; card refunds can't be cancelled by API) → REFUND_FAILED with an alert.**
+- Why (Claude proposed, you agreed): someone stopped it on purpose and the money is still with us; it needs a human, not a silent retry.
+- Who: Claude; you agreed.
+
+**S-21.9 A human closes the loop: an `ops`-only endpoint (`POST /v1/top-ups/{id}/manual-settlement`, shape settled in the build) runs a use case that moves REFUND_FAILED → REFUNDED_MANUALLY, guarded like every transition (`canMoveTo`, `WHERE state = :from`). The workflow has already ended at REFUND_FAILED; this is a row transition, not a signal. REFUNDED_MANUALLY: the Customer has their money back, paid outside Stripe; `failureCode` clears, `walletDeclineReason` stays. Role gate per ADR-0009 (`ops` realm role) and ADR-0010 (403 for `ops`-only actions).**
+- Why (you): it's one state and one transition, no finance logic; the Customer's view should end honestly instead of "contact support" forever.
+- Why an endpoint, not a signal (Claude, option B, you chose it): a signal needs a running workflow; keeping it open at REFUND_FAILED would still miss S-21.6's after-30-days case, whose workflow is closed. One path covers both.
+- Name (Claude, you agreed): REFUNDED_MANUALLY says what happened; you proposed REFUND_FINALIZED, but every ending is final.
+- Rejected: option 1, nothing (Customer told "contact support" forever); option A, the workflow waits for a `refundSettledManually` signal.
+- Who: you (close the loop, B); Claude (signal vs endpoint, the name).
+
+**S-21.10 A `refund.failed` for a REFUNDED Top-up whose workflow has closed (after S-21.6's 30 days): the webhook moves the row REFUNDED → REFUND_FAILED through a use case, and alerts. An exception to S-20.8's "workflow closed, contradicts the row → 200 + alert", for this one case. Every failed refund therefore ends at REFUND_FAILED, and S-21.9's endpoint accepts only REFUND_FAILED.**
+- The gap (Claude, found writing S-21.9 down): as recorded, the after-30-days case stayed REFUNDED, which the endpoint can't settle, and the Customer's view said REFUNDED while the money was back with us.
+- Rejected: option 2, the endpoint also accepts REFUNDED (S-20.8 stays alert-only, but an operator acting inside the 30 days races the open workflow, whose guarded write then fails; and the Customer is never told to contact support).
+- Cost: the webhook writes a Top-up state, so far only the workflow's job.
+- Who: you (option 1); Claude (the gap, both options).
+
+**S-21.11 `Workflow.getVersion` guards the DECLINED branch of `fund()`: old histories keep #52's behaviour (alert, non-retryable `FundingDeclinedAfterPayment`), every workflow reaching the branch after the deploy refunds, including ones started before it. A replay test runs a history recorded under #52's code. Top-ups #52 already stranded (PAID, workflow failed) get no repair path: documented only.**
+- What Claude taught: replay re-runs the code against the history and the commands must match; the new branch emits commands (the REFUNDING write, `Refund`) the old history lacks. The marker is recorded when a workflow first reaches the branch, so only workflows that already hit the decline keep the old path, and those have failed and closed.
+- Why document only (you): nothing has been deployed, so stranded Top-ups exist only in local test databases.
+- What a real deploy would need (documented, not built): find PAID Top-ups whose workflow failed with `FundingDeclinedAfterPayment`, check each in Stripe (the alert said "refund it by hand", so some may be refunded), and start a refund workflow for the rest; S-21.4's adopt rule makes that safe for one already refunded by hand.
+- Rejected: option 2, an `ops` repair action that starts a refund workflow for a stranded PAID Top-up (code and tests for a case that can't exist yet).
+- Who: you (document only); Claude (what getVersion covers, the deploy recipe).
+- Interview: *"You change a workflow that has running instances. What breaks, and how do you ship it?"*
+
+**S-21.12 A `refund.*` event finds its Top-up by the refund's `payment_intent`: the row whose `payment_intent_id` matches (unique, so already indexed by `uq_top_up_payment_intent`). Then as for PaymentIntent events: one signal per meaning (`refundSucceeded`, `refundFailed`, `refundCanceled`, carrying the `re_` id), the event log, S-21.10 when the workflow is closed. The workflow knows its refund's `re_` id (created or adopted) and ignores events for any other refund, like `isOurs` for PaymentIntents.**
+- Why (you, option 2): it works for every refund, including an adopted one made in the dashboard, which has none of our metadata.
+- Rejected: option 1, `top_up_id` in the Refund's metadata (same as PaymentIntents, but blind to adopted refunds).
+- Cost: a second routing rule next to the metadata one.
+- Who: you (follow `payment_intent`); Claude (both options, the `re_` check).
 
 ---
 
@@ -2027,6 +2107,36 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 
 **I-22.11 Not built (S-20.4): Continue-As-New for the forever-polling loop.**
 
+## I-23. Refund on a declined Funding in code (#53, branch `m3/refund`, stacked on `m3/webhook-timeout`)
+
+**I-23.1 Schema: a new `V4__refund.sql` (V3 is #52's `payment_event`), not an edit of V2. Renames `refusal_reason` → `wallet_decline_reason` (and `ck_top_up_refusal_reason` → `ck_top_up_wallet_decline_reason`; the column's grant follows the rename), replaces `ck_top_up_refusal` with `ck_top_up_wallet_decline` (a reason ⇔ REFUSED or a refund state), widens `ck_top_up_state` and `ck_top_up_payment_intent`, adds `refund_id` with `ck_top_up_refund` (required on REFUNDED, allowed on REFUND_FAILED and REFUNDED_MANUALLY, forbidden before) and `ck_top_up_refund_id` (`re_…`), and `payment_event.outcome` `REFUND_FAILED_LATE`.**
+- `refund_id` is new, not in S-21 (Claude): the closed-workflow path (S-21.10) must check that a `refund.failed` is about *our* refund, and support needs the `re_` to find it in Stripe. Not unique: one Top-up has one PaymentIntent and a refund names its PaymentIntent.
+- Unlike I-22.1, which edited V2 in place, a new migration: S-21.1's reason (local databases hold V2's checksum).
+
+**I-23.2 Domain: `TopUpState` gains REFUNDING, REFUNDED (→ REFUND_FAILED), REFUND_FAILED (→ REFUNDED_MANUALLY), REFUNDED_MANUALLY and DISPUTED, final ones: REFUSED, FAILED, FUNDED, CANCELLED, DISPUTED, REFUNDED_MANUALLY. `TopUp` gains `refundId`. `TopUpRepository.move` takes a `Written` record (decline reason, `pi_`, `re_`) instead of one parameter per column, and gains `findByPaymentIntent`. `AdvanceTopUp` gains `refunding`, `refunded`, `refundFailed`, `refundFailedAfterSuccess`, `disputed`, each an activity on `TopUpActivities`.**
+
+**I-23.3 `StartTopUp` answers from the row for every state past the start (new `TopUpState.isPastStart()`: all but CREATED and AWAITING_PAYMENT), not only for final states.**
+- Why (Claude): REFUNDED and REFUND_FAILED aren't final any more, so with `isFinal()` a repeated POST would attach to a closed workflow and answer 202 "still working" forever, or to the 30-day watch and get the start's old `client_secret` back. The same was already true of PAID, so this also stops a repeated POST on a PAID Top-up from returning its `client_secret`. Behaviour change in #51's code.
+
+**I-23.4 Gateway: `PaymentGateway.refund(topUpId, pi)` and `refundStatus(re)` returning `Refund(id, RefundStatus, failureReason)`, RefundStatus PENDING / SUCCEEDED / FAILED / CANCELED (`requires_action` is never a card's, so a non-retryable rejection). Stripe: `POST /v1/refunds` with `payment_intent` only (no amount: Stripe refunds what is left) and `Idempotency-Key: refund-<topUpId>`. Error code `charge_already_refunded` → list the PaymentIntent's refunds and adopt the newest pending or succeeded one; `charge_disputed` → `ChargeDisputedException` (activity: non-retryable `ChargeDisputed`). Activities `RefundPayment`, `GetRefundStatus`.**
+- Not handled (Claude): a partial refund made by hand before ours. Our full refund would then refund the remainder, and the Top-up would show REFUNDED for the full amount. Partial refunds aren't in scope; #55's reconciliation compares amounts.
+
+**I-23.5 Workflow: in `fund()`, a DECLINED FundWallet calls `Workflow.getVersion("refund-on-decline", DEFAULT_VERSION, 1)`; DEFAULT keeps #52's alert and `FundingDeclinedAfterPayment`. Version 1: `MarkTopUpRefunding` → `RefundPayment` (ChargeDisputed → DISPUTED + alert; PaymentGatewayRejected → REFUND_FAILED with no `re_` + alert) → wait while PENDING (S-21.7's loop: signal ends the wait, else timer → `GetRefundStatus`, 1 min doubling to 1 h, alert at the 10th check) → SUCCEEDED: REFUNDED, then `Workflow.await(30 days, failed)`; FAILED or CANCELED: REFUND_FAILED + alert with Stripe's reason.**
+- Signals `RefundSucceeded`, `RefundFailed` (with Stripe's reason), `RefundCanceled` are kept per `re_` in a map, so a webhook that beats the activity's result isn't lost, and a refund from someone else is never read.
+- Out-of-order webhooks (Claude): the more final answer wins (PENDING < SUCCEEDED < FAILED/CANCELED), since a success can turn into a failure, never back.
+- One last `GetRefundStatus` when the 30 days end (Claude, beyond S-21.6): a lost `refund.failed` inside the window is still caught, at the cost of one call per refund.
+- `TopUpWorkflow.StartOutcome.refusalReason` keeps its name: it is the start's Update result, recorded in histories, and it is a refusal.
+
+**I-23.6 Webhook: `refund.*` events with status succeeded / failed / canceled become `RefundChanged` (by the refund's status, since `refund.updated` carries every change); a pending refund stays `OtherEvent`, IGNORED. `HandlePaymentEvent` finds the Top-up by `payment_intent` (S-21.12) and calls `TopUpSaga.tellRefund`. Workflow closed: a failure of the row's own `re_` on a REFUNDED row → guarded move to REFUND_FAILED + alert, outcome `REFUND_FAILED_LATE` (S-21.10); news agreeing with the row (succeeded ↔ REFUNDED; failed/canceled ↔ REFUND_FAILED, REFUNDED_MANUALLY) → LATE; anything else, including another `re_` → CONTRADICTS + alert. The webhook writes through the repository, not `AdvanceTopUp`: one use case doesn't call another.**
+
+**I-23.7 Ops: `Action.SETTLE_TOP_UP_MANUALLY` on a new `TopUpResource(topUpId)` in `platform.authz`, policy `TopUpPolicies.settleManually`: `ops` → Allow, anyone else → `forbid("PAYMENT_OPS_ONLY")` (403; first `OPS_ONLY`, renamed per row 0.31). Use case `SettleTopUpManually` (enforce, then a guarded REFUND_FAILED → REFUNDED_MANUALLY, re-read) returns Settled / NotFound / NotRefundFailed; its own `ManualSettlementController` maps them to 200 (also on a repeat), 404 and 409 `PAYMENT_TOP_UP_NOT_REFUND_FAILED`. Not `@Idempotent`: it moves no money.**
+
+**I-23.8 API: `TopUpResponse.walletDeclineReason`; `failureCode` is PAYMENT_TOP_UP_FAILED for FAILED and PAYMENT_REFUND_FAILED for REFUND_FAILED. `refundId` isn't shown. CONTEXT.md and `docs/schema.md` updated.**
+
+**I-23.9 Tests: `TopUpRefundWorkflowTest` 11 (new: refunded then watched 30 days with one last look; reply lost and activity retried twice → one refund at the fake Stripe; wallet-service down → FundWallet retried, no refund; `refund.failed` days later → REFUND_FAILED + alert; lost late failure caught by the last look; pending polled, alert once at the 10th; failed signal while pending ends it without asking Stripe; dashboard cancel; disputed; Stripe refuses; replay of two histories recorded under #52's code, a decline and a funded Top-up, in `src/test/resources/histories/`). The replay test was checked to fail with the version guard removed. `TopUpWorkflowTest` 13 (the old decline test moved to the refund tests). `StripePaymentGatewayTest` 12 (+4: key and body, adopt the live refund, disputed, status mapping). `StripeWebhookAcceptanceTest` 11 (+2: refund outcome routed by payment → REFUNDED; late failure after close → REFUND_FAILED, repeat → LATE). `ManualSettlementAcceptanceTest` 4 (new). `TopUpPoliciesTest` 4 (new). Full build with `spotlessCheck` green: 860 tests.**
+- The histories were recorded by a throwaway test against #52's workflow before any change, then deleted.
+- Not covered by an automated test: real Stripe refunds and `stripe listen` refund events (#56).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2075,3 +2185,5 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-20: rows 0.29 (currency from the client, checked by Wallet; no copied strings) and 0.30 (409) fixed. Added I-21.12. #51 committed (f05dd85..c37c0de) and pushed, no PR.
 - 2026-11-20: #52 design session. Added S-20 (webhook, timeout, `processing` polling, FAILED Top-up); resolves #51's left-behind PENDING Funding.
 - 2026-11-20: #52 built on `m3/webhook-timeout` (stacked on `m3/top-up-happy-path`). Added I-22. Committed as one commit (28ee63c; the timeout and webhook halves share files) and pushed, no PR.
+- 2026-11-21: #53 design session began. Added S-21.1–S-21.8 (refund states, `walletDeclineReason`, `PAYMENT_REFUND_FAILED`, the refund call and its key, DISPUTED, the 30-day wait after success, the pending loop, dashboard cancel, REFUNDED_MANUALLY by an `ops` endpoint, the webhook's late REFUND_FAILED, getVersion and stranded Top-ups, routing refund events by `payment_intent`).
+- 2026-11-21: #53 built on `m3/refund` (stacked on `m3/webhook-timeout`), committed as 461ae8f and pushed, no PR. Added I-23; row 0.31 (`OPS_ONLY` → `PAYMENT_OPS_ONLY`, your call) fixed.

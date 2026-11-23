@@ -1,10 +1,7 @@
 package io.github.technoflask.flowpay.payment.stripe;
 
 import com.stripe.StripeClient;
-import com.stripe.exception.AuthenticationException;
-import com.stripe.exception.IdempotencyException;
 import com.stripe.exception.InvalidRequestException;
-import com.stripe.exception.StripeException;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.PaymentIntentCreateParams.AllowedPaymentMethodType;
@@ -224,33 +221,7 @@ class StripePaymentGateway implements PaymentGateway {
         return amount.amount().movePointRight(amount.currency().scale()).longValueExact();
     }
 
-    private <T> T call(StripeCall<T> request) {
-        if (!properties.isConfigured()) {
-            throw new PaymentGatewayRejectedException(
-                    "Stripe is not configured (flowpay.stripe.secret-key)", null);
-        }
-        try {
-            return request.send();
-        } catch (InvalidRequestException | AuthenticationException | IdempotencyException e) {
-            // Stripe refused the request itself (AuthenticationException covers a bad key and
-            // PermissionException); the same request would be refused again.
-            throw new PaymentGatewayRejectedException(e.getMessage(), e);
-        } catch (StripeException e) {
-            // Network, rate limit, Stripe's own 5xx: transient, retried by Temporal.
-            throw new StripeUnavailableException(e);
-        }
-    }
-
-    @FunctionalInterface
-    private interface StripeCall<T> {
-        T send() throws StripeException;
-    }
-
-    /** A transient Stripe failure, unchecked so the activity propagates it for a retry. */
-    static final class StripeUnavailableException extends RuntimeException {
-
-        StripeUnavailableException(StripeException cause) {
-            super("Stripe is unavailable: " + cause.getMessage(), cause);
-        }
+    private <T> T call(StripeCalls.StripeCall<T> request) {
+        return StripeCalls.call(properties, request, PaymentGatewayRejectedException::new);
     }
 }

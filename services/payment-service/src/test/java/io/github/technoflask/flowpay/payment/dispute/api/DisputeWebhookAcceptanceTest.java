@@ -9,7 +9,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.payment.dispute.domain.Dispute;
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeStatus;
+import io.github.technoflask.flowpay.payment.dispute.persistence.DisputeRepository;
 import io.github.technoflask.flowpay.payment.dispute.workflow.DisputeWorkflow.News;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
@@ -19,11 +21,13 @@ import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.history.v1.WorkflowExecutionSignaledEventAttributes;
 import io.temporal.client.WorkflowClient;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +37,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -51,6 +56,7 @@ import org.springframework.web.client.RestClient;
             "flowpay.stripe.dispute-webhook-secret=" + DisputeWebhookAcceptanceTest.SECRET
         })
 @ExtendWith(OutputCaptureExtension.class)
+@Import(DisputeFakes.class)
 class DisputeWebhookAcceptanceTest {
 
     static final String SECRET = "whsec_test_dispute_secret";
@@ -70,6 +76,8 @@ class DisputeWebhookAcceptanceTest {
     @Autowired private TopUpRepository topUps;
     @Autowired private DSLContext db;
     @Autowired private WorkflowClient temporal;
+    @Autowired private DisputeRepository disputes;
+    @Autowired private DisputeFakes.FakeHolds holds;
 
     private RestClient http;
     private TopUp topUp;
@@ -117,21 +125,30 @@ class DisputeWebhookAcceptanceTest {
     }
 
     /**
-     * {@code created} and {@code closed} share the dispute id, so both go to the same workflow id:
-     * the second wakes the run the first started, or starts one if it ended.
+     * End to end: {@code created} and {@code closed} share the dispute id, so the second wakes the
+     * run the first started. The run holds the disputed amount, forfeits it on the loss, and writes
+     * LOST last.
      */
     @Test
-    void aClosedDisputeIsSignalledToo() {
+    void aLostDisputeIsHeldThenForfeited() {
         String disputeId = disputeId();
         String created = newEventId();
         String closed = newEventId();
         deliver(dispute(created, "charge.dispute.created", disputeId, "needs_response"));
+        await(() -> holds.calls.contains("hold " + disputeId));
 
         assertThat(deliver(dispute(closed, "charge.dispute.closed", disputeId, "lost")))
                 .isEqualTo(200);
+        temporal.newUntypedWorkflowStub(disputeId).getResult(Void.class);
 
         assertThat(List.of(outcome(created), outcome(closed)))
                 .containsExactly("SIGNALLED", "SIGNALLED");
+        assertThat(holds.callsFor(disputeId))
+                .containsExactly("hold " + disputeId, "forfeit " + disputeId);
+        Dispute recorded = disputes.find(disputeId).orElseThrow();
+        assertThat(recorded.status()).isEqualTo(DisputeStatus.LOST);
+        assertThat(recorded.shortfall()).isEqualTo(Money.parse("0.00", Currency.INR));
+        assertThat(recorded.closedAt()).isNotNull();
     }
 
     /** S-22.6 amended: not a dispute about a top-up of ours, so no workflow; a human handles it. */
@@ -342,6 +359,20 @@ class DisputeWebhookAcceptanceTest {
                         now);
         topUps.insertIfKeyIsNew(funded);
         return funded;
+    }
+
+    /** Real time: the workflow's worker runs on its own threads. */
+    private static void await(BooleanSupplier condition) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!condition.getAsBoolean()) {
+            assertThat(System.nanoTime()).as("waited 10s").isLessThan(deadline);
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+        }
     }
 
     private static String disputeId() {

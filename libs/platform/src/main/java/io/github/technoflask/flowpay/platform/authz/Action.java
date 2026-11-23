@@ -20,7 +20,10 @@ public enum Action {
     SETTLE_TOP_UP_MANUALLY(TopUpResource.class, TopUpPolicies::settleManually),
 
     /** Retry a refund held for an operator: {@code ops} only. */
-    RETRY_TOP_UP_REFUND(TopUpResource.class, TopUpPolicies::retryRefund);
+    RETRY_TOP_UP_REFUND(TopUpResource.class, TopUpPolicies::retryRefund),
+
+    /** Retry, or skip as settled by hand, a dispute's money step held for an operator. */
+    DECIDE_DISPUTE_MONEY_STEP(DisputeResource.class, DisputePolicies::decideMoneyStep);
 
     private final Class<? extends Resource> resourceType;
     private final Policy policy;

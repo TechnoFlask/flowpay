@@ -16,6 +16,23 @@ public interface DisputeSaga {
      */
     void tell(DisputeNews news);
 
+    /** What an operator may decide for a money step the workflow holds. */
+    enum HeldStepDecision {
+        /** The data is fixed: run the step again. */
+        RETRY,
+        /** Settled by hand: leave the step out and carry on. */
+        SKIP
+    }
+
+    /**
+     * An operator's decision for a money step the dispute's workflow holds for them; returns once
+     * the workflow has taken it.
+     *
+     * @return false if no step is held (or no run is open): nothing was done
+     * @throws UnavailableException if the workflow engine can't be reached; worth retrying
+     */
+    boolean decideHeldStep(String disputeId, HeldStepDecision decision);
+
     /** The workflow engine can't be reached right now. */
     class UnavailableException extends RuntimeException {
         public UnavailableException(String message, Throwable cause) {

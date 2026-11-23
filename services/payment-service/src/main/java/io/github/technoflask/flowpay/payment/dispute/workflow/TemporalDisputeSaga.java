@@ -6,9 +6,12 @@ import io.github.technoflask.flowpay.payment.dispute.workflow.DisputeWorkflow.In
 import io.github.technoflask.flowpay.payment.dispute.workflow.DisputeWorkflow.News;
 import io.temporal.client.BatchRequest;
 import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowServiceException;
+import io.temporal.client.WorkflowUpdateException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,6 +20,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 class TemporalDisputeSaga implements DisputeSaga {
 
     private final WorkflowClient client;
@@ -37,6 +41,27 @@ class TemporalDisputeSaga implements DisputeSaga {
             client.signalWithStart(request);
         } catch (WorkflowServiceException e) {
             throw new UnavailableException("Temporal could not take the dispute's news", e);
+        }
+    }
+
+    /**
+     * An Update, so the workflow's validator rejects it unless a step is held, and the call returns
+     * once the workflow has taken it. A rejected Update and a closed run both mean "not holding".
+     */
+    @Override
+    public boolean decideHeldStep(String disputeId, HeldStepDecision decision) {
+        DisputeWorkflow workflow = client.newWorkflowStub(DisputeWorkflow.class, disputeId);
+        try {
+            switch (decision) {
+                case RETRY -> workflow.retryMoneyStep();
+                case SKIP -> workflow.skipMoneyStep();
+            }
+            return true;
+        } catch (WorkflowUpdateException | WorkflowNotFoundException e) {
+            log.info("Dispute {} isn't holding a money step: {}", disputeId, e.getMessage());
+            return false;
+        } catch (WorkflowServiceException e) {
+            throw new UnavailableException("Temporal could not take the decision", e);
         }
     }
 

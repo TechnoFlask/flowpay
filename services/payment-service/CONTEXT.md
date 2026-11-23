@@ -62,6 +62,9 @@ Our words for Stripe's ten: Inquiry (the issuer only asked; no money moved, noth
 **Shortfall**:
 The part of a disputed amount the hold couldn't cover: what the Customer had already spent, and anything disputed beyond what the Top-up brought in, which is never taken from the Customer's other money without asking them. Exposure, not debt, while the dispute is open; on a loss a human handles it. Unknown until the hold has run.
 
+**Money step held for an operator (Dispute)**:
+Wallet refused a dispute's hold, release or forfeit for good: Payment and Wallet disagree about the money, a bug, never business. The workflow waits for `ops`, alerting every day. Once the data is fixed they retry the step (`POST /v1/disputes/{id}/money-step-retry`); if they settled the money by hand they skip it (`POST /v1/disputes/{id}/money-step-skip`), and the dispute carries on without it.
+
 **Client secret**:
 Stripe's key for confirming one PaymentIntent in the browser. Shown only to the Top-up's owner while it awaits payment; FlowPay never stores it.
 

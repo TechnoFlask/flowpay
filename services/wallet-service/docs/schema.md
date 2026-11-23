@@ -63,7 +63,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 | `idempotency_key` | #34's stored responses, per Customer, kept 24 hours: the request's hash, then the status, body and replayed headers (`Content-Type`, `Location`) written at the end of the same transaction (`ck_idempotency_key_response`). |
 | `ledger_discrepancy` | Evidence from the reconciliation job, resolved by hand. |
 
-**Ownership.** A Ledger Account records its Wallet (`ledger_account.wallet_id`), never the reverse. The Balance Cap is `SUM(balance)` over a Wallet's accounts, so M3's Pot accounts count without changing it. The Main Balance is found by `kind`, and Funding Clearing by `kind` and currency.
+**Ownership.** A Ledger Account records its Wallet (`ledger_account.wallet_id`), never the reverse. The Balance Cap is `SUM(balance)` over a Wallet's accounts, so M3's Disputed account counts without changing it. The Main Balance is found by `kind`, and Funding Clearing by `kind` and currency.
 
 **Posting (#35).** The `Ledger` service is the only writer of balances. A movement locks every account it touches in one `SELECT … ORDER BY id FOR UPDATE` (ascending id, so movements queue rather than deadlock), checks its business rules against the locked balances (a movement that adds money to a Wallet locks all of that Wallet's Customer accounts, so the Balance Cap sees everything it holds), then inserts the Journal Entry and Postings and updates each balance relatively (`balance = balance + amount … RETURNING`), checking the result against what it computed. Without a `lock_timeout` from the caller it sets 2 s for the transaction. Every Funding locks the single Funding Clearing row, so Fundings queue on it.
 

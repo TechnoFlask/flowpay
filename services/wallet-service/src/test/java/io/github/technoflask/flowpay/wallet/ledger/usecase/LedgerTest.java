@@ -12,6 +12,7 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestBarriers;
+import io.github.technoflask.flowpay.wallet.TestDisputes;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
@@ -59,6 +60,7 @@ class LedgerTest {
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
+    @Autowired private TestDisputes disputes;
 
     private UUID clearing;
     private UUID mainA;
@@ -117,6 +119,31 @@ class LedgerTest {
         assertThat(locked.get(clearing).id()).isEqualTo(clearing);
         assertThat(locked.heldBy(wallet, Currency.INR)).isEqualTo(inr("0"));
         assertThat(ledger.held(wallet, Currency.INR)).isEqualTo(inr("0"));
+    }
+
+    /**
+     * A Wallet with money in two Customer Ledger Accounts: the whole-Wallet lock takes the Disputed
+     * account too, and what the Wallet holds (what the Balance Cap counts) is both together.
+     */
+    @Test
+    void whatAWalletHoldsCountsItsDisputedAccount() {
+        UUID wallet = TestWallets.provision(provision, tx).id();
+        UUID main = ledger.mainBalanceId(wallet);
+        UUID disputed = disputes.disputedAccountId(wallet);
+        tx.executeWithoutResult(
+                status ->
+                        ledger.post(
+                                ledger.lock(List.of(clearing, main)),
+                                JournalEntry.move(inr("300.00"), clearing, main, now())));
+        disputes.hold(wallet, inr("120.50"));
+
+        LockedLedgerAccounts locked =
+                tx.execute(status -> ledger.lockWithWholeWallet(wallet, List.of()));
+
+        assertThat(locked.mainBalanceOf(wallet).balance()).isEqualTo(inr("179.50"));
+        assertThat(locked.get(disputed).balance()).isEqualTo(inr("120.50"));
+        assertThat(locked.heldBy(wallet, Currency.INR)).isEqualTo(inr("300.00"));
+        assertThat(ledger.held(wallet, Currency.INR)).isEqualTo(inr("300.00"));
     }
 
     @Test

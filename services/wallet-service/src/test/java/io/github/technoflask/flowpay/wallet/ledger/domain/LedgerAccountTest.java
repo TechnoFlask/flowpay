@@ -32,6 +32,18 @@ class LedgerAccountTest {
     }
 
     @Test
+    void aNewDisputedAccountIsEmptyAndBelongsToItsWallet() {
+        LedgerAccount disputed = LedgerAccount.openDisputed(WALLET, Currency.INR, NOW);
+
+        assertThat(disputed.kind()).isEqualTo(LedgerAccountKind.DISPUTED);
+        assertThat(disputed.walletId()).isEqualTo(WALLET);
+        assertThat(disputed.balance()).isEqualTo(Money.zero(Currency.INR));
+        assertThat(disputed.createdAt()).isEqualTo(NOW);
+        assertThatNullPointerException()
+                .isThrownBy(() -> LedgerAccount.openDisputed(null, Currency.INR, NOW));
+    }
+
+    @Test
     void eachMainBalanceHasItsOwnId() {
         assertThat(LedgerAccount.openMainBalance(WALLET, Currency.INR, NOW).id())
                 .isNotEqualTo(LedgerAccount.openMainBalance(WALLET, Currency.INR, NOW).id());

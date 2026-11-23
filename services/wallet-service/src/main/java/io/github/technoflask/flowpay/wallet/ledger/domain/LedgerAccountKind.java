@@ -10,8 +10,8 @@ public enum LedgerAccountKind {
     /** A Wallet's spendable money; exactly one per Wallet, created with it. */
     MAIN_BALANCE(true),
     /**
-     * Money a dispute holds back from the Main Balance until the dispute is decided; at most one per
-     * Wallet. Counts toward the Balance Cap like every Customer kind.
+     * Money a dispute holds back from the Main Balance until the dispute is decided; exactly one
+     * per Wallet, created with it. Counts toward the Balance Cap like every Customer kind.
      */
     DISPUTED(true),
     /** System: the other side of every Funding, one per currency. May go negative. */

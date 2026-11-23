@@ -116,6 +116,14 @@ class WalletAcceptanceTest {
                                         .eq(walletId)
                                         .and(LEDGER_ACCOUNT.KIND.eq("MAIN_BALANCE"))))
                 .isEqualTo(1);
+        assertThat(
+                        dsl.fetchCount(
+                                LEDGER_ACCOUNT,
+                                LEDGER_ACCOUNT
+                                        .WALLET_ID
+                                        .eq(walletId)
+                                        .and(LEDGER_ACCOUNT.KIND.eq("DISPUTED"))))
+                .isEqualTo(1);
 
         assertThat(
                         dsl.fetchCount(

@@ -5,6 +5,8 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LED
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldForfeited;
+import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldReleased;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
@@ -100,6 +102,33 @@ class ResolveDisputeHoldTest {
         assertThat(disputes.disputedBalance(wallet.id())).isEqualTo(inr("0"));
     }
 
+    /** Each outcome is announced once, with what was held and the top-up it was held for. */
+    @Test
+    void announcesTheOutcomeOnceEvenWhenRetried() {
+        holdForDispute.hold(disputeId, topUp.id(), inr("300"));
+        String lost = "du_" + UuidV7.generate();
+        holdForDispute.hold(lost, topUp.id(), inr("100"));
+
+        resolve.release(disputeId);
+        resolve.release(disputeId);
+        resolve.forfeit(lost);
+
+        assertThat(disputes.events(wallet.id(), DisputeHoldReleased.TYPE))
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.get("heldAmount").asString()).isEqualTo("300.00");
+                            assertThat(event.get("fundingId").asString())
+                                    .isEqualTo(topUp.id().toString());
+                            assertThat(event.get("fundingAmount").asString()).isEqualTo("500.00");
+                        });
+        assertThat(disputes.events(wallet.id(), DisputeHoldForfeited.TYPE))
+                .singleElement()
+                .satisfies(
+                        event ->
+                                assertThat(event.get("heldAmount").asString()).isEqualTo("100.00"));
+    }
+
     @Test
     void aRetriedResolutionReturnsTheFirstAndMovesNothingMore() {
         holdForDispute.hold(disputeId, topUp.id(), inr("300"));
@@ -143,6 +172,7 @@ class ResolveDisputeHoldTest {
         assertThat(forfeited.status()).isEqualTo(DisputeHoldStatus.FORFEITED);
         assertThat(forfeited.resolutionJournalEntryId()).isNull();
         assertThat(balance(clearing)).isEqualTo(clearingBefore);
+        assertThat(disputes.events(wallet.id(), DisputeHoldForfeited.TYPE)).isEmpty();
     }
 
     @Test

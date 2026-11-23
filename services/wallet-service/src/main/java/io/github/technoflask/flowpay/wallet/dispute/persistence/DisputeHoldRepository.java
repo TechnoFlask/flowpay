@@ -79,7 +79,8 @@ public class DisputeHoldRepository {
         return updated == 1;
     }
 
-    private static DisputeHold hold(DisputeHoldRecord row) {
+    /** One row as a hold; shared with {@link DisputeHoldActivityQuery}. */
+    static DisputeHold hold(DisputeHoldRecord row) {
         Currency currency = Currency.valueOf(row.getCurrency());
         OffsetDateTime resolvedAt = row.getResolvedAt();
         return new DisputeHold(

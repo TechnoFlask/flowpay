@@ -47,9 +47,18 @@ public class LedgerAccountRepository {
 
     /** The Wallet's Main Balance, unlocked; empty only if the Wallet does not exist. */
     public Optional<LedgerAccount> findMainBalance(UUID walletId) {
+        return findCustomerAccount(walletId, LedgerAccountKind.MAIN_BALANCE);
+    }
+
+    /** The Wallet's Disputed account, unlocked; empty only if the Wallet does not exist. */
+    public Optional<LedgerAccount> findDisputed(UUID walletId) {
+        return findCustomerAccount(walletId, LedgerAccountKind.DISPUTED);
+    }
+
+    private Optional<LedgerAccount> findCustomerAccount(UUID walletId, LedgerAccountKind kind) {
         return dsl.selectFrom(LEDGER_ACCOUNT)
                 .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
-                .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.MAIN_BALANCE.name()))
+                .and(LEDGER_ACCOUNT.KIND.eq(kind.name()))
                 .fetchOptional(LedgerAccountRepository::account);
     }
 

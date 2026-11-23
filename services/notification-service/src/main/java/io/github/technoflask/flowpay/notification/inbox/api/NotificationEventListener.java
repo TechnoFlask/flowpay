@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.notification.inbox.api;
 
+import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.DisputeHold;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.FundingCompleted;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.FundingDeclined;
 import io.github.technoflask.flowpay.notification.inbox.api.ConsumedPayloads.KycRejected;
@@ -19,9 +20,9 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Turns KYC and Wallet events (onboarding, Funding, Transfers) into Notifications, through the
- * platform's inbox: a redelivered event is skipped by {@code pk_inbox}, and other event types on
- * these topics are skipped (ADR-0011).
+ * Turns KYC and Wallet events (onboarding, Funding, Transfers, dispute holds) into Notifications,
+ * through the platform's inbox: a redelivered event is skipped by {@code pk_inbox}, and other event
+ * types on these topics are skipped (ADR-0011).
  *
  * <p>The constructor routes each event type to one {@code on…} method below; each method builds the
  * Notifications its event means.
@@ -82,6 +83,21 @@ public class NotificationEventListener {
                                 V1,
                                 TransferDeclined.class,
                                 this::onTransferDeclined)
+                        .on(
+                                ConsumedPayloads.DISPUTE_HOLD_PLACED,
+                                V1,
+                                DisputeHold.class,
+                                this::onDisputeHoldPlaced)
+                        .on(
+                                ConsumedPayloads.DISPUTE_HOLD_RELEASED,
+                                V1,
+                                DisputeHold.class,
+                                this::onDisputeHoldReleased)
+                        .on(
+                                ConsumedPayloads.DISPUTE_HOLD_FORFEITED,
+                                V1,
+                                DisputeHold.class,
+                                this::onDisputeHoldForfeited)
                         .build();
     }
 
@@ -168,6 +184,42 @@ public class NotificationEventListener {
                         transfer.shown(),
                         transfer.recipientHandle(),
                         transfer.reason()));
+    }
+
+    private void onDisputeHoldPlaced(ConsumedEvent<DisputeHold> event) {
+        DisputeHold hold = event.payload();
+        notifyCustomer.notify(
+                NewNotification.disputeHoldPlaced(
+                        event.id(),
+                        occurredAt(event),
+                        hold.customerId(),
+                        hold.held(),
+                        hold.topUp(),
+                        hold.fundingOpenedAt()));
+    }
+
+    private void onDisputeHoldReleased(ConsumedEvent<DisputeHold> event) {
+        DisputeHold hold = event.payload();
+        notifyCustomer.notify(
+                NewNotification.disputeHoldReleased(
+                        event.id(),
+                        occurredAt(event),
+                        hold.customerId(),
+                        hold.held(),
+                        hold.topUp(),
+                        hold.fundingOpenedAt()));
+    }
+
+    private void onDisputeHoldForfeited(ConsumedEvent<DisputeHold> event) {
+        DisputeHold hold = event.payload();
+        notifyCustomer.notify(
+                NewNotification.disputeHoldForfeited(
+                        event.id(),
+                        occurredAt(event),
+                        hold.customerId(),
+                        hold.held(),
+                        hold.topUp(),
+                        hold.fundingOpenedAt()));
     }
 
     /** A Notification says when its event happened, so an event without a time can never be one. */

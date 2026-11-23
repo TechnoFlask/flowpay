@@ -13,15 +13,21 @@ import org.jspecify.annotations.Nullable;
 /**
  * One movement in the caller's Activity. Data only: the app writes the wording, and opens the
  * detail by {@code id} and {@code kind} ({@code GET /v1/transfers/{id}} for a Transfer, {@code GET
- * /v1/fundings/{id}} for a Funding).
+ * /v1/fundings/{id}} for a Funding). A dispute hold has no endpoint of its own: the app opens the
+ * disputed top-up by {@code fundingId}.
  *
- * @param kind {@code TRANSFER} or {@code FUNDING} ({@code POT} joins in M3)
+ * @param kind {@code TRANSFER}, {@code FUNDING} or {@code DISPUTE_HOLD} ({@code POT} joins in M3).
+ *     A dispute hold is up to two items: the money held (OUT, at the instant it was held), and, if
+ *     the dispute was won, the money coming back (IN, {@code COMPLETED}). A hold of nothing, when
+ *     the Customer had already spent it, is not listed
  * @param direction {@code IN} or {@code OUT} of the Wallet. Not the Transfer endpoint's {@code
  *     SENT}/{@code RECEIVED}: it covers every kind, and Funding is neither
  * @param amount always positive; {@code direction} gives the sign
  * @param status {@code PENDING} (a top-up in flight; it keeps its place when it settles), {@code
  *     COMPLETED}, {@code DECLINED}, or {@code CANCELLED} (an abandoned top-up, listed only with
- *     {@code include=cancelled}). Only a Funding is ever Pending or Cancelled
+ *     {@code include=cancelled}). Only a Funding is ever Pending or Cancelled. A dispute hold's OUT
+ *     item is {@code HELD} while the dispute is open, then {@code RELEASED} (won; its IN item
+ *     brings the money back) or {@code LOST} (the money went back to the card); it keeps its place
  * @param declineReason for a Declined movement, the code the caller may see; else null. A Transfer
  *     the caller sent: the sender's codes ({@code WALLET_SENDER_NOT_OPEN}, {@code
  *     WALLET_INSUFFICIENT_MAIN_BALANCE}, {@code WALLET_TRANSFER_MAXIMUM_EXCEEDED}, {@code
@@ -30,6 +36,7 @@ import org.jspecify.annotations.Nullable;
  *     WALLET_FUNDING_LIMIT_EXCEEDED}, {@code WALLET_BALANCE_CAP_EXCEEDED}. A received Transfer is
  *     never Declined
  * @param counterpartyHandle for a Transfer, the other party's Handle when it was made; else null
+ * @param fundingId for a dispute hold, the disputed top-up's Funding; else null
  */
 public record ActivityResponse(
         UUID id,
@@ -39,7 +46,8 @@ public record ActivityResponse(
         String status,
         @Nullable String declineReason,
         @Nullable String counterpartyHandle,
-        Instant occurredAt) {
+        Instant occurredAt,
+        @Nullable UUID fundingId) {
 
     static ActivityResponse of(ActivityItem item) {
         Handle counterparty = item.counterpartyHandle();
@@ -51,7 +59,8 @@ public record ActivityResponse(
                 item.status().name(),
                 item.declineReason(),
                 counterparty == null ? null : counterparty.value(),
-                item.occurredAt());
+                item.occurredAt(),
+                item.fundingId());
     }
 
     /**

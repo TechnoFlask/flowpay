@@ -27,8 +27,13 @@ public class GetMyWallet {
     private final Ledger ledger;
     private final ReadWalletLimits limits;
 
-    /** The Wallet as its owner sees it, with its Limits and how much of each is used. */
-    public record MyWallet(Wallet wallet, Money mainBalance, WalletLimits limits) {}
+    /**
+     * The Wallet as its owner sees it, with its Limits and how much of each is used.
+     *
+     * @param disputedBalance what disputes hold back from the Main Balance; zero when none do
+     */
+    public record MyWallet(
+            Wallet wallet, Money mainBalance, Money disputedBalance, WalletLimits limits) {}
 
     /** Empty until KYC is Verified and the Wallet has been provisioned. */
     @Transactional(readOnly = true)
@@ -40,6 +45,7 @@ public class GetMyWallet {
         return new MyWallet(
                 wallet,
                 ledger.mainBalance(wallet.id()),
+                ledger.disputedBalance(wallet.id()),
                 limits.of(wallet.id(), wallet.limitTier()));
     }
 }

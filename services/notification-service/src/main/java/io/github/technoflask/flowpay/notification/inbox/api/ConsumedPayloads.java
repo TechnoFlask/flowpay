@@ -5,6 +5,7 @@ import io.github.technoflask.flowpay.notification.inbox.domain.Amount;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -31,6 +32,13 @@ final class ConsumedPayloads {
             io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted.TYPE;
     static final String TRANSFER_DECLINED =
             io.github.technoflask.flowpay.contracts.events.wallet.TransferDeclined.TYPE;
+
+    static final String DISPUTE_HOLD_PLACED =
+            io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldPlaced.TYPE;
+    static final String DISPUTE_HOLD_RELEASED =
+            io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldReleased.TYPE;
+    static final String DISPUTE_HOLD_FORFEITED =
+            io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldForfeited.TYPE;
 
     /**
      * A plain non-negative decimal with no exponent, at most 12 integer digits, as wallet-service
@@ -109,4 +117,25 @@ final class ConsumedPayloads {
             @NotNull @Pattern(regexp = CURRENCY) String currency,
             String reason)
             implements CarriesAmount {}
+
+    /**
+     * The three dispute hold events read alike: what was held, and the top-up it was held for, in
+     * one currency.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record DisputeHold(
+            @NotNull UUID customerId,
+            @NotNull @Pattern(regexp = AMOUNT) String heldAmount,
+            @NotNull @Pattern(regexp = CURRENCY) String currency,
+            @NotNull @Pattern(regexp = AMOUNT) String fundingAmount,
+            @NotNull Instant fundingOpenedAt) {
+
+        Amount held() {
+            return new Amount(new BigDecimal(heldAmount), currency);
+        }
+
+        Amount topUp() {
+            return new Amount(new BigDecimal(fundingAmount), currency);
+        }
+    }
 }

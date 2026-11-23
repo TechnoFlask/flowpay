@@ -2,10 +2,14 @@ package io.github.technoflask.flowpay.notification.inbox;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldForfeited;
+import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldPlaced;
+import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldReleased;
 import io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted;
 import io.github.technoflask.flowpay.contracts.events.wallet.TransferDeclined;
 import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -179,6 +183,84 @@ public final class Events {
                                 amount,
                                 "INR",
                                 note)));
+    }
+
+    /** A dispute holding back ₹{@code held} of a ₹{@code topUp} top-up, built from the contract. */
+    public static ProducerRecord<String, String> disputeHoldPlaced(
+            UUID walletId,
+            UUID id,
+            OffsetDateTime time,
+            UUID customerId,
+            String held,
+            String topUp,
+            Instant topUpOpenedAt) {
+        return event(
+                WALLET_TOPIC,
+                walletId,
+                id,
+                DisputeHoldPlaced.TYPE,
+                time,
+                CONTRACTS.writeValueAsString(
+                        new DisputeHoldPlaced(
+                                UUID.randomUUID(),
+                                walletId,
+                                customerId,
+                                held,
+                                "INR",
+                                topUp,
+                                topUpOpenedAt)));
+    }
+
+    /** As {@link #disputeHoldPlaced}, for a won dispute. */
+    public static ProducerRecord<String, String> disputeHoldReleased(
+            UUID walletId,
+            UUID id,
+            OffsetDateTime time,
+            UUID customerId,
+            String held,
+            String topUp,
+            Instant topUpOpenedAt) {
+        return event(
+                WALLET_TOPIC,
+                walletId,
+                id,
+                DisputeHoldReleased.TYPE,
+                time,
+                CONTRACTS.writeValueAsString(
+                        new DisputeHoldReleased(
+                                UUID.randomUUID(),
+                                walletId,
+                                customerId,
+                                held,
+                                "INR",
+                                topUp,
+                                topUpOpenedAt)));
+    }
+
+    /** As {@link #disputeHoldPlaced}, for a lost dispute. */
+    public static ProducerRecord<String, String> disputeHoldForfeited(
+            UUID walletId,
+            UUID id,
+            OffsetDateTime time,
+            UUID customerId,
+            String held,
+            String topUp,
+            Instant topUpOpenedAt) {
+        return event(
+                WALLET_TOPIC,
+                walletId,
+                id,
+                DisputeHoldForfeited.TYPE,
+                time,
+                CONTRACTS.writeValueAsString(
+                        new DisputeHoldForfeited(
+                                UUID.randomUUID(),
+                                walletId,
+                                customerId,
+                                held,
+                                "INR",
+                                topUp,
+                                topUpOpenedAt)));
     }
 
     /** A Declined Transfer, with the reason as the sender may see it. */

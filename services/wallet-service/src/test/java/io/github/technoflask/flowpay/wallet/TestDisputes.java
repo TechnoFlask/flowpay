@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.wallet;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
+import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
@@ -16,10 +17,13 @@ import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
- * Money in a Wallet's Disputed account, for tests: the dispute hold is not built yet, so this moves
- * it straight through the Ledger, under the same whole-Wallet lock the hold will take.
+ * Dispute holds, for tests: the Disputed account's balance, money moved into it straight through
+ * the Ledger (for tests of what a Wallet holds, not of the hold), and the hold events a Wallet
+ * announced.
  */
 @Component
 @RequiredArgsConstructor
@@ -28,6 +32,17 @@ public class TestDisputes {
     private final Ledger ledger;
     private final DSLContext dsl;
     private final TransactionTemplate tx;
+    private final ObjectMapper json;
+
+    /** The payloads of the Wallet's outbox events of this type, oldest first. */
+    public List<JsonNode> events(UUID walletId, String type) {
+        return dsl.select(OUTBOX.PAYLOAD)
+                .from(OUTBOX)
+                .where(OUTBOX.AGGREGATE_ID.eq(walletId))
+                .and(OUTBOX.TYPE.eq(type))
+                .orderBy(OUTBOX.OCCURRED_AT, OUTBOX.ID)
+                .fetch(row -> json.readTree(row.value1().data()));
+    }
 
     /** The Wallet's Disputed account, read straight from {@code ledger_account}. */
     public UUID disputedAccountId(UUID walletId) {

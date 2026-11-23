@@ -208,6 +208,67 @@ class NotificationEventListenerTest extends ServiceTest {
     }
 
     /**
+     * A dispute hold tells the owner which top-up it is, how much is held, and how it ended, with
+     * the date in India's time zone: 18:45 UTC on 2 Nov is 3 Nov in IST.
+     */
+    @Test
+    void disputeHoldEventsTellTheOwnerWhichTopUpAndHowItEnded() {
+        UUID customer = UUID.randomUUID();
+        UUID wallet = UUID.randomUUID();
+        java.time.Instant openedAt = java.time.Instant.parse("2026-11-02T18:45:00Z");
+        Events.send(
+                Events.disputeHoldPlaced(
+                        wallet,
+                        UUID.randomUUID(),
+                        Events.now(),
+                        customer,
+                        "300.00",
+                        "500.00",
+                        openedAt));
+        awaitNotifications(customer, 1);
+        Events.send(
+                Events.disputeHoldReleased(
+                        wallet,
+                        UUID.randomUUID(),
+                        Events.now(),
+                        customer,
+                        "300.00",
+                        "500.00",
+                        openedAt));
+        awaitNotifications(customer, 2);
+        Events.send(
+                Events.disputeHoldForfeited(
+                        wallet,
+                        UUID.randomUUID(),
+                        Events.now(),
+                        customer,
+                        "300.00",
+                        "500.00",
+                        openedAt));
+        awaitNotifications(customer, 3);
+
+        MvcTestResult inbox = inbox(customer);
+
+        assertThat(inbox)
+                .bodyJson()
+                .extractingPath("$.items[*].type")
+                .asArray()
+                .containsExactly(
+                        "DISPUTE_HOLD_FORFEITED", "DISPUTE_HOLD_RELEASED", "DISPUTE_HOLD_PLACED");
+        assertThat(inbox)
+                .bodyJson()
+                .extractingPath("$.items[*].body")
+                .asArray()
+                .containsExactly(
+                        "The dispute on your ₹500.00 top-up of 3 Nov 2026 is closed. The ₹300.00 we"
+                                + " held has gone back to the card.",
+                        "The dispute on your ₹500.00 top-up of 3 Nov 2026 is resolved. ₹300.00 is"
+                                + " back in your Main Balance.",
+                        "Your ₹500.00 top-up of 3 Nov 2026 was disputed with the card's bank."
+                                + " We've held ₹300.00 of your Wallet until it's resolved.");
+    }
+
+    /**
      * One Completed Transfer tells both Customers, each from their side, with the note; one handled
      * twice still tells each once. A Declined one tells only its sender.
      */

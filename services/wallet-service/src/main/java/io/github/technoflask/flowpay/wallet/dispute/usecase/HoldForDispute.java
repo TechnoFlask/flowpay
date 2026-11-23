@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.wallet.dispute.usecase;
 
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHold;
 import io.github.technoflask.flowpay.wallet.dispute.persistence.DisputeHoldRepository;
@@ -12,6 +13,8 @@ import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
+import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -39,12 +42,13 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>if the dispute already has a hold, return it: a retry. It is never measured again, so money
  *       that arrived since stays spendable (the hold never grows);
  *   <li>otherwise measure the hold against the Main Balance as locked, post it (unless it is zero,
- *       when the Customer had already spent the money), and insert the hold.
+ *       when the Customer had already spent the money), insert the hold, and, if it held money,
+ *       append {@code DisputeHoldPlaced} so the owner is told. A retry appends nothing.
  * </ol>
  *
  * <p>The Wallet's status is not checked: the hold runs on a FROZEN or CLOSED Wallet too. It moves
  * money between the Customer's own accounts, and whatever a closed Wallet still holds is what we
- * would otherwise pay out. No event yet: the Customer's notification comes with the Activity step.
+ * would otherwise pay out.
  */
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -54,6 +58,8 @@ public class HoldForDispute {
     private final FundingRepository fundings;
     private final DisputeHoldRepository holds;
     private final Ledger ledger;
+    private final WalletRepository wallets;
+    private final Outbox outbox;
     private final Clock clock;
 
     /**
@@ -86,6 +92,9 @@ public class HoldForDispute {
         DisputeHold hold =
                 DisputeHold.place(disputeId, topUpId, walletId, disputed, held, entryId, now);
         holds.insert(hold);
+        if (hold.holdsMoney()) {
+            outbox.append(DisputeHoldEvents.placed(hold, funding, walletOf(funding)));
+        }
         log.info("Dispute {} holds {} of {} in Wallet {}", disputeId, held, disputed, walletId);
         return hold;
     }
@@ -113,6 +122,14 @@ public class HoldForDispute {
                             + " was "
                             + funding.amount());
         }
+    }
+
+    private Wallet walletOf(Funding funding) {
+        return wallets.find(funding.walletId())
+                .orElseThrow(
+                        () ->
+                                new IllegalStateException(
+                                        "Funding " + funding.id() + " has no Wallet"));
     }
 
     /** A retry must repeat the first request; anything else is not the same hold. */

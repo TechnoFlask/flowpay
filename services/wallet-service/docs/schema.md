@@ -145,12 +145,14 @@ The migration is [V4__funding_lifecycle.sql](../src/main/resources/db/migration/
 
 ## M3: Disputes (#54)
 
-The migrations are [V5__disputed_ledger_account.sql](../src/main/resources/db/migration/V5__disputed_ledger_account.sql) (the `DISPUTED` Ledger Account kind, see the `ledger_account` row above) and [V6__dispute_hold.sql](../src/main/resources/db/migration/V6__dispute_hold.sql). V5 assumes no Wallet rows: no backfill.
+The migrations are [V5__disputed_ledger_account.sql](../src/main/resources/db/migration/V5__disputed_ledger_account.sql) (the `DISPUTED` Ledger Account kind, see the `ledger_account` row above) , [V6__dispute_hold.sql](../src/main/resources/db/migration/V6__dispute_hold.sql) and [V7__dispute_hold_activity.sql](../src/main/resources/db/migration/V7__dispute_hold_activity.sql) (Activity's indexes). V5 assumes no Wallet rows: no backfill.
 
 | Table | Change |
 |---|---|
 | `funding` | `uq_funding_id_wallet_currency`, so a dispute hold's foreign key can name the Funding's Wallet and currency too. |
 | `dispute_hold` (new) | Money a Stripe dispute holds back, keyed by the dispute id (opaque text). Points at the disputed top-up's Funding, its Wallet and currency. `held_amount` is `min(disputed_amount, Main Balance)` when the hold ran, fixed for good; it may be zero (the Customer had spent it), and the row is kept so a retry doesn't measure again. `HELD` → `RELEASED` (Disputed → Main Balance) \| `FORFEITED` (Disputed → Funding Clearing), with the Journal Entry in and the one out, both null exactly when nothing was held (a Posting is never zero). |
+
+**Activity.** A hold that held money is up to two Activity items: the hold at `held_at`, and a release at `resolved_at`. Each pages on its instant and the Journal Entry that moved the money (the hold's own key is Stripe's text id), served by the partial indexes `ix_dispute_hold_wallet_held` and `ix_dispute_hold_wallet_released`. A zero hold is in neither.
 
 **Locking.** Every hold, release and forfeit locks the whole Wallet before reading `dispute_hold`: a `FOR UPDATE` on a row that doesn't exist yet locks nothing. `pk_dispute_hold` is the backstop if that's ever skipped.
 

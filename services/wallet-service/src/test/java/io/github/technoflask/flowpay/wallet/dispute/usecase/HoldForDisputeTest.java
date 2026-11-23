@@ -6,6 +6,7 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.JournalEntry.JOUR
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldPlaced;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestBarriers;
@@ -23,6 +24,7 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +34,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Placing a dispute hold against the wallet database: its size, measured once under the Wallet
@@ -54,6 +57,7 @@ class HoldForDisputeTest {
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
+    @Autowired private ObjectMapper json;
 
     private Wallet wallet;
     private Funding topUp;
@@ -91,6 +95,40 @@ class HoldForDisputeTest {
         assertThat(hold.heldAmount()).isEqualTo(inr("120"));
         assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("0"));
         assertThat(disputes.disputedBalance(wallet.id())).isEqualTo(inr("120"));
+    }
+
+    /**
+     * The owner is told, naming the top-up by its amount and opening time, and nothing about who
+     * disputed it or why.
+     */
+    @Test
+    void announcesAHoldThatHeldMoney() {
+        holdForDispute.hold(disputeId, topUp.id(), inr("300"));
+
+        assertThat(disputes.events(wallet.id(), DisputeHoldPlaced.TYPE))
+                .containsExactly(
+                        json.valueToTree(
+                                Map.of(
+                                        "fundingId", topUp.id().toString(),
+                                        "walletId", wallet.id().toString(),
+                                        "customerId", wallet.customerId().toString(),
+                                        "heldAmount", "300.00",
+                                        "currency", "INR",
+                                        "fundingAmount", "500.00",
+                                        "fundingOpenedAt", topUp.createdAt().toString())));
+    }
+
+    /** A retry finds the hold and tells nobody again; a hold of nothing tells nobody at all. */
+    @Test
+    void aRetryOrAZeroHoldAnnouncesNothingMore() {
+        holdForDispute.hold(disputeId, topUp.id(), inr("300"));
+        holdForDispute.hold(disputeId, topUp.id(), inr("300"));
+        spend("200");
+        Funding spentTopUp = testFundings.topUp(wallet, "100");
+        spend("100");
+        holdForDispute.hold("du_" + UuidV7.generate(), spentTopUp.id(), inr("100"));
+
+        assertThat(disputes.events(wallet.id(), DisputeHoldPlaced.TYPE)).hasSize(1);
     }
 
     /** Spent it all: the hold still runs and is stored, with nothing moved. */

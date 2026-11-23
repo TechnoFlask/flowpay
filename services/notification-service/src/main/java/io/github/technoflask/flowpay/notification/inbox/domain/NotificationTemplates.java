@@ -1,5 +1,10 @@
 package io.github.technoflask.flowpay.notification.inbox.domain;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+
 /**
  * One text-block template per event type. A body is rendered once, when its event is processed, and
  * stored: changing a template here never rewrites what a Customer was already told.
@@ -7,6 +12,10 @@ package io.github.technoflask.flowpay.notification.inbox.domain;
  * <p>Templates never take PII from FlowPay's side. Events carry none, and the generated Handle is
  * not PII. A Transfer's note is the exception in kind: it is what the sender chose to write to the
  * recipient, shown to both as written.
+ *
+ * <p>A dispute hold's messages never say who disputed or why: the Wallet's owner isn't always the
+ * one who did (a stolen card's owner disputes; the Wallet is the thief's). They name the top-up by
+ * its amount and date, so an honest Customer can tell which payment it was.
  */
 final class NotificationTemplates {
 
@@ -43,6 +52,25 @@ final class NotificationTemplates {
     private static final String TRANSFER_DECLINED =
             """
             We couldn't send %s to %s%s""";
+
+    private static final String DISPUTE_HOLD_PLACED =
+            """
+            Your %s top-up of %s was disputed with the card's bank. We've held %s of your Wallet \
+            until it's resolved.""";
+
+    private static final String DISPUTE_HOLD_RELEASED =
+            """
+            The dispute on your %s top-up of %s is resolved. %s is back in your Main Balance.""";
+
+    private static final String DISPUTE_HOLD_FORFEITED =
+            """
+            The dispute on your %s top-up of %s is closed. The %s we held has gone back to the \
+            card.""";
+
+    /** A top-up's date as the Customer knows it: FlowPay is INR-only, so India's time zone. */
+    private static final DateTimeFormatter TOP_UP_DATE =
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+                    .withZone(ZoneId.of("Asia/Kolkata"));
 
     private NotificationTemplates() {}
 
@@ -103,6 +131,21 @@ final class NotificationTemplates {
                     case null, default -> ".";
                 };
         return TRANSFER_DECLINED.formatted(amount.display(), recipientHandle, because);
+    }
+
+    static String disputeHoldPlaced(Amount held, Amount topUp, Instant topUpOpenedAt) {
+        return DISPUTE_HOLD_PLACED.formatted(
+                topUp.display(), TOP_UP_DATE.format(topUpOpenedAt), held.display());
+    }
+
+    static String disputeHoldReleased(Amount held, Amount topUp, Instant topUpOpenedAt) {
+        return DISPUTE_HOLD_RELEASED.formatted(
+                topUp.display(), TOP_UP_DATE.format(topUpOpenedAt), held.display());
+    }
+
+    static String disputeHoldForfeited(Amount held, Amount topUp, Instant topUpOpenedAt) {
+        return DISPUTE_HOLD_FORFEITED.formatted(
+                topUp.display(), TOP_UP_DATE.format(topUpOpenedAt), held.display());
     }
 
     private static String noteSuffix(String note) {

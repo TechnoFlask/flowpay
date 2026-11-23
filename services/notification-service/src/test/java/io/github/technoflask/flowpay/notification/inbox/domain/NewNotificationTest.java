@@ -103,6 +103,29 @@ class NewNotificationTest {
                 .isEqualTo("We couldn't add ₹1 to your Wallet.");
     }
 
+    private static final Amount TEN = new Amount(BigDecimal.TEN, "INR");
+
+    /**
+     * A hold names its top-up by amount and date, in India's time zone, and never who disputed it.
+     */
+    @Test
+    void disputeHoldPlacedNamesTheTopUpAndWhatIsHeld() {
+        NewNotification notification =
+                NewNotification.disputeHoldPlaced(
+                        EVENT,
+                        OCCURRED_AT,
+                        CUSTOMER,
+                        new Amount(new BigDecimal("120.00"), "INR"),
+                        new Amount(new BigDecimal("1500.00"), "INR"),
+                        java.time.Instant.parse("2026-11-02T18:30:00Z"));
+
+        assertThat(notification.type()).isEqualTo(NotificationType.DISPUTE_HOLD_PLACED);
+        assertThat(notification.body())
+                .isEqualTo(
+                        "Your ₹1,500.00 top-up of 3 Nov 2026 was disputed with the card's bank."
+                                + " We've held ₹120.00 of your Wallet until it's resolved.");
+    }
+
     @Test
     void everyTemplateRendersToOneLineWithNoPlaceholderLeft() {
         for (NewNotification notification :
@@ -118,7 +141,13 @@ class NewNotificationTest {
                             OCCURRED_AT,
                             CUSTOMER,
                             new Amount(BigDecimal.TEN, "INR"),
-                            "WALLET_NOT_OPEN")
+                            "WALLET_NOT_OPEN"),
+                    NewNotification.disputeHoldPlaced(
+                            EVENT, OCCURRED_AT, CUSTOMER, TEN, TEN, OCCURRED_AT.toInstant()),
+                    NewNotification.disputeHoldReleased(
+                            EVENT, OCCURRED_AT, CUSTOMER, TEN, TEN, OCCURRED_AT.toInstant()),
+                    NewNotification.disputeHoldForfeited(
+                            EVENT, OCCURRED_AT, CUSTOMER, TEN, TEN, OCCURRED_AT.toInstant())
                 }) {
             assertThat(notification.body())
                     .doesNotContain("\n", "%s")

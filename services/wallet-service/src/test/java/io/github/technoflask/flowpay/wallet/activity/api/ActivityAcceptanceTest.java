@@ -11,6 +11,8 @@ import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import io.github.technoflask.flowpay.wallet.TestMoney;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.HoldForDispute;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.ResolveDisputeHold;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.usecase.CancelFunding;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
@@ -66,6 +68,8 @@ class ActivityAcceptanceTest {
     @Autowired private FundWallet fundWallet;
     @Autowired private CancelFunding cancelFunding;
     @Autowired private SendTransfer sendTransfer;
+    @Autowired private HoldForDispute holdForDispute;
+    @Autowired private ResolveDisputeHold resolveDisputeHold;
     @Autowired private TransactionTemplate tx;
     @Autowired private MutableClock clock;
     @Autowired private ObjectMapper json;
@@ -270,6 +274,72 @@ class ActivityAcceptanceTest {
         assertThat(ids(after)).containsExactly(received, pending.id());
         assertThat(after.get(1).get("status").asString()).isEqualTo("COMPLETED");
         assertThat(after.get(1).get("occurredAt")).isEqualTo(before.get(1).get("occurredAt"));
+    }
+
+    /**
+     * A won dispute: the hold goes OUT and stays at the instant it was held, its status following
+     * the dispute; the release comes back IN when it happened. Both name the disputed top-up.
+     */
+    @Test
+    void aWonDisputeShowsTheHoldThenTheMoneyComingBack() {
+        Funding topUp = testFundings.topUp(asha, "500");
+        clock.advance(Duration.ofMinutes(1));
+        holdForDispute.hold("du_won_" + topUp.id(), topUp.id(), TestMoney.inr("300"));
+
+        JsonNode held = items(activity(asha, ""));
+        assertThat(held).hasSize(2);
+        JsonNode hold = held.get(0);
+        assertThat(hold.get("kind").asString()).isEqualTo("DISPUTE_HOLD");
+        assertThat(hold.get("direction").asString()).isEqualTo("OUT");
+        assertThat(hold.get("status").asString()).isEqualTo("HELD");
+        assertThat(hold.get("amount").get("amount").asString()).isEqualTo("300.00");
+        assertThat(hold.get("fundingId").asString()).isEqualTo(topUp.id().toString());
+        assertThat(held.get(1).get("fundingId").isNull()).isTrue();
+
+        clock.advance(Duration.ofMinutes(1));
+        resolveDisputeHold.release("du_won_" + topUp.id());
+
+        JsonNode after = items(activity(asha, ""));
+        assertThat(after).hasSize(3);
+        JsonNode back = after.get(0);
+        assertThat(back.get("kind").asString()).isEqualTo("DISPUTE_HOLD");
+        assertThat(back.get("direction").asString()).isEqualTo("IN");
+        assertThat(back.get("status").asString()).isEqualTo("COMPLETED");
+        assertThat(back.get("amount").get("amount").asString()).isEqualTo("300.00");
+        assertThat(back.get("fundingId").asString()).isEqualTo(topUp.id().toString());
+        assertThat(after.get(1).get("id")).isEqualTo(hold.get("id"));
+        assertThat(after.get(1).get("status").asString()).isEqualTo("RELEASED");
+        assertThat(after.get(1).get("occurredAt")).isEqualTo(hold.get("occurredAt"));
+    }
+
+    /**
+     * A lost dispute adds no item: the money left the Main Balance at the hold, which now says
+     * LOST. A hold of nothing (the Customer had spent it) moved nothing and is not listed.
+     */
+    @Test
+    void aLostDisputeMarksItsHoldAndAZeroHoldIsNotListed() {
+        Funding lost = testFundings.topUp(asha, "500");
+        clock.advance(Duration.ofMinutes(1));
+        holdForDispute.hold("du_lost_" + lost.id(), lost.id(), TestMoney.inr("500"));
+        clock.advance(Duration.ofMinutes(1));
+        resolveDisputeHold.forfeit("du_lost_" + lost.id());
+        Funding spent = testFundings.topUp(asha, "100");
+        send(asha, ravi, "100", null);
+        holdForDispute.hold("du_spent_" + spent.id(), spent.id(), TestMoney.inr("100"));
+
+        JsonNode items = items(activity(asha, ""));
+
+        List<JsonNode> holds = new java.util.ArrayList<>();
+        items.forEach(
+                item -> {
+                    if (item.get("kind").asString().equals("DISPUTE_HOLD")) {
+                        holds.add(item);
+                    }
+                });
+        assertThat(holds).singleElement();
+        assertThat(holds.getFirst().get("direction").asString()).isEqualTo("OUT");
+        assertThat(holds.getFirst().get("status").asString()).isEqualTo("LOST");
+        assertThat(holds.getFirst().get("fundingId").asString()).isEqualTo(lost.id().toString());
     }
 
     /** Acceptance criterion 4: an abandoned top-up is listed only when asked for. */

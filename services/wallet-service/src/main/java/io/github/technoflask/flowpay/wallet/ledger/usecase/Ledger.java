@@ -80,6 +80,23 @@ public class Ledger {
     }
 
     /**
+     * What disputes hold back in the Wallet (its Disputed account), as last committed, unlocked:
+     * for display, never for a check.
+     *
+     * @throws IllegalStateException if it has none: every Wallet gets its Disputed account in the
+     *     transaction that provisions it
+     */
+    @Transactional(readOnly = true)
+    public Money disputedBalance(UUID walletId) {
+        return accounts.findDisputed(walletId)
+                .orElseThrow(
+                        () ->
+                                new IllegalStateException(
+                                        "Wallet " + walletId + " has no Disputed account"))
+                .balance();
+    }
+
+    /**
      * What the Wallet holds across all its Customer Ledger Accounts, as last committed, unlocked:
      * for display, never for a check (a check uses {@link LockedLedgerAccounts#heldBy} after {@link
      * #lockWithWholeWallet}).

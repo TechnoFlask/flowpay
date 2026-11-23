@@ -55,7 +55,7 @@ Designed in the #33 schema session (2026-11-10). The migration is [V3__ledger_an
 |---|---|
 | `limit_tier` | One row per tier with the four Limits and the rolling Limit Window (`limit_window`, an `interval`) that Outflow and Inflow are measured over. Seeded with `REGULAR` (24 hours); changed only by migrations. |
 | `wallet` (+2 columns) | `status` (`OPEN`, `FROZEN`, `CLOSED`; anything but OPEN blocks all money movement) and `limit_tier`. Nothing changes either in M2. |
-| `ledger_account` | One balance. `kind` `MAIN_BALANCE` (Customer, has `wallet_id`) or `FUNDING_CLEARING` (System, no Wallet, may go negative). M3 adds `POT`. The stored `balance` is the sum of its Postings, updated under `FOR UPDATE`. |
+| `ledger_account` | One balance. `kind` `MAIN_BALANCE` or `DISPUTED` (Customer, has `wallet_id`; one of each per Wallet; `DISPUTED` holds what a dispute takes back from the Main Balance until it is decided) or `FUNDING_CLEARING` (System, no Wallet, may go negative). The stored `balance` is the sum of its Postings, updated under `FOR UPDATE`. |
 | `journal_entry` | One atomic, immutable money movement: just an id and `posted_at`. |
 | `posting` | A signed amount on one Ledger Account in one Journal Entry. Its `currency` is tied to the account's by a composite foreign key. |
 | `funding` | Money entering a Wallet. Completed (with its Journal Entry) or Declined (with a reason). |
@@ -92,6 +92,7 @@ Amounts, currencies and Handles are validated in Java before they reach these ta
 | `ck_ledger_account_non_negative` | Invariant breach | A Customer Ledger Account would go negative | 500, alert |
 | `ck_ledger_account_owner`, `ck_ledger_account_kind`, `ck_ledger_account_currency`, `ck_ledger_account_balance_scale` | Invariant breach | A malformed Ledger Account | 500, alert |
 | `uq_ledger_account_main_balance` | Invariant breach | A second Main Balance for one Wallet | 500, alert |
+| `uq_ledger_account_disputed` | Invariant breach | A second Disputed account for one Wallet | 500, alert |
 | `uq_ledger_account_system`, `uq_ledger_account_id_currency` | Invariant breach | A duplicate System account / id | 500, alert |
 | `ck_transfer_outcome`, `ck_funding_outcome` | Invariant breach | Completed without a Journal Entry, or Declined with one or without a reason | 500, alert |
 | `ck_transfer_limit_value`, `ck_funding_limit_value` | Invariant breach | A Limit decline without the Limit's value, or a value without a Limit decline | 500, alert |

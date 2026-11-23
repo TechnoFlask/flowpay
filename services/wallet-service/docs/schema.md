@@ -143,6 +143,33 @@ The migration is [V4__funding_lifecycle.sql](../src/main/resources/db/migration/
 |---|---|
 | `funding` | + UPDATE (status, decline_reason, limit_value, journal_entry_id, settled_at): a Funding changes once, out of PENDING, guarded by `WHERE status = 'PENDING'`. Amount, Wallet and `created_at` stay immutable, and Journal Entries stay insert-only. |
 
+## M3: Disputes (#54)
+
+The migrations are [V5__disputed_ledger_account.sql](../src/main/resources/db/migration/V5__disputed_ledger_account.sql) (the `DISPUTED` Ledger Account kind, see the `ledger_account` row above) and [V6__dispute_hold.sql](../src/main/resources/db/migration/V6__dispute_hold.sql). V5 assumes no Wallet rows: no backfill.
+
+| Table | Change |
+|---|---|
+| `funding` | `uq_funding_id_wallet_currency`, so a dispute hold's foreign key can name the Funding's Wallet and currency too. |
+| `dispute_hold` (new) | Money a Stripe dispute holds back, keyed by the dispute id (opaque text). Points at the disputed top-up's Funding, its Wallet and currency. `held_amount` is `min(disputed_amount, Main Balance)` when the hold ran, fixed for good; it may be zero (the Customer had spent it), and the row is kept so a retry doesn't measure again. `HELD` → `RELEASED` (Disputed → Main Balance) \| `FORFEITED` (Disputed → Funding Clearing), with the Journal Entry in and the one out, both null exactly when nothing was held (a Posting is never zero). |
+
+**Locking.** Every hold, release and forfeit locks the whole Wallet before reading `dispute_hold`: a `FOR UPDATE` on a row that doesn't exist yet locks nothing. `pk_dispute_hold` is the backstop if that's ever skipped.
+
+### Constraint registry (ADR-0007), additions
+
+| Constraint | Category | Fires when | Handling |
+|---|---|---|---|
+| `ck_dispute_hold_dispute_id`, `ck_dispute_hold_currency`, `ck_dispute_hold_amount_scale`, `ck_dispute_hold_disputed_positive` | Validation gap | A dispute id that is empty or over 255 characters, or an amount the activity's parsing should have refused, got past Java | Non-retryable activity failure |
+| `pk_dispute_hold` | Invariant breach | A second hold for one dispute: the Wallet lock was skipped | Activity fails, alert |
+| `ck_dispute_hold_held_range`, `ck_dispute_hold_status`, `ck_dispute_hold_hold_entry`, `ck_dispute_hold_resolution` | Invariant breach | A hold outside zero to the disputed amount, an unknown status, or Journal Entries that don't match what was held and resolved | Activity fails, alert |
+| `uq_dispute_hold_hold_entry`, `uq_dispute_hold_resolution_entry` | Invariant breach | One Journal Entry claimed by two holds | Activity fails, alert |
+| `uq_funding_id_wallet_currency`, `fk_dispute_hold_*` | Invariant breach | A hold for a missing Funding, Wallet or Journal Entry, or a Wallet or currency its Funding doesn't have | Activity fails, alert |
+
+### Grants, additions
+
+| Table | `wallet_app` |
+|---|---|
+| `dispute_hold` | SELECT, INSERT, UPDATE (status, resolution_journal_entry_id, resolved_at): a hold is resolved once, out of HELD, guarded by `WHERE status = 'HELD'`. What was disputed and held stays immutable. |
+
 ## Deferred
 
 - **Wallet status changes** (freeze, unfreeze, close): who sets them, the allowed transitions, and closing a Wallet that still holds money (a System Ledger Account for seized funds, under a legal process). "Close only when empty" spans tables, so it will be Java under a lock, not a CHECK. Also freezing an account on a ledger discrepancy.

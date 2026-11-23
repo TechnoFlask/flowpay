@@ -1214,6 +1214,34 @@ Deferred (documented, not built): debt and collections (S-22.3), dispute fees, s
 
 ---
 
+## S-23. Ops endpoints: separated and gated at the edge (2026-11-23)
+
+Not tied to an issue: you asked, before #55's design, whether the `ops`-only operations were authorized properly. They were gated by the `ops` realm role inside each use case (ADR-0010), and nothing else.
+
+**S-23.1 Every `ops` endpoint lives under `/v1/ops/`, and the platform's filter chain refuses a caller without the `ops` realm role there, before any controller runs. The use case's policy keeps checking the same role. ADR-0010 amended.**
+- Why (you): the operation-level and resource-level checks should both exist; "separate the endpoints cleanly" for now. Claude: one path rule covers every future ops endpoint without anyone remembering to add it, so an ops use case that forgets its `enforce` call is still guarded; the policy still guards an endpoint mounted outside the prefix. The prefix also lets the M4 gateway keep ops traffic off the public route.
+- Rejected: `@PreAuthorize` per endpoint now (Claude: an annotation can be forgotten unless an ArchUnit rule forces it; worth it only with per-operation permissions, S-23.3); a hand-written filter or `HandlerInterceptor` (you suggested one; Claude: Spring Security already is that filter chain, so a custom one reimplements it).
+- The edge's refusal is audited like a policy Deny (action `OPS_PATH`, reason, Customer ID): ADR-0010 audits every Deny.
+- Cost: four paths changed (nothing released, no clients), one `OpsGate` bean per service with ops endpoints.
+- Who: you (separate now, the two layers); Claude (the prefix, one path rule, auditing the edge).
+- Interview: *"How do you make sure a new admin endpoint can't ship unprotected?"*
+
+**S-23.2 The edge answers the service's own code, the same one its policies use: `PAYMENT_OPS_ONLY` for payment-service. Each service with ops endpoints declares an `OpsGate` bean naming its code (a Java constant, `Ops.PAYMENT_DENIED`); a service without one answers the platform's `ACCESS_DENIED`. There is one `ops` role for every service; only the code is per context.**
+- Why (you, option B): keeps row 0.31 (codes are prefixed by their context, ADR-0012). Claude first renamed it to `OPS_ONLY` without noticing 0.31, then stopped and asked.
+- Rejected: one platform code `OPS_ONLY` (overturns 0.31; ADR-0012's platform list would grow); the edge answering the generic `ACCESS_DENIED` while the policy keeps `PAYMENT_OPS_ONLY` (callers would practically never see the specific code). A YAML property for the code: the string would be written twice.
+- You asked whether this means a separate ops role per service: no, only the code differs.
+- Who: you (B); Claude (bean, not property).
+
+**S-23.3 Deferred: permissions grouped into roles. When an admin side arrives (support reads any Customer's data, finance moves money), policies check permissions named by reach (`transfer:read:own`, `transfer:read:any`, `topup:settle`), not role names; roles become bundles of permissions, mapped in `libs/platform`, not in Keycloak; endpoints get `@PreAuthorize` with an ArchUnit rule that none is missing. The token keeps carrying realm roles only.**
+- Why (you proposed "scopes" grouped into roles, operation-level plus resource-level checks): right layering. Claude: these are permissions, not OAuth scopes (a scope limits what a client app may do on a user's behalf); `:own` vs `:any` is where the two layers meet (`:own` → the policy checks ownership, `:any` → it skips it and the Permit is audited); the map in code keeps ADR-0010's "rules reviewable and tested in one place" and avoids stale permissions in a token.
+- Why not now (you): "a full set of roles can wait"; today customers only touch their own resources and `ops` has four write actions, so roles barely overlap.
+- Prepared seam (Claude): every ops check goes through `Ops` in the `authz` package, so the switch changes only that package.
+- Also deferred: MFA for `ops` accounts, four-eyes approval for manual money steps, a durable (queryable) audit trail instead of logs, admin read APIs and an admin client.
+- Interview: *"Roles vs scopes vs permissions: what's the difference, and where does each live?"*
+
+---
+
+
 # Part I: Implementation
 
 ## I-1. Code structure
@@ -2352,6 +2380,16 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Events carry the Funding id, held amount, the top-up's amount and opening time (the instant Activity shows), and no dispute id, reason or Shortfall. notification-service reads all three with one tolerant reader.
 - Tests: `ActivityItemTest` +2, `ActivityAcceptanceTest` +2 (won: hold then release, the hold keeping its place; lost: one item, LOST; ₹0 not listed), `ActivitySourceContractTest` now covers the new source (holds sharing an instant with Fundings), `HoldForDisputeTest` +2, `ResolveDisputeHoldTest` +1 and a no-event check on ₹0, `GetMyWalletTest` 1, `WalletAcceptanceTest` checks a zero `disputedBalance`; notification `NewNotificationTest` +1 and every template, `NotificationEventListenerTest` +1 (the date in IST across midnight UTC). Mutation-checked: with the ₹0 guard on the placed event removed, a test fails (restored). wallet-service 407, notification-service 52 green.
 
+## I-25. Ops endpoints in code (S-23; `m3/disputes`, 895b05f)
+
+**I-25.1 `platform.authz.Ops`: the role name, the `/v1/ops` prefix, payment's code `PAYMENT_OPS_ONLY`, and `Ops.only(context, code)`, the one ops-only policy that `TopUpPolicies` and `DisputePolicies` now call. `"ops"` was defined twice before (`Authorizer`, `TopUpPolicies`); `DisputePolicies` reached into `TopUpPolicies` for it.**
+
+**I-25.2 The edge gate is in `PlatformAutoConfiguration`'s filter chain: `requestMatchers(/v1/ops/**).hasRole(ops)`. Its access-denied handler, for an ops path, hands the MVC resolver `Authorizer.denyOpsPath(code)`, a `PolicyDeniedException` already audited, so the answer is built by the same handler as a policy's 403. The code comes from an `OpsGate` bean (`ObjectProvider`; absent → `ACCESS_DENIED`, now a constant in `PlatformProblems`). `OpsGate` checks its code's format at startup. payment-service declares it in `PaymentOps`. `Authorizer`'s Deny audit is one private method shared by `enforce` and the edge.**
+
+**I-25.3 Paths: `/v1/ops/top-ups/{id}/manual-settlement`, `/v1/ops/top-ups/{id}/refund-retry`, `/v1/ops/disputes/{id}/money-step-retry`, `/v1/ops/disputes/{id}/money-step-skip`, built from `Ops.PATH_PREFIX`. The operator alerts (`RefundAttention`, `MoneyStepAttention`) and payment's CONTEXT.md name the new paths. No Bruno requests existed for them.**
+
+**I-25.4 Tests: `PlatformStarterTest.OpsGate` 3, against a test endpoint under the prefix with no policy check at all: a customer gets 403 with the test app's own code and exactly one audit event (decision, action `OPS_PATH`, reason, Customer ID, read from the audit logger's events, not the console, whose pattern drops key-values); `ops` gets through; no token is still 401. payment's ops acceptance tests now go through both layers and still get `PAYMENT_OPS_ONLY`. Full build 1015 green.**
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2413,3 +2451,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-23: #54 build, part 3: dispute webhook routing. Added S-22.12 (own endpoint, cross-alert, allowlist, currency and unknown status) and I-24.8; S-22.3 amended (hold capped at the Top-up's amount).
 - 2026-11-23: #54 build, part 4: the Dispute workflow. S-22.1 amended twice (AWAITING_PAYMENT in flight; closing alerts for every no-hold case), added S-22.13 (a refused money step waits for an operator) and I-24.9.
 - 2026-11-23: #54 build, part 5: the Customer sees the hold. S-22.11 amended (notify confirmed with its reasoning; Activity option C; the top-up named; wording). Added I-24.10.
+- 2026-11-23: ops authorization question before #55. Added S-23 (`/v1/ops` prefix and edge gate, per-service code, permissions deferred) and I-25; ADR-0010 amended. Row 0.31 kept.

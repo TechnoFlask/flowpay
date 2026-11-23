@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.payment.topup.persistence;
+package io.github.technoflask.flowpay.payment;
 
 import static io.github.technoflask.flowpay.platform.constraints.ConstraintCategory.EXPECTED;
 import static io.github.technoflask.flowpay.platform.constraints.ConstraintCategory.INVARIANT_BREACH;
@@ -12,12 +12,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * payment's constraint registry (ADR-0007), as listed in {@code docs/schema.md}. The Validation
- * gaps are the CHECKs on what a client sends (the key, the amount), which Java validates first.
- * Breaches are listed although they are the default, so each has been given a category on purpose.
+ * payment's constraint registry (ADR-0007), as listed in {@code docs/schema.md}: one per service,
+ * for every feature's tables. The Validation gaps are the CHECKs on what arrives from outside (a
+ * client's key and amount, Stripe's dispute), which Java validates first. Breaches are listed
+ * although they are the default, so each has been given a category on purpose.
  */
 @Configuration(proxyBeanMethods = false)
-public class TopUpConstraints {
+public class PaymentConstraints {
 
     static final Map<String, ConstraintCategory> CATEGORIES =
             Map.ofEntries(
@@ -38,7 +39,20 @@ public class TopUpConstraints {
                     // Never raised: the insert uses ON CONFLICT DO NOTHING (S-16.11).
                     entry("pk_payment_event", EXPECTED),
                     entry("ck_payment_event_id", INVARIANT_BREACH),
-                    entry("ck_payment_event_outcome", INVARIANT_BREACH));
+                    entry("ck_payment_event_outcome", INVARIANT_BREACH),
+                    // M3 (V6): disputes. Stripe's values are checked by the Dispute first.
+                    entry("ck_dispute_id", VALIDATION_GAP),
+                    entry("ck_dispute_reason", VALIDATION_GAP),
+                    entry("ck_dispute_amount", VALIDATION_GAP),
+                    entry("ck_dispute_currency", VALIDATION_GAP),
+                    // Never raised: the insert uses ON CONFLICT DO NOTHING.
+                    entry("pk_dispute", EXPECTED),
+                    entry("fk_dispute_top_up", INVARIANT_BREACH),
+                    entry("ck_dispute_shortfall", INVARIANT_BREACH),
+                    entry("ck_dispute_status", INVARIANT_BREACH),
+                    entry("ck_dispute_closed", INVARIANT_BREACH),
+                    entry("ck_dispute_inquiry_shortfall", INVARIANT_BREACH),
+                    entry("uq_top_up_id_payment_intent_currency", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

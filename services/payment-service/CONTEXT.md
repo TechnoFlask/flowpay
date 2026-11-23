@@ -52,9 +52,20 @@ An operator (`ops`) recorded that a Customer whose refund failed, or was held fo
 **Disputed (Top-up)**:
 The Customer disputed the charge with their bank before we could refund it, so no refund was made: the dispute is already bringing the money back. Nobody pays the Customer by hand.
 
+**Dispute**:
+The Customer's bank challenging a Top-up's charge. Stripe takes the disputed amount from our balance the day it opens; the issuer then decides for us (Won, the money comes back) or for the Customer (Lost). Payment records it and runs its workflow; Wallet holds what the Customer still has of the money meanwhile. A dispute whose charge is no Top-up of ours is not recorded: a human handles it.
+_Avoid_: Chargeback (that is the money movement a dispute causes), Disputed (that is a Top-up state)
+
+**Dispute status**:
+Our words for Stripe's ten: Inquiry (the issuer only asked; no money moved, nothing is held) → Open (a chargeback) → Won or Lost; Inquiry → Dropped (ended with no chargeback). Lost can still become Won, a late win, which only alerts a human. Won and Lost are recorded after their money has moved.
+
+**Shortfall**:
+The part of a disputed amount the hold couldn't cover, because the Customer had already spent it. Exposure, not debt, while the dispute is open; on a loss a human handles it. Unknown until the hold has run.
+
 **Client secret**:
 Stripe's key for confirming one PaymentIntent in the browser. Shown only to the Top-up's owner while it awaits payment; FlowPay never stores it.
 
 ## Relationships
 
 - **Payment → Wallet**: the Top-up workflow calls Wallet's activities (`contracts.activities.wallet`) on Wallet's task queue. No HTTP between them.
+- **Dispute → Top-up**: a Dispute belongs to exactly one Top-up, found by the charge's PaymentIntent. A Top-up may have several.

@@ -1150,6 +1150,7 @@ Corrections from Stripe's docs (Claude checked how-disputes-work, the event type
 - Who: you (poll Stripe with backoff, the end states); Claude (await-with-timeout, the daily cap, the gap).
 
 **S-22.8 wallet-service: a dispute-hold row per dispute, keyed by the dispute id, `HELD → RELEASED | FORFEITED`, with `held_amount` (the row exists even when it's ₹0), `held_at` and `resolved_at`. Every move locks the whole Wallet first (`lockWithWholeWallet`), then looks the row up; a unique constraint on the dispute id is the backstop. Hold: a row found → return it; none → hold `min(disputed, Main Balance)` and insert HELD. Release/forfeit: HELD → move; already the requested state → done; the other final state → a bug, throw and alert. Won: Disputed → Main Balance; lost: Disputed → Funding Clearing.**
+- **Amended (build, I-24.3):** "a later forfeit moves ₹0, no special case" was wrong (Claude). A Posting is never zero (`ck_posting_amount_non_zero`) and `JournalEntry.move` refuses a non-positive amount, so a ₹0 hold and its release or forfeit post no Journal Entry. The special case lives in the use cases (skip the posting) and the row (no Journal Entry ids exactly when nothing was held).
 - Why two outcome states (Claude, you asked one RESOLVED or two): the outcomes move money differently, and a retry must know which happened; RELEASED-vs-asked-to-forfeit is a contradiction only two states can catch.
 - Why not "DISPUTED" as the first state (Claude): it's already a TopUpState meaning something else, and wallet-service only knows money; the states say what happened to the money.
 - Why a ₹0 row (Claude): a retried hold sees it ran; a later forfeit moves ₹0, no special case.
@@ -2255,6 +2256,32 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 **I-23.12 The release retries (S-21.14 amended, 39d3d8d). `FundingRelease.cancelUntilAnswered` loops: call Cancel Funding; on `ActivityFailure`, alert on the first failure and when 24 h (`REMINDER`, shared with `RefundAttention`) have passed since the last alert, then `Workflow.sleep(StatusPolling.nextWait())`. The first-failure and success checks use the backoff's own count. Logs the number of failed calls once it is answered. `StuckException` is gone. No version bump: the changed commands only appear after a non-retryable Cancel Funding failure, and those histories exist only in tests.**
 - Tests: `BrokenCompensationWorkflowTest` 10. The task-failure test was replaced by: the release resumes once the fake wallet answers (2 calls, workflow closes) and a release still failing after 50 h (24 h and 48 h alerts, 45 to 60 calls, still RUNNING). The planned "starts answering" test from I-23.11 now exists. Mutation-checked: with the loop throwing after one failure, both fail. Full build green: 892 tests.
 
+## I-24. Disputes in code (#54, branch `m3/disputes`, stacked on `m3/refund`)
+
+**I-24.1 The Disputed account (S-22.9; dcf68ff, 3e9800e). V5 adds the `DISPUTED` kind and `uq_ledger_account_disputed`, with no backfill. `ProvisionWallet` opens it beside the Main Balance in the same transaction, through `LedgerAccount.openDisputed` (it shares a private `openEmpty` with `openMainBalance`). Stale docs that named Pots as the second Customer account (`LedgerAccountRepository`, `schema.md`) now name the Disputed account. V3's "M3 adds 'POT'" comment stays: V3 has already run, and editing it changes its checksum.**
+- Row 0.20 closed by `LedgerTest.whatAWalletHoldsCountsItsDisputedAccount` and `SendTransferLimitsTest.theRecipientsDisputedMoneyCountsTowardsTheirBalanceCap`. Both fail when either sum is narrowed to `MAIN_BALANCE` (mutation-checked). Money reaches Disputed through a test helper, `TestDisputes`, until the hold exists.
+
+**I-24.2 The hold finds its Wallet through the Funding. `HoldForDispute` takes the dispute id, the top-up id and the disputed amount, and reads the Funding (its id is the top-up id) for the Wallet. It refuses, non-retryably (`DisputeHoldMismatch`), a Funding that isn't COMPLETED, an amount in another currency or more than was funded, and a retry with another top-up or amount. The row has a composite foreign key `(funding_id, wallet_id, currency)` → `funding`, made possible by a new `uq_funding_id_wallet_currency`.**
+- Who: you (payment-service passes the top-up id, found from the dispute's `pi_`); Claude (the checks, the composite key).
+- Why check at all (Claude): payment-service asks only for a FUNDED Top-up (S-22.1), so a non-COMPLETED Funding means the two services disagree. Holding anyway would move money the dispute never touched.
+- No lock on the Funding: a COMPLETED Funding never changes.
+
+**I-24.3 The ₹0 hold is kept (S-22.8 amended). `held_amount` may be zero, and `hold_journal_entry_id` / `resolution_journal_entry_id` are null exactly when it is (`ck_dispute_hold_hold_entry`, `ck_dispute_hold_resolution`). The use cases skip the posting.**
+- You first asked why a ₹0 hold would exist at all. Claude: it's the "spent it before disputing" case, the one fraud looks like. The row is what stops a retry from measuring again after new money has arrived and holding money from after the dispute (S-22.3's "never grows"). You: keep it.
+- Where the special case lives (Claude; you didn't specify): the domain's `holdsMoney()`, the use cases skipping the Journal Entry, and the CHECKs.
+- Tested: `aRetryReturnsTheFirstHoldEvenAfterNewMoneyArrives`.
+
+**I-24.4 The hold runs on a CLOSED Wallet too, like FROZEN (S-22.10 extended). No use case checks the Wallet's status for a hold, release or forfeit.**
+- Who: you ("what can we even do?"). Claude: a closed Wallet can still hold money, which we'd owe at payout; the hold protects it the same way, and it moves only the Customer's own money. You: hold on CLOSED too.
+
+**I-24.5 Code (Claude's build choices). Package `wallet.dispute`: `DisputeHold` (record, CHECK rules in Java, `place` / `release` / `forfeit`, `amountFor`); `DisputeHoldRepository` (insert, find, `resolve` guarded by `WHERE status = 'HELD'`); `HoldForDispute`; `ResolveDisputeHold` (one class for both outcomes: they differ only in the destination account); exceptions for mismatch, not found and conflict. `LockedLedgerAccounts.disputedOf` (shares a private lookup with `mainBalanceOf`). Contracts: a separate `DisputeHoldActivities` interface (`HoldForDispute`, `ReleaseDisputeHold`, `ForfeitDisputeHold`) on the `wallet` queue, with `HoldForDisputeRequest`, `DisputeHoldRequest` and `DisputeHoldResult(heldAmount, currency)`; four new `WalletActivityFailures`. `DisputeHoldActivitiesAdapter` maps them.**
+- Why a separate interface, not more methods on `WalletActivities`: the top-up's callers and its three fakes in payment-service stay untouched.
+- Resolve reads the hold unlocked to find the Wallet (immutable), locks the whole Wallet, then reads it again. Funding Clearing is locked only for a forfeit that moves money (the held amount is immutable, so the unlocked read decides).
+- No outbox event yet: the notifications come with S-22.11's step.
+- Constraint categories: dispute id length, currency, scale and positive disputed amount are Validation gaps (the activity parses and the domain checks first), the rest Invariant breaches. The ArchUnit rules now include `dispute` (the ledger, Limits and Activity know nothing of it; only it reads `dispute_hold`).
+
+**I-24.6 Tests: `DisputeHoldTest` 10, `HoldForDisputeTest` 10, `ResolveDisputeHoldTest` 8, `DisputeHoldActivitiesAdapterTest` 3 (through Temporal: retries get the same answers and move money once; each failure type arrives non-retryable). Concurrency: two first holds at once → one row, one movement; a release and a forfeit at once → one wins, the other gets a conflict, the money moves once. Mutation-checked: with the row looked up before the Wallet lock, the concurrent-holds test fails on `pk_dispute_hold`, the backstop. wallet-service: 399 tests green; payment-service compiles against the new contracts.**
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2311,3 +2338,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-21: the release retries Cancel Funding with alerts instead of failing its workflow task (39d3d8d, `m3/refund`, pushed; your call). S-21.14 amended, I-23.12, row 0.33 updated.
 - 2026-11-23: review of Claude-only decisions. Rows 0.25, 0.27 and 0.28 accepted (your calls); S-16.16's Funding Limit marked confirmed.
 - 2026-11-23: #54 design session. Added S-22 (disputes, minimum). Corrections from Stripe's docs recorded there (late wins, ten statuses, opaque dispute id). Row 0.20's database test is now due with S-22.9's `DISPUTED` kind.
+- 2026-11-23: #54 build, part 1: Disputed account and the dispute-hold row in wallet-service. Added I-24; S-22.8 amended (₹0 holds post nothing); S-22.10 extended to CLOSED; row 0.20 closed.

@@ -60,7 +60,7 @@ _Avoid_: Chargeback (that is the money movement a dispute causes), Disputed (tha
 Our words for Stripe's ten: Inquiry (the issuer only asked; no money moved, nothing is held) → Open (a chargeback) → Won or Lost; Inquiry → Dropped (ended with no chargeback). Lost can still become Won, a late win, which only alerts a human. Won and Lost are recorded after their money has moved.
 
 **Shortfall**:
-The part of a disputed amount the hold couldn't cover, because the Customer had already spent it. Exposure, not debt, while the dispute is open; on a loss a human handles it. Unknown until the hold has run.
+The part of a disputed amount the hold couldn't cover: what the Customer had already spent, and anything disputed beyond what the Top-up brought in, which is never taken from the Customer's other money without asking them. Exposure, not debt, while the dispute is open; on a loss a human handles it. Unknown until the hold has run.
 
 **Client secret**:
 Stripe's key for confirming one PaymentIntent in the browser. Shown only to the Top-up's owner while it awaits payment; FlowPay never stores it.

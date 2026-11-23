@@ -1,9 +1,11 @@
 package io.github.technoflask.flowpay.payment.topup.api;
 
+import static io.github.technoflask.flowpay.payment.StripeWebhookSigning.event;
+import static io.github.technoflask.flowpay.payment.StripeWebhookSigning.newEventId;
+import static io.github.technoflask.flowpay.payment.StripeWebhookSigning.sign;
 import static io.github.technoflask.flowpay.payment.jooq.tables.PaymentEvent.PAYMENT_EVENT;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.stripe.Stripe;
 import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletRequest;
 import io.github.technoflask.flowpay.money.Currency;
@@ -16,15 +18,9 @@ import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import io.temporal.client.WorkflowClient;
-import java.nio.charset.StandardCharsets;
-import java.security.InvalidKeyException;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.UUID;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -180,7 +176,7 @@ class StripeWebhookAcceptanceTest {
         assertThat(loggedOutcomes(unknown)).containsExactly("UNKNOWN_TOP_UP");
     }
 
-    /** A refund with no outcome yet, like a dispute until #54, is logged and answered 200. */
+    /** A refund with no outcome yet is logged and answered 200. */
     @Test
     void otherEventsAreLoggedAndIgnored() {
         String eventId = newEventId();
@@ -202,6 +198,35 @@ class StripeWebhookAcceptanceTest {
                                 .fetchOne()
                                 .intoArray())
                 .containsExactly("IGNORED", "pi_3Refunded");
+    }
+
+    /**
+     * A dispute event belongs on the dispute endpoint: ticked here by mistake, it alerts, or the
+     * dispute would never start its workflow.
+     */
+    @Test
+    void aDisputeEventHereIsMisroutedAndAlerts(CapturedOutput output) {
+        String eventId = newEventId();
+        String dispute =
+                event(
+                        eventId,
+                        "charge.dispute.created",
+                        """
+                        {"id": "du_3Misrouted", "object": "dispute", "amount": 50000,
+                         "currency": "inr", "payment_intent": "pi_3Misrouted",
+                         "status": "needs_response", "reason": "fraudulent", "created": 1763888400}
+                        """);
+
+        assertThat(deliver(dispute)).isEqualTo(200);
+
+        assertThat(
+                        db.select(PAYMENT_EVENT.OUTCOME, PAYMENT_EVENT.PAYMENT_INTENT_ID)
+                                .from(PAYMENT_EVENT)
+                                .where(PAYMENT_EVENT.ID.eq(eventId))
+                                .fetchOne()
+                                .intoArray())
+                .containsExactly("MISROUTED", "pi_3Misrouted");
+        assertThat(output.getAll()).contains(eventId).contains("belongs on the dispute endpoint");
     }
 
     /**
@@ -332,10 +357,6 @@ class StripeWebhookAcceptanceTest {
                 .fetch(PAYMENT_EVENT.OUTCOME);
     }
 
-    private static String newEventId() {
-        return "evt_" + UUID.randomUUID().toString().replace("-", "");
-    }
-
     /** A PaymentIntent event for the PaymentIntent the fake gateway created for this Top-up. */
     private static String paymentEvent(String eventId, String type, UUID topUpId, long paise) {
         String status = type.endsWith("succeeded") ? "succeeded" : "canceled";
@@ -368,27 +389,5 @@ class StripeWebhookAcceptanceTest {
                                 FakeGateway.paymentIntentId(topUpId.toString()),
                                 status,
                                 reason));
-    }
-
-    private static String event(String eventId, String type, String object) {
-        return """
-               {"id": "%s", "object": "event", "api_version": "%s", "type": "%s",
-                "created": %d, "data": {"object": %s}}
-               """
-                .formatted(
-                        eventId, Stripe.API_VERSION, type, Instant.now().getEpochSecond(), object);
-    }
-
-    /** Stripe's scheme: {@code t=<unix>,v1=hex(HMAC-SHA256(secret, "<unix>.<payload>"))}. */
-    private static String sign(String payload, Instant at, String secret) {
-        long t = at.getEpochSecond();
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            byte[] digest = mac.doFinal((t + "." + payload).getBytes(StandardCharsets.UTF_8));
-            return "t=" + t + ",v1=" + HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

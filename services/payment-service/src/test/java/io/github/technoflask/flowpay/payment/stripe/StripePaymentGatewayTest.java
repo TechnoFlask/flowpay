@@ -275,7 +275,7 @@ class StripePaymentGatewayTest {
 
     private StripePaymentGateway gatewayWith(String key) {
         StripeProperties properties =
-                new StripeProperties(key, "", Duration.ofMinutes(5), stripe.baseUrl());
+                new StripeProperties(key, "", "", Duration.ofMinutes(5), stripe.baseUrl());
         StripeClient client = new StripeConfiguration().stripeClient(properties);
         return new StripePaymentGateway(client, properties);
     }

@@ -42,6 +42,7 @@ Designed in the #54 session (S-22). The migration is [V6__dispute.sql](../src/ma
 - The row says how far the money has got, so a run that starts fresh knows what is left: `shortfall` is null until the hold has run, then disputed minus held (zero when everything was held); WON and LOST are written after their release or forfeit, so a row is never inserted LOST.
 - `fk_dispute_top_up` points at `(id, payment_intent_id, currency)` on `top_up`, so a dispute can't name one Top-up and another's PaymentIntent or currency. `uq_top_up_id_payment_intent_currency` exists only to be that key's target.
 - Every write is guarded: the insert by `ON CONFLICT DO NOTHING`, a status change by `WHERE status = :from`, the shortfall by `WHERE shortfall IS NULL`.
+- Dispute events come on their own webhook endpoint (`/webhooks/stripe/disputes`, its own signing secret) and are logged in `payment_event` like the rest. [V7__dispute_webhook.sql](../src/main/resources/db/migration/V7__dispute_webhook.sql) adds two outcomes: `MISROUTED` (an event ticked on the wrong endpoint in Stripe's dashboard; each endpoint alerts on the other's types) and `UNKNOWN_STATUS` (a dispute status the mapping doesn't know; alerted, never guessed).
 
 ## Constraint registry (ADR-0007)
 

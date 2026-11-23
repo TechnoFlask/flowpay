@@ -31,9 +31,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * {@code POST /v1/top-ups/{id}/manual-settlement} over HTTP (S-21.9): an operator records that a
- * failed refund was paid back outside Stripe, and the Customer's view of the Top-up ends honestly.
- * The Top-ups are written straight to the table, in the state the workflow would have left them.
+ * {@code POST /v1/ops/top-ups/{id}/manual-settlement} over HTTP (S-21.9): an operator records that
+ * a failed refund was paid back outside Stripe, and the Customer's view of the Top-up ends
+ * honestly. The Top-ups are written straight to the table, in the state the workflow would have
+ * left them.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TopUpAcceptanceTest.Fakes.class)
@@ -138,7 +139,7 @@ class ManualSettlementAcceptanceTest {
 
     private Response settle(String token, UUID id) {
         return http.post()
-                .uri("/v1/top-ups/" + id + "/manual-settlement")
+                .uri("/v1/ops/top-ups/" + id + "/manual-settlement")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .exchange(ManualSettlementAcceptanceTest::read);
     }

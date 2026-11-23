@@ -2,6 +2,8 @@ package io.github.technoflask.flowpay.platform.testapp;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import io.github.technoflask.flowpay.platform.authz.Decision;
+import io.github.technoflask.flowpay.platform.authz.Ops;
+import io.github.technoflask.flowpay.platform.authz.OpsGate;
 import io.github.technoflask.flowpay.platform.authz.PolicyDeniedException;
 import io.github.technoflask.flowpay.platform.constraints.ConstraintCategory;
 import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
@@ -23,6 +25,12 @@ import org.springframework.web.bind.annotation.RestController;
 @SpringBootApplication
 public class TestApplication {
 
+    /** As a service with ops endpoints declares it. */
+    @Bean
+    OpsGate opsGate() {
+        return new OpsGate("TEST_OPS_ONLY");
+    }
+
     @RestController
     static class TestController {
 
@@ -41,6 +49,12 @@ public class TestApplication {
         @GetMapping("/test/forbidden")
         String forbidden() {
             throw new PolicyDeniedException(Decision.forbid("WALLET_FROZEN"));
+        }
+
+        /** An ops endpoint whose use case forgot its policy check: only the edge guards it. */
+        @GetMapping(Ops.PATH_PREFIX + "/test/unchecked")
+        String opsUnchecked() {
+            return "reached";
         }
 
         @PostMapping("/test/orders")

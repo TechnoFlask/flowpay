@@ -117,8 +117,8 @@ final class RefundAttention {
         log.error(
                 Alerts.ALERT,
                 "Top-up {}: its refund broke ({}){}. The card is charged and the Customer is"
-                        + " owed: fix the cause, then POST /v1/top-ups/{}/refund-retry, or pay"
-                        + " them by hand and POST /v1/top-ups/{}/manual-settlement",
+                        + " owed: fix the cause, then POST /v1/ops/top-ups/{}/refund-retry, or pay"
+                        + " them by hand and POST /v1/ops/top-ups/{}/manual-settlement",
                 topUpId,
                 describe(broken),
                 unmarked == null

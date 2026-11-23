@@ -8,6 +8,9 @@ final class PlatformProblems {
 
     static final String VALIDATION_FAILED = "VALIDATION_FAILED";
 
+    /** A refusal by the filter chain that no policy or service code names more precisely. */
+    static final String ACCESS_DENIED = "ACCESS_DENIED";
+
     private PlatformProblems() {}
 
     /** 422, not 400: the request was well-formed, but its content broke a rule (ADR-0007). */

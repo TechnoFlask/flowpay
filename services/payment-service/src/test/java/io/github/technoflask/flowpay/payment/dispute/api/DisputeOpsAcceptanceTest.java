@@ -36,9 +36,10 @@ import org.springframework.web.client.RestClient;
 
 /**
  * A money step wallet-service refused for good, held for an operator, over HTTP: {@code ops}
- * retries it once the data is fixed ({@code POST /v1/disputes/{id}/money-step-retry}) or skips it
- * as settled by hand ({@code .../money-step-skip}). The real database and workflow; wallet-service
- * is a fake. Same configuration as {@link DisputeWebhookAcceptanceTest}, so they share a context.
+ * retries it once the data is fixed ({@code POST /v1/ops/disputes/{id}/money-step-retry}) or skips
+ * it as settled by hand ({@code .../money-step-skip}). The real database and workflow;
+ * wallet-service is a fake. Same configuration as {@link DisputeWebhookAcceptanceTest}, so they
+ * share a context.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -146,7 +147,7 @@ class DisputeOpsAcceptanceTest {
 
     private Response post(String token, String action) {
         return http.post()
-                .uri("/v1/disputes/" + disputeId + "/" + action)
+                .uri("/v1/ops/disputes/" + disputeId + "/" + action)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .exchange(
                         (request, response) -> {

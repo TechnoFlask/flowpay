@@ -97,8 +97,8 @@ final class MoneyStepAttention {
                 Alerts.ALERT,
                 "Dispute {}: wallet-service refused {} ({}). payment-service and wallet-service"
                         + " disagree about this money: fix the data, then POST"
-                        + " /v1/disputes/{}/money-step-retry, or settle it by hand and POST"
-                        + " /v1/disputes/{}/money-step-skip",
+                        + " /v1/ops/disputes/{}/money-step-retry, or settle it by hand and POST"
+                        + " /v1/ops/disputes/{}/money-step-skip",
                 disputeId,
                 step,
                 describe(broken),

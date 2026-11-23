@@ -43,7 +43,7 @@ Stripe says the refund succeeded. Not quite final: a card's bank can still retur
 The refund came back to our Stripe balance (a closed or lost card, the bank declining it), was cancelled from Stripe's dashboard, or Stripe wouldn't make it. We owe the Customer; they see `PAYMENT_REFUND_FAILED`, "contact support". Stripe's own reason is for the operator only.
 
 **Refund Needs Attention**:
-The refund broke in a way nobody planned for (a bug, a broken invariant), so the workflow holds the Top-up for an operator instead of closing on it, alerting every day. The Customer sees `PAYMENT_REFUND_FAILED`, "contact support", as for a Refund Failed. `ops` either retries the refund once the cause is fixed (`POST /v1/top-ups/{id}/refund-retry`; back to Refunding) or pays the Customer by hand (`POST /v1/top-ups/{id}/manual-settlement`; Refunded Manually).
+The refund broke in a way nobody planned for (a bug, a broken invariant), so the workflow holds the Top-up for an operator instead of closing on it, alerting every day. The Customer sees `PAYMENT_REFUND_FAILED`, "contact support", as for a Refund Failed. `ops` either retries the refund once the cause is fixed (`POST /v1/ops/top-ups/{id}/refund-retry`; back to Refunding) or pays the Customer by hand (`POST /v1/ops/top-ups/{id}/manual-settlement`; Refunded Manually).
 _Avoid_: Stuck, Errored
 
 **Refunded Manually**:
@@ -63,7 +63,7 @@ Our words for Stripe's ten: Inquiry (the issuer only asked; no money moved, noth
 The part of a disputed amount the hold couldn't cover: what the Customer had already spent, and anything disputed beyond what the Top-up brought in, which is never taken from the Customer's other money without asking them. Exposure, not debt, while the dispute is open; on a loss a human handles it. Unknown until the hold has run.
 
 **Money step held for an operator (Dispute)**:
-Wallet refused a dispute's hold, release or forfeit for good: Payment and Wallet disagree about the money, a bug, never business. The workflow waits for `ops`, alerting every day. Once the data is fixed they retry the step (`POST /v1/disputes/{id}/money-step-retry`); if they settled the money by hand they skip it (`POST /v1/disputes/{id}/money-step-skip`), and the dispute carries on without it.
+Wallet refused a dispute's hold, release or forfeit for good: Payment and Wallet disagree about the money, a bug, never business. The workflow waits for `ops`, alerting every day. Once the data is fixed they retry the step (`POST /v1/ops/disputes/{id}/money-step-retry`); if they settled the money by hand they skip it (`POST /v1/ops/disputes/{id}/money-step-skip`), and the dispute carries on without it.
 
 **Client secret**:
 Stripe's key for confirming one PaymentIntent in the browser. Shown only to the Top-up's owner while it awaits payment; FlowPay never stores it.

@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.payment.dispute.api;
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeSaga.HeldStepDecision;
 import io.github.technoflask.flowpay.payment.dispute.usecase.DecideDisputeMoneyStep;
 import io.github.technoflask.flowpay.platform.Problems;
+import io.github.technoflask.flowpay.platform.authz.Ops;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,12 +29,12 @@ class DisputeOpsController {
 
     private final DecideDisputeMoneyStep decide;
 
-    @PostMapping("/v1/disputes/{id}/money-step-retry")
+    @PostMapping(Ops.PATH_PREFIX + "/disputes/{id}/money-step-retry")
     ResponseEntity<?> retry(@PathVariable String id) {
         return answer(decide.decide(id, HeldStepDecision.RETRY));
     }
 
-    @PostMapping("/v1/disputes/{id}/money-step-skip")
+    @PostMapping(Ops.PATH_PREFIX + "/disputes/{id}/money-step-skip")
     ResponseEntity<?> skip(@PathVariable String id) {
         return answer(decide.decide(id, HeldStepDecision.SKIP));
     }

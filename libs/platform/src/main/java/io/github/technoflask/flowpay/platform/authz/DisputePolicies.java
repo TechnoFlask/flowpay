@@ -7,11 +7,9 @@ final class DisputePolicies {
 
     /**
      * Only {@code ops} may decide a money step its workflow holds: retry it, or record that it was
-     * settled by hand. A role gate, so anyone else is forbidden (403), not concealed.
+     * settled by hand.
      */
     static Decision decideMoneyStep(AuthzContext context) {
-        return context.subject().hasRole(TopUpPolicies.OPS)
-                ? Decision.allow()
-                : Decision.forbid("PAYMENT_OPS_ONLY");
+        return Ops.only(context, Ops.PAYMENT_DENIED);
     }
 }

@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.payment.topup.api;
 import io.github.technoflask.flowpay.payment.topup.api.dto.TopUpResponse;
 import io.github.technoflask.flowpay.payment.topup.usecase.SettleTopUpManually;
 import io.github.technoflask.flowpay.platform.Problems;
+import io.github.technoflask.flowpay.platform.authz.Ops;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,7 +31,7 @@ class ManualSettlementController {
      * {@value #NOT_SETTLEABLE} for any other state; 403 {@code PAYMENT_OPS_ONLY} without the role;
      * 503 if a held refund's workflow can't be reached.
      */
-    @PostMapping("/v1/top-ups/{id}/manual-settlement")
+    @PostMapping(Ops.PATH_PREFIX + "/top-ups/{id}/manual-settlement")
     ResponseEntity<?> settle(@PathVariable UUID id) {
         return switch (settle.settle(id)) {
             case SettleTopUpManually.Settled settled ->

@@ -1241,6 +1241,53 @@ Not tied to an issue: you asked, before #55's design, whether the `ops`-only ope
 
 ---
 
+## S-24. Daily reconciliation with Stripe (#55, 2026-11-24)
+
+Refines S-16.17. Claude first asked the questions without the background; you said you didn't understand their context, so Claude taught what reconciliation is for (two systems record the same money; compare line by line; a human acts) with a table of what each mismatch means, then asked one question at a time.
+
+**S-24.1 Every kind of Stripe money movement is checked: charges, refunds (and refund failures) and dispute movements (the withdrawal, and the reinstatement on a win).**
+- Why (you): all three. Claude: S-21.6 already names #55 as the backstop for a `refund.failed` after the 30-day watch, so charges alone would leave that hole; refunds also catch a refund made by hand in the dashboard, disputes a chargeback whose webhook never arrived.
+- Cost (Claude): refund and dispute lines name `re_`/`dp_`, not `pi_`; Stripe's `expand` returns the linked object in the same call. Two more line kinds to recognise (refund failure, dispute reinstatement).
+- Who: you.
+
+**S-24.2 Each Top-up state implies what Stripe should show: nothing (CREATED, REFUSED, FAILED, AWAITING_PAYMENT, CANCELLED); a charge (PAID, FUNDED); a charge and maybe a refund (REFUNDING); a charge and a refund (REFUNDED); a charge, a refund and a refund failure, or only the charge if Stripe refused (REFUND_FAILED); a charge plus whatever refund lines exist (REFUND_NEEDS_ATTENTION, REFUNDED_MANUALLY: the human's payment happened outside Stripe and can't be checked); a charge and a dispute withdrawal (DISPUTED).**
+- Your first grouping sorted by whether the Customer ended up out of pocket (REFUNDED with "paid nothing"); Claude corrected the lens: the check compares Stripe's lines, and a refund adds a line, it doesn't erase the charge.
+- Who: you (the groups), Claude (the correction).
+
+**S-24.3 Each Stripe line is matched, by its own id, to the record that owns the movement: a charge to the Top-up (`pi_`), a refund or refund failure to the Top-up's refund (`top_up.refund_id`, `re_`), a dispute movement to the Dispute row (`dp_`). Disputes are compared with our Dispute records, never the Top-up's state.**
+- Why (you): the common dispute is on a FUNDED Top-up (#54 keeps it FUNDED and records the Dispute apart), so the Top-up's state would look normal. Claude: an INQUIRY moves no money, so expect no line; OPEN/LOST expect a withdrawal; WON also expects the reinstatement. No new columns: #53 and #54 already store the ids.
+- Who: you (Dispute records), Claude (the general rule).
+
+**S-24.4 Fixed days, both directions, look-ups by id, a lag. Stripe → us: Stripe's lines for the day, each looked up in our tables by id with no date filter. Us → Stripe: our records of the day that should have a Stripe line, each looked up at Stripe by id. The run starts 02:00 for the day that ended at midnight, and each night checks the last two days. A record still in a moving state (AWAITING_PAYMENT, PAID, REFUNDING) is reported as in flight, not as a mismatch; still stuck on the second look, it is one.**
+- Rejected: a rolling "now − 24 h" window (you proposed it): any window has an edge, it only moves to the run time; a window that depends on now can't be re-run to the same report (the acceptance criterion); a missed night silently skips a day. Stripe's list alone driving the check (your first instinct, "Stripe is the source of truth"): it is the truth about card money but can't show a record it never saw, such as a FUNDED Top-up with no charge.
+- How direction 2 looks up Stripe (one call per record, or Stripe's lines for a wider window) is a build choice, recorded in I-26.
+- Who: Claude (both directions by id, the lag, the second look), after you asked for the actual answer.
+- Interview: *"Two systems cut a day at different instants. How does your reconciliation not raise false alarms at midnight?"*
+
+**S-24.5 M3 absorbs Stripe's fee: the Wallet is credited the full amount the card paid. The check compares the gross amount and the charge's own currency (what we asked Stripe to charge), never net or settlement-currency figures; the day's fees appear in the report as a total, for information only.**
+- How it came up (you): asked whether we credit the net, then reasoned that a wallet stores money, so crediting less than was paid, and a fee again on pay-out, would make moving money through FlowPay a guaranteed loss. Nothing in the log had decided it; the code already credited the full amount.
+- Taught (Claude): real wallets absorb (earned back through interchange, float, FX, paid plans), surcharge on top and show it before paying (your OpenRouter example), or steer users to cheaper rails (bank/UPI). Crediting the net is the worst option for a store of money.
+- Deferred, design known: surcharge on top (a fee quote, charged ≠ credited amounts on the Top-up, a fee-revenue Ledger Account). Finance depth on the same patterns (S-16.18).
+- Why gross: the Top-up knows only what the card was asked to pay; Stripe sets the fee, so comparing net would flag every payment, and settlement-currency figures would flag exchange rates on an account that doesn't settle in INR.
+- Who: you (absorb, gross), Claude (charge currency, fees as information).
+- Interview: *"Who pays the card fee on a wallet top-up, and why didn't you build it?"*
+
+**S-24.6 The report is rows in a table, one per mismatch, with a natural key (day, the Stripe or our id, kind of mismatch) under a unique index. A run inserts what it finds (do nothing on conflict), leaves what is still found, and marks CLEARED (with when) a stored row it no longer finds. CLEARED (by the job: we and Stripe agree now) differs from RESOLVED (by a human, with a note; S-11.11). Clearing happens once, at the end, only after the whole day was compared; a per-day run record (day, started, finished, counts) says whether a day was checked.**
+- Why (you): a table; on a re-run, keep what is in both, insert what's new, mark resolved what's gone, because overwriting loses the trail. Claude: the unique index makes duplicates impossible rather than avoided (as with idempotency keys); two words so a human can tell "fixed itself" from "someone handled it"; a crashed run never saw the second half of the day, so clearing earlier would clear rows it never reached.
+- Rejected: files in S3 through LocalStack (you raised it): the report is worked item by item, which files can't do (status, queries like "open mismatches older than 3 days"), re-runs would overwrite or need hand-diffed versions, and it adds infrastructure for less than Postgres gives. An export can come later.
+- Who: you (table, the diff rule), Claude (natural key, CLEARED vs RESOLVED, clear at the end, run record).
+
+**S-24.7 Failures: Stripe's list is read a page per activity, so a failure retries that page with Temporal's backoff, not the whole day. A day still failing after its retries alerts a human. A worker that is down needs nothing: the Schedule fires on the server and the run waits in its task queue; the Schedule's catch-up window covers a missed firing. A dead man's switch: a metric with the age of the newest finished day, and an alert when it is too old, so a job that never starts is noticed too.**
+- Why (you): retry with backoff, then alert a human. Claude: the dangerous case is silence, not failure; a job that never runs raises nothing, and the run record already has the fact the switch needs.
+- Who: you (retry, alert), Claude (page activities, the dead man's switch).
+- Interview: *"Your nightly job stopped running three weeks ago. How would you have known?"*
+
+**S-24.8 A day is an Indian calendar day (Asia/Kolkata): its window is IST midnight to midnight, converted to UTC instants for the comparison; timestamps stay UTC in the database (I-2.4). The zone is configuration, not code.**
+- Why (you): ops reads the report; UTC is simpler for the system, IST for the people. Claude: India has no daylight saving, so every day is exactly 24 hours (no 23- or 25-hour days to handle); with the zone in config the code stays general.
+- Who: you (IST), Claude (zone in config).
+
+---
+
 
 # Part I: Implementation
 
@@ -2452,3 +2499,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-23: #54 build, part 4: the Dispute workflow. S-22.1 amended twice (AWAITING_PAYMENT in flight; closing alerts for every no-hold case), added S-22.13 (a refused money step waits for an operator) and I-24.9.
 - 2026-11-23: #54 build, part 5: the Customer sees the hold. S-22.11 amended (notify confirmed with its reasoning; Activity option C; the top-up named; wording). Added I-24.10.
 - 2026-11-23: ops authorization question before #55. Added S-23 (`/v1/ops` prefix and edge gate, per-service code, permissions deferred) and I-25; ADR-0010 amended. Row 0.31 kept.
+- 2026-11-24: #55 design discussion. Added S-24 (reconciliation: all movement kinds, match by own id, both directions with a lag, gross amount and fee absorbed, mismatch table with CLEARED vs RESOLVED, page retries and a dead man's switch, IST days).

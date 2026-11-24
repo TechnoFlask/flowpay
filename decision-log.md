@@ -2437,6 +2437,38 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 
 **I-25.4 Tests: `PlatformStarterTest.OpsGate` 3, against a test endpoint under the prefix with no policy check at all: a customer gets 403 with the test app's own code and exactly one audit event (decision, action `OPS_PATH`, reason, Customer ID, read from the audit logger's events, not the console, whose pattern drops key-values); `ops` gets through; no token is still 401. payment's ops acceptance tests now go through both layers and still get `PAYMENT_OPS_ONLY`. Full build 1015 green.**
 
+## I-26. Daily reconciliation in code (#55, branch `m3/reconciliation`, stacked on `m3/disputes`)
+
+**I-26.1 Package `reconciliation` in payment-service: `domain` (plain Java: `Expected`, `StatementLineCheck`, `RecordCheck`, `FindingKind`, `Look`, `DayWindow`, `ProviderAmount`), `persistence` (`ReconciliationRepository`), `usecase` (`ReconcileDay`, `DeadMansSwitch`, `ReconciliationProperties`), `workflow` (the two workflows, activities, alerts, `ReconciliationSchedule`). The rules are pure functions, unit-tested without Spring or Temporal.**
+- `Expected` turns S-24.2 into three exhaustive switches over `TopUpState` (charge, refund line, refund-failure line), each answering NONE, MAY_ARRIVE (in flight on the first look) or YES. A new Top-up state doesn't compile until it says what Stripe should show.
+
+**I-26.2 Ports, ADR-0005: `ProviderStatement` (Stripe's side) is implemented by `stripe.StripeStatement`; `TopUpRecords` and `DisputeRecords` (our side) are implemented by their owners, `topup.persistence.TopUpReconciliationRecords` and `dispute.persistence.DisputeReconciliationRecords`, delegating to two new keyset reads (`findCreatedBetween`, `findOpenedBetween`). The same shape as `WindowTotals` (I-15.9). ArchitectureTest: only `reconciliation` touches its `reconciliation_*` tables.**
+
+**I-26.3 The statement is Stripe's balance transactions for `[IST midnight, next IST midnight)`, 100 per page, with `expand[]=data.source`, so each refund or dispute line carries its object's PaymentIntent and its own amount and currency (S-24.5) in the same call. A line's kind is its `reporting_category` (`charge`, `refund`, `refund_failure`, `dispute`, `dispute_reversal`); the rest (payouts, fees) are skipped. The cursor is the page's last transaction, skipped or not. A category whose source has an unexpected type is a non-retryable refusal.**
+
+**I-26.4 Us → Stripe (S-24.4's build choice): one Stripe retrieve per record, by its own id. A Top-up whose state says it was charged → its PaymentIntent (`status`, `amount_received`); one with a refund id → the refund; each Dispute opened that day → the dispute. A 404 (`resource_missing`) means "Stripe has no such object", not an error.**
+- Rejected: fetching Stripe's lines for a wider window and matching in memory. Cheaper in calls, but the margin is a guess (a refund can come days after the charge), and it needs a second way to match. At our volume, two calls per Top-up are nothing; records go 25 per page so a page stays under its 5-minute attempt.
+
+**I-26.5 Clearing without carrying keys: each run has an id (`reconciliation_run`), every finding it sees gets `last_run_id = run`, and `finish` clears the day's OPEN findings with another run id, then finishes the run, in one transaction. The workflow carries only counts and the fee totals, never the set of keys it found.**
+- The upsert (`ON CONFLICT (day, reference, kind) DO UPDATE`) refreshes the detail, `in_flight` and `last_run_id`; a CLEARED row becomes OPEN again with `cleared_at` null; a RESOLVED row keeps its status. A finding from both directions with the same key (e.g. `AMOUNT_DIFFERS` on `pi_…`) is one row.
+- RESOLVED is written by hand, as for `ledger_discrepancy` (S-11.11): no endpoint, and `payment_app` has no grant on `resolved_at` and `resolution`. The test writes it as the schema owner.
+
+**I-26.6 Workflows: a Schedule (`reconciliation-nightly`, cron `0 2 * * *` in `Asia/Kolkata`, overlap SKIP, 1-day catch-up) starts `NightlyReconciliationWorkflow(zone)`. It works out today from `Workflow.currentTimeMillis()` in that zone and runs two children side by side: `reconciliation-<yesterday>` on its FIRST look and `reconciliation-<day before>` on its SECOND. The child id is the day's, so two runs of a day can't overlap. A child that fails has alerted by itself; the nightly run still completes.**
+- The zone is a workflow argument: workflow code can't read Spring configuration.
+- A catch-up run that starts late still counts days from when it runs, not when it was scheduled. Acceptable: the two looks overlap by a day.
+
+**I-26.7 Bounded retries, unlike the money workflows: each activity retries from 1 s, doubling to 5 min, for up to 2 hours (schedule-to-close), and an attempt may take 5 minutes. After that the day's run alerts and fails, unfinished, having cleared nothing. A failed first look is rerun by the next night's second look; a failed second look says in its alert that the day needs a manual run. A request Stripe refuses outright (a bad key) is non-retryable and fails at once.**
+
+**I-26.8 `ReconciliationSchedule` (an `ApplicationRunner`) registers the Schedule at startup, or updates it to the current configuration if it exists. A registration failure is alerted and doesn't stop the service. `flowpay.reconciliation.schedule-enabled` is false in tests: the in-process test server has no Schedules.**
+
+**I-26.9 The dead man's switch is a Micrometer gauge, `flowpay.reconciliation.days.since.finished`: days between today (IST) and the newest finished run's day, NaN before the first one. It is exported over OTLP like the other metrics. Not built: the Grafana alert rule (above 2) is not provisioned; there are no Grafana alert rules in `infra/` yet.**
+
+**I-26.10 Alerts (`Alerts.ALERT` log lines): a finished run with mismatches lists the first 20 (the rest are in the table); one with only in-flight findings logs at info; a run that gave up says which look failed and what happens next.**
+
+**I-26.11 Docs: payment's CONTEXT.md gains Reconciliation and Finding (and the relationship through ports); `docs/schema.md` gains the M3 Reconciliation section, 14 constraint rows and the grants. V8 is a new migration; nothing earlier was edited. Two indexes added for the keyset reads: `ix_top_up_created_at`, `ix_dispute_opened_at`.**
+
+**I-26.12 Tests: `StatementLineCheckTest` 15, `RecordCheckTest` 12, `DayWindowTest` 2, `StripeStatementTest` 4 (the real SDK against WireMock: expanded sources, skipped payout, cursor, 404 → empty), `ReconciliationRepositoryTest` 4, `DeadMansSwitchTest` 1, `NightlyReconciliationWorkflowTest` 2, `ReconciliationScheduleTest` 1, `ReconciliationAcceptanceTest` 5 (the workflow on the test server with the real activities and database, Stripe faked one line per page). The two ACs are `reportsAMismatchInEachDirection` and `reRunningADayProducesTheSameReport`. Full build 1062 green.**
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2500,3 +2532,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-23: #54 build, part 5: the Customer sees the hold. S-22.11 amended (notify confirmed with its reasoning; Activity option C; the top-up named; wording). Added I-24.10.
 - 2026-11-23: ops authorization question before #55. Added S-23 (`/v1/ops` prefix and edge gate, per-service code, permissions deferred) and I-25; ADR-0010 amended. Row 0.31 kept.
 - 2026-11-24: #55 design discussion. Added S-24 (reconciliation: all movement kinds, match by own id, both directions with a lag, gross amount and fee absorbed, mismatch table with CLEARED vs RESOLVED, page retries and a dead man's switch, IST days).
+- 2026-11-24: #55 built on `m3/reconciliation` (a777501, stacked on `m3/disputes`). Added I-26.

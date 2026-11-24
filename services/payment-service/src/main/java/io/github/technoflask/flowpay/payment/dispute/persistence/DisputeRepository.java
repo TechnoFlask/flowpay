@@ -10,11 +10,13 @@ import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
@@ -58,6 +60,23 @@ public class DisputeRepository {
         return dsl.selectFrom(DISPUTE)
                 .where(DISPUTE.ID.eq(id))
                 .fetchOptional(DisputeRepository::row);
+    }
+
+    /**
+     * A keyset page of the disputes Stripe opened in {@code [from, to)}, ordered by id (the
+     * reconciliation, S-24.4).
+     *
+     * @param after the last id of the previous page; null for the first
+     */
+    public List<Dispute> findOpenedBetween(
+            Instant from, Instant to, @Nullable String after, int limit) {
+        return dsl.selectFrom(DISPUTE)
+                .where(DISPUTE.OPENED_AT.ge(Timestamps.toColumn(from)))
+                .and(DISPUTE.OPENED_AT.lt(Timestamps.toColumn(to)))
+                .and(after == null ? DSL.noCondition() : DISPUTE.ID.gt(after))
+                .orderBy(DISPUTE.ID)
+                .limit(limit)
+                .fetch(DisputeRepository::row);
     }
 
     /**

@@ -65,6 +65,13 @@ The part of a disputed amount the hold couldn't cover: what the Customer had alr
 **Money step held for an operator (Dispute)**:
 Wallet refused a dispute's hold, release or forfeit for good: Payment and Wallet disagree about the money, a bug, never business. The workflow waits for `ops`, alerting every day. Once the data is fixed they retry the step (`POST /v1/ops/disputes/{id}/money-step-retry`); if they settled the money by hand they skip it (`POST /v1/ops/disputes/{id}/money-step-skip`), and the dispute carries on without it.
 
+**Reconciliation**:
+The nightly comparison of one day's money movements at Stripe (charges, refunds, dispute movements) with our Top-ups and Disputes, both ways, each matched by its own id. It only reports; it never corrects. A day is an India calendar day, checked twice: its first look the night after, its second look a night later.
+_Avoid_: Settlement (that is Stripe paying out to our bank)
+
+**Finding**:
+One disagreement the reconciliation found for a day: Unknown (Stripe moved money for something we have no record of), Unexpected (our record's state says that money shouldn't have moved), Missing (our record says it moved, Stripe doesn't), or a different amount or status. In flight on the first look if a record is still moving; then a mismatch. Open while found; Cleared when a later complete run stops finding it; Resolved when a human writes what happened.
+
 **Client secret**:
 Stripe's key for confirming one PaymentIntent in the browser. Shown only to the Top-up's owner while it awaits payment; FlowPay never stores it.
 
@@ -72,3 +79,4 @@ Stripe's key for confirming one PaymentIntent in the browser. Shown only to the 
 
 - **Payment → Wallet**: the Top-up workflow calls Wallet's activities (`contracts.activities.wallet`) on Wallet's task queue. No HTTP between them.
 - **Dispute → Top-up**: a Dispute belongs to exactly one Top-up, found by the charge's PaymentIntent. A Top-up may have several.
+- **Reconciliation → Top-up, Dispute**: reads them through ports each feature implements (`TopUpRecords`, `DisputeRecords`), never their tables.

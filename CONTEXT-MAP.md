@@ -22,5 +22,5 @@ _Avoid_: User (outside auth), account holder, account
 - **KYC → Wallet**: KYC publishes `KycVerified`; Wallet consumes it to provision the Customer's Wallet. No synchronous calls.
 - **KYC → Notification**: KYC publishes `KycVerified` / `KycRejected`; Notification consumes them.
 - **Wallet → Notification**: Wallet publishes `WalletProvisioned`, Transfer and Funding events; Notification consumes them.
-- **Payment → Wallet**: Payment's top-up workflow calls Wallet's activities (Open Funding, FundWallet) through Temporal, on Wallet's own task queue (ADR-0013). The activity interfaces in `libs/contracts` are the only thing they share.
+- **Payment → Wallet**: Payment's top-up workflow calls Wallet's activities (Open Funding, FundWallet, Cancel Funding) through Temporal, on Wallet's own task queue (ADR-0013). The activity interfaces in `libs/contracts` are the only thing they share.
 - All events leave a context through that context's transactional outbox (see ADR-0002). Contexts share event contracts only, never domain types or tables.

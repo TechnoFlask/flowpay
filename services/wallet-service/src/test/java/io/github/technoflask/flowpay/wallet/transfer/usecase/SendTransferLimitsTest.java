@@ -8,9 +8,12 @@ import static io.github.technoflask.flowpay.wallet.transfer.domain.TransferDecli
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.MutableClock;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
+import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
+import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
@@ -44,7 +47,8 @@ class SendTransferLimitsTest {
     }
 
     @Autowired private SendTransfer sendTransfer;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
+    @Autowired private FundingRepository fundings;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private MutableClock clock;
@@ -152,6 +156,24 @@ class SendTransferLimitsTest {
         completed(send(sender, recipient, "1"));
     }
 
+    /**
+     * S-18.3: a Pending Funding reserves its headroom, so a Transfer cannot take room an admitted
+     * top-up is about to fill. Cancelling the Funding gives the room back.
+     */
+    @Test
+    void theRecipientsPendingFundingsCountTowardsTheirBalanceCap() {
+        Wallet recipient = funded("150000");
+        Funding pending = testFundings.open(recipient, "49999");
+        Wallet sender = funded("10");
+
+        Transfer over = declined(send(sender, recipient, "1.01"));
+        assertThat(over.declineReason()).isEqualTo(WALLET_BALANCE_CAP_EXCEEDED);
+        completed(send(sender, recipient, "1"));
+
+        fundings.settle(pending.cancel(Timestamps.now(clock)));
+        completed(send(sender, recipient, "1.01"));
+    }
+
     private static void assertRecipientSideIsHidden(Transfer declined) {
         assertThat(declined.senderDecline().orElseThrow())
                 .isEqualTo(
@@ -164,7 +186,7 @@ class SendTransferLimitsTest {
     }
 
     private Wallet funded(String amount) {
-        return TestWallets.funded(provision, tx, fundWallet, amount);
+        return testFundings.funded(amount);
     }
 
     private SendTransfer.Result send(Wallet from, Wallet to, String amount) {

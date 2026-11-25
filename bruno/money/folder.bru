@@ -17,12 +17,15 @@ docs {
   click **Get Access Token** and **Register** a new Customer on Keycloak's page. Their tokens are
   kept apart from A's (`credentials_id`), so after that the whole folder runs in one go.
 
+  **Until the top-up flow works end to end (#56), nothing here can put money in a Wallet**: the
+  M2 dev Funding endpoint is gone, because money now comes in only as a card top-up. Steps that
+  need money (C full, A's send and what follows) fail until then.
+
   Run the folder in order (the Runner, or request by request):
 
   1. **B signs up**: KYC, then B's Wallet. B's Handle is saved for A.
-  2. **C signs up and fills up**: C's Wallet, funded up to ₹2,00,000 (skipped once full); ₹0.01 more
-     is declined `WALLET_BALANCE_CAP_EXCEEDED`.
-  3. **A sends**: funds ₹500, sends ₹100 to B and replays it with the same key (the money moves
+  2. **C signs up and fills up**: C's Wallet; filling it to ₹2,00,000 waits for top-ups (#56).
+  3. **A sends**: sends ₹100 to B and replays it with the same key (the money moves
      once); A's balance dropped by exactly ₹100 and A reads the Transfer as `SENT`.
   4. **A is refused**: every refusal, each with its code: Transfer Maximum, Insufficient Main
      Balance, a full recipient (C), an unknown Handle, A's own Handle, invalid amounts and a missing

@@ -5,12 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.MutableClock;
 import io.github.technoflask.flowpay.wallet.TestCallers;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestMoney;
 import io.github.technoflask.flowpay.wallet.TestWallets;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityFilter;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
@@ -46,7 +47,7 @@ class ActivitySourceContractTest {
 
     @Autowired private List<ActivitySource> sources;
     @Autowired private ProvisionWallet provision;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private SendTransfer sendTransfer;
     @Autowired private TransactionTemplate tx;
     @Autowired private MutableClock clock;
@@ -58,9 +59,9 @@ class ActivitySourceContractTest {
         clock.reset();
         asha = TestWallets.provision(provision, tx);
         Wallet ravi = TestWallets.provision(provision, tx);
-        fundWallet.fund(asha.customerId(), TestMoney.inr("1000"));
-        fundWallet.fund(ravi.customerId(), TestMoney.inr("1000"));
-        fundWallet.fund(asha.customerId(), TestMoney.inr("200000")); // over the cap: Declined
+        testFundings.fund(asha, "1000");
+        testFundings.fund(ravi, "1000");
+        testFundings.declined(asha, "200000"); // over the Funding Maximum: Declined
         for (int i = 0; i < 3; i++) {
             send(asha, ravi, "10");
             send(ravi, asha, "5");
@@ -82,7 +83,7 @@ class ActivitySourceContractTest {
     void everySourceReturnsItsItemsNewestFirst() {
         assertThat(sources).hasSizeGreaterThanOrEqualTo(3);
         for (ActivitySource source : sources) {
-            List<ActivityItem> all = source.page(asha.id(), null, 100);
+            List<ActivityItem> all = source.page(asha.id(), ActivityFilter.DEFAULT, null, 100);
 
             assertThat(all).as(name(source)).isNotEmpty();
             assertThat(all.stream().map(ActivityItem::position).toList())
@@ -95,14 +96,14 @@ class ActivitySourceContractTest {
     @Test
     void pagingThroughEverySourceGivesTheWholeListOnce() {
         for (ActivitySource source : sources) {
-            List<ActivityItem> all = source.page(asha.id(), null, 100);
+            List<ActivityItem> all = source.page(asha.id(), ActivityFilter.DEFAULT, null, 100);
 
             for (int limit = 1; limit <= 3; limit++) {
                 List<ActivityItem> walked = new ArrayList<>();
                 ActivityPosition before = null;
                 List<ActivityItem> page;
                 do {
-                    page = source.page(asha.id(), before, limit);
+                    page = source.page(asha.id(), ActivityFilter.DEFAULT, before, limit);
                     assertThat(page).as(name(source)).hasSizeLessThanOrEqualTo(limit);
                     for (ActivityItem item : page) {
                         if (before != null) {
@@ -126,7 +127,7 @@ class ActivitySourceContractTest {
     @Test
     void noSourceShowsTheWalletADeclinedTransferItReceived() {
         for (ActivitySource source : sources) {
-            assertThat(source.page(asha.id(), null, 100))
+            assertThat(source.page(asha.id(), ActivityFilter.DEFAULT, null, 100))
                     .as(name(source))
                     .noneMatch(
                             item ->

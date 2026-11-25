@@ -17,4 +17,8 @@ docs {
   3. **Activity, page 1**: the newest 2 movements and a `nextCursor`.
   4. **Activity, page 2**: through that cursor, older movements and none from page 1.
   5. **Activity with a forged cursor**: 422 `VALIDATION_FAILED`.
+
+  A top-up shows here the moment it starts, as a `FUNDING` with status `PENDING`, and keeps its
+  place when it becomes `COMPLETED` or `DECLINED`. An abandoned top-up (`CANCELLED`) is listed only
+  with `?include=cancelled`. Both need card top-ups (#56) to see.
 }

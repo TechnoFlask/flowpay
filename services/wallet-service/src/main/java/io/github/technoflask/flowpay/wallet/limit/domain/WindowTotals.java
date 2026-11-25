@@ -7,9 +7,9 @@ import java.util.UUID;
 
 /**
  * How much a Wallet has sent and received since an instant: the "used" of its Outflow and Inflow
- * Limits. Limit states what it needs; the feature that owns the movements answers (Transfer today,
- * Funding for M3's Funding Limit), so Limit never sees their tables or statuses, and which of them
- * count stays with their owner.
+ * Limits. Limit states what it needs; the feature that owns the movements answers (Transfer;
+ * Funding answers {@link FundingWindowTotals} for the Funding Limit), so Limit never sees their
+ * tables or statuses, and which of them count stays with their owner.
  *
  * <p>The caller passes the start of the Limit Window ({@link LimitTier#windowStart}); the window is
  * Limit's notion, not the implementer's.

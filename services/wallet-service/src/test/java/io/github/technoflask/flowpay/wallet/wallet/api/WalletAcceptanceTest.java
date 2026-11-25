@@ -31,7 +31,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -103,8 +102,11 @@ class WalletAcceptanceTest {
                 .containsExactly("100000.00", "0.00", "100000.00");
         assertThat(amounts(limits.get("inflow"), "limit", "used", "remaining"))
                 .containsExactly("200000.00", "0.00", "200000.00");
-        assertThat(amounts(limits.get("balanceCap"), "limit", "held", "remaining"))
-                .containsExactly("200000.00", "0.00", "200000.00");
+        assertThat(limits.get("fundingMaximum").get("amount").asString()).isEqualTo("50000.00");
+        assertThat(amounts(limits.get("funding"), "limit", "used", "remaining"))
+                .containsExactly("100000.00", "0.00", "100000.00");
+        assertThat(amounts(limits.get("balanceCap"), "limit", "held", "reserved", "remaining"))
+                .containsExactly("200000.00", "0.00", "0.00", "200000.00");
         UUID walletId = UUID.fromString(body.get("id").asString());
         assertThat(
                         dsl.fetchCount(
@@ -160,23 +162,6 @@ class WalletAcceptanceTest {
 
         assertThat(me(UUID.randomUUID())).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(mvc.get().uri("/v1/wallets/me").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
-    }
-
-    /** The dev Funding endpoint exists only under the {@code dev} profile (#35). */
-    @Test
-    void devFundingDoesNotExistOutsideTheDevProfile() {
-        MvcTestResult result =
-                mvc.post()
-                        .uri("/v1/dev/wallets/me/fundings")
-                        .header(
-                                HttpHeaders.AUTHORIZATION,
-                                "Bearer " + tokens.token(UUID.randomUUID()))
-                        .header("Idempotency-Key", UUID.randomUUID().toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"amount\":\"100\",\"currency\":\"INR\"}")
-                        .exchange();
-
-        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
     }
 
     /** The {@code amount} of each named money field of a Limit, in order. */

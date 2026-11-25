@@ -29,7 +29,7 @@ class LimitTierRepositoryTest {
 
     @Autowired private LimitTierRepository limitTiers;
 
-    /** The REGULAR amounts and window, as V3 seeds them. */
+    /** The REGULAR amounts and window, as V3 seeds them and V4 adds the Funding Limits. */
     @Test
     void readsTheSeededRegularTier() {
         LimitTier regular = limitTiers.get(LimitTierName.REGULAR);
@@ -40,6 +40,8 @@ class LimitTierRepositoryTest {
         assertThat(regular.outflowLimit()).isEqualTo(inr("100000.00"));
         assertThat(regular.inflowLimit()).isEqualTo(inr("200000.00"));
         assertThat(regular.balanceCap()).isEqualTo(inr("200000.00"));
+        assertThat(regular.fundingMaximum()).isEqualTo(inr("50000.00"));
+        assertThat(regular.fundingLimit()).isEqualTo(inr("100000.00"));
         assertThat(regular.limitWindow()).isEqualTo(Duration.ofHours(24));
     }
 

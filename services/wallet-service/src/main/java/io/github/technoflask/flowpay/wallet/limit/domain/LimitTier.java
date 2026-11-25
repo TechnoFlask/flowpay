@@ -7,15 +7,18 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * One row of {@code limit_tier}: the four Limits every Wallet on the tier shares, and the rolling
- * Limit Window the Outflow and Inflow Limits are measured over. Read only; migrations change it,
+ * One row of {@code limit_tier}: the Limits every Wallet on the tier shares, and the rolling Limit
+ * Window the Outflow, Inflow and Funding Limits are measured over. Read only; migrations change it,
  * and a change applies to every Wallet on the tier at once.
  *
  * <p>The database's CHECKs already guard these rows, so the constructor only refuses nulls and a
  * Limit in another currency than the tier's.
  *
  * @param currency the currency of the Limits, and of a Main Balance opened on this tier
- * @param limitWindow how far back from now the Outflow and Inflow Limits look; positive
+ * @param fundingMaximum the largest single top-up
+ * @param fundingLimit the most a Wallet can be funded over the Limit Window, counting Pending
+ *     Fundings as reservations
+ * @param limitWindow how far back from now the Outflow, Inflow and Funding Limits look; positive
  */
 public record LimitTier(
         LimitTierName name,
@@ -24,6 +27,8 @@ public record LimitTier(
         Money outflowLimit,
         Money inflowLimit,
         Money balanceCap,
+        Money fundingMaximum,
+        Money fundingLimit,
         Duration limitWindow) {
 
     public LimitTier {
@@ -34,6 +39,8 @@ public record LimitTier(
         requireInCurrency(outflowLimit, "outflowLimit", currency);
         requireInCurrency(inflowLimit, "inflowLimit", currency);
         requireInCurrency(balanceCap, "balanceCap", currency);
+        requireInCurrency(fundingMaximum, "fundingMaximum", currency);
+        requireInCurrency(fundingLimit, "fundingLimit", currency);
     }
 
     private static void requireInCurrency(Money limit, String name, Currency currency) {
@@ -45,7 +52,7 @@ public record LimitTier(
 
     /**
      * The first instant outside the Limit Window that ends at {@code now}: a Transfer counts while
-     * its time is after this one.
+     * its time is after this one. The same for a Funding.
      */
     public Instant windowStart(Instant now) {
         return now.minus(limitWindow);

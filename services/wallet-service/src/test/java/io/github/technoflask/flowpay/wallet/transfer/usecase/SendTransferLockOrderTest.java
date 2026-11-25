@@ -8,8 +8,8 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestBarriers;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
@@ -40,7 +40,7 @@ class SendTransferLockOrderTest {
 
     @MockitoSpyBean private Ledger ledger;
     @Autowired private SendTransfer sendTransfer;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
 
@@ -48,8 +48,8 @@ class SendTransferLockOrderTest {
     void oppositeTransfersHoldingTheirLocksQueueInsteadOfDeadlocking() throws Exception {
         Wallet asha = TestWallets.provision(provision, tx);
         Wallet ravi = TestWallets.provision(provision, tx);
-        fundWallet.fund(asha.customerId(), inr("100"));
-        fundWallet.fund(ravi.customerId(), inr("100"));
+        testFundings.fund(asha, "100");
+        testFundings.fund(ravi, "100");
         // Stubbed inside a transaction: the call passes Ledger's own transaction advice
         // (MANDATORY) before it reaches Mockito.
         tx.executeWithoutResult(

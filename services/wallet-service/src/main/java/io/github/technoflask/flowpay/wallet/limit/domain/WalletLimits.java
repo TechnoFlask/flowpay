@@ -5,25 +5,32 @@ import java.time.Duration;
 import java.util.Objects;
 
 /**
- * A Wallet's four Limits and how much of each is used, for its owner to see. A snapshot read
- * without locks: right for display, never for a decision.
+ * A Wallet's Limits and how much of each is used, for its owner to see. A snapshot read without
+ * locks: right for display, never for a decision.
  *
- * @param window the rolling Limit Window that {@code outflow} and {@code inflow} are measured over
+ * @param window the rolling Limit Window that {@code outflow}, {@code inflow} and {@code funding}
+ *     are measured over
  * @param transferMaximum the largest single Transfer; it has no "used"
- * @param balanceCap {@code used} is what the Wallet holds across all its Customer Ledger Accounts
+ * @param fundingMaximum the largest single top-up; it has no "used"
+ * @param funding top-ups opened in the window, Pending ones included (S-18.1)
+ * @param balanceCap what the Wallet holds, and what its top-ups in flight have reserved
  */
 public record WalletLimits(
         Duration window,
         Money transferMaximum,
         LimitUse outflow,
         LimitUse inflow,
-        LimitUse balanceCap) {
+        Money fundingMaximum,
+        LimitUse funding,
+        BalanceCapUse balanceCap) {
 
     public WalletLimits {
         Objects.requireNonNull(window, "window");
         Objects.requireNonNull(transferMaximum, "transferMaximum");
         Objects.requireNonNull(outflow, "outflow");
         Objects.requireNonNull(inflow, "inflow");
+        Objects.requireNonNull(fundingMaximum, "fundingMaximum");
+        Objects.requireNonNull(funding, "funding");
         Objects.requireNonNull(balanceCap, "balanceCap");
     }
 }

@@ -10,11 +10,8 @@ import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
-import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
-import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -26,39 +23,44 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Adds money from outside FlowPay to a Customer's Wallet: Funding Clearing −, Main Balance +, in
- * one Journal Entry. It is the one way money comes in, whatever triggers it: M2's dev endpoint now,
- * the payment-service's confirmation in M3.
+ * Settles a Pending Funding once its card is charged: moves the money in (Funding Clearing −, Main
+ * Balance +, in one Journal Entry) and marks it Completed, or marks it Declined if the Wallet can
+ * no longer take money. It is the one way money comes into a Wallet.
  *
- * <p>In one transaction, after the caller's idempotency key, {@link #fund} runs these steps:
+ * <p>In one transaction, {@link #fund} runs these steps (S-18.4):
  *
  * <ol>
- *   <li>find the caller's Wallet and its Limit Tier (changed only by migration, so read unlocked);
- *   <li>{@code lockAccounts}: Funding Clearing and the whole Wallet, in one call (ADR-0006), so
- *       what the Wallet holds cannot change under the Balance Cap check;
- *   <li>read the Wallet's status under those locks, and Decline unless OPEN;
- *   <li>Decline if what the Wallet holds plus the amount would go over its Balance Cap;
- *   <li>{@code complete} or {@code decline}: record the outcome and append its event.
+ *   <li>lock the Funding row by its top-up id. A Cancel Funding waits behind it, so a Funding is
+ *       never posted and then found Cancelled; a concurrent retry waits, then finds it settled;
+ *   <li>if it is no longer Pending, return its stored outcome: a retry, or a Funding cancelled
+ *       first. Nothing is written;
+ *   <li>lock Funding Clearing and the whole Wallet;
+ *   <li>re-read the Wallet's status under those locks, and Decline unless OPEN: a freeze or close
+ *       is a new fact since admission;
+ *   <li>otherwise post the Journal Entry and mark the Funding Completed;
+ *   <li>append the outcome's event.
  * </ol>
  *
- * Funding does not count towards the Inflow Limit, which is about money received in Transfers; the
- * Balance Cap is what bounds it.
+ * <p>No Limit is checked again: Open Funding decided them at admission and reserved the headroom,
+ * and everything since respected the reservation. Re-checking would only decline money that was
+ * within the rules, after the card was charged.
  *
- * <p>A Declined Funding is a committed outcome, returned rather than thrown.
+ * <p>A Decline here means the card was charged; the workflow refunds it. Wallet never refunds
+ * (S-18.4).
  *
- * <p>Every Funding locks the one Funding Clearing account per currency, so Fundings queue on it
- * (each holds it for a few milliseconds). Accepted for M2; lifting it would mean sharding Funding
- * Clearing.
+ * <p>Lock order is the Funding row, then Ledger Accounts, everywhere, so this never deadlocks with
+ * Cancel Funding or Open Funding. Every completion locks the one Funding Clearing account per
+ * currency, so completions queue on it for a few milliseconds each; lifting that would mean
+ * sharding Funding Clearing.
  */
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 @Slf4j
 public class FundWallet {
 
-    private final WalletRepository wallets;
-    private final LimitTierRepository limitTiers;
-    private final Ledger ledger;
     private final FundingRepository fundings;
+    private final WalletRepository wallets;
+    private final Ledger ledger;
     private final Outbox outbox;
     private final Clock clock;
 
@@ -69,8 +71,11 @@ public class FundWallet {
     /** The money is in the Main Balance. */
     public record Completed(Funding funding) implements Result {}
 
-    /** Nothing moved; the Funding is recorded with its reason. */
+    /** Nothing moved; the Funding is Declined with its reason. */
     public record Declined(Funding funding) implements Result {}
+
+    /** Nothing moved; the Funding was Cancelled before it could be settled. */
+    public record Cancelled(Funding funding) implements Result {}
 
     /**
      * Funding Clearing and all the Wallet's Customer Ledger Accounts, locked and read under them.
@@ -79,43 +84,45 @@ public class FundWallet {
             UUID clearingAccountId, UUID mainBalanceAccountId, LockedLedgerAccounts locked) {}
 
     /**
-     * @param amount positive, in the Wallet's currency
-     * @throws WalletNotProvisionedException if the Customer has no Wallet; nothing is written
-     * @throws IllegalArgumentException if the amount is not positive or not in the Wallet's
-     *     currency (the API validates both first)
+     * @param topUpId the top-up id Open Funding admitted, which is the Funding's id
+     * @throws FundingNotFoundException if no Funding has this id; nothing is written
      */
     @Transactional
-    public Result fund(UUID customerId, Money amount) {
-        requirePositive(amount);
+    public Result fund(UUID topUpId) {
+        Funding funding =
+                fundings.lock(topUpId).orElseThrow(() -> new FundingNotFoundException(topUpId));
+        if (!funding.isPending()) {
+            log.info("Funding {} is already {}; returning it", topUpId, funding.status());
+            return outcome(funding);
+        }
         Wallet wallet =
-                wallets.findByCustomer(customerId).orElseThrow(WalletNotProvisionedException::new);
-        Money balanceCap = limitTiers.get(wallet.limitTier()).balanceCap();
-        LockedAccounts accounts = lockAccounts(wallet, amount);
+                wallets.find(funding.walletId())
+                        .orElseThrow(
+                                () ->
+                                        new IllegalStateException(
+                                                "Funding " + topUpId + " has no Wallet"));
+        LockedAccounts accounts = lockAccounts(wallet, funding.amount());
         // Taken once the locks are held, so it is the instant of the decision, never earlier than
         // a movement that committed ahead of it.
         Instant now = Timestamps.now(clock);
 
-        // Read under the locks: a future freeze that locks the Main Balance cannot slip between
-        // this check and the posting.
+        // Read under the locks: a freeze that locks the Main Balance cannot slip between this check
+        // and the posting.
         if (!wallets.statusOf(wallet.id()).movesMoney()) {
-            return decline(wallet, amount, FundingDeclineReason.WALLET_NOT_OPEN, now);
+            return decline(funding, wallet, now);
         }
-        Money held = accounts.locked().heldBy(wallet.id(), amount.currency());
-        if (LimitTier.wouldExceed(held, amount, balanceCap)) {
-            return declineAtLimit(
-                    wallet,
-                    amount,
-                    FundingDeclineReason.WALLET_BALANCE_CAP_EXCEEDED,
-                    balanceCap,
-                    now);
-        }
-        return complete(wallet, amount, accounts, now);
+        return complete(funding, wallet, accounts, now);
     }
 
-    private static void requirePositive(Money amount) {
-        if (!amount.isPositive()) {
-            throw new IllegalArgumentException("A Funding's amount is positive, not " + amount);
-        }
+    /** A settled Funding's stored outcome, for a retry or a Funding cancelled first. */
+    private static Result outcome(Funding funding) {
+        return switch (funding.status()) {
+            case COMPLETED -> new Completed(funding);
+            case DECLINED -> new Declined(funding);
+            case CANCELLED -> new Cancelled(funding);
+            case PENDING ->
+                    throw new IllegalStateException("Funding " + funding.id() + " is Pending");
+        };
     }
 
     /**
@@ -132,41 +139,44 @@ public class FundWallet {
         return new LockedAccounts(clearingAccountId, mainBalanceAccountId, locked);
     }
 
-    /** Posts the Journal Entry, records the Completed Funding and appends its event. */
-    private Completed complete(Wallet wallet, Money amount, LockedAccounts accounts, Instant now) {
+    /** Posts the Journal Entry, marks the Funding Completed and appends its event. */
+    private Completed complete(
+            Funding pending, Wallet wallet, LockedAccounts accounts, Instant now) {
         JournalEntry entry =
                 JournalEntry.move(
-                        amount, accounts.clearingAccountId(), accounts.mainBalanceAccountId(), now);
+                        pending.amount(),
+                        accounts.clearingAccountId(),
+                        accounts.mainBalanceAccountId(),
+                        now);
         ledger.post(accounts.locked(), entry);
-        Funding funding = Funding.completed(wallet.id(), amount, entry.id(), now);
-        fundings.insert(funding);
-        outbox.append(FundingEvents.completed(funding, wallet));
-        log.info("Funding {} added {} to Wallet {}", funding.id(), amount, wallet.id());
-        return new Completed(funding);
+        Funding completed = pending.complete(entry.id(), now);
+        settle(completed);
+        outbox.append(FundingEvents.completed(completed, wallet));
+        log.info(
+                "Funding {} added {} to Wallet {}",
+                completed.id(),
+                completed.amount(),
+                wallet.id());
+        return new Completed(completed);
     }
 
-    /** Declines for a reason that is not a Limit, so no Limit value is recorded. */
-    private Declined decline(
-            Wallet wallet, Money amount, FundingDeclineReason reason, Instant now) {
-        return record(wallet, Funding.declined(wallet.id(), amount, reason, null, now));
+    /** Marks the Funding Declined (the Wallet is not open) and appends its event; nothing moves. */
+    private Declined decline(Funding pending, Wallet wallet, Instant now) {
+        Funding declined = pending.decline(FundingDeclineReason.WALLET_NOT_OPEN, null, now);
+        settle(declined);
+        outbox.append(FundingEvents.declined(declined, wallet));
+        log.info(
+                "Funding {} to Wallet {} declined: the Wallet is not open",
+                declined.id(),
+                wallet.id());
+        return new Declined(declined);
     }
 
-    /** Declines by a Limit, recording the Limit's value at the time. */
-    private Declined declineAtLimit(
-            Wallet wallet,
-            Money amount,
-            FundingDeclineReason reason,
-            Money limitValue,
-            Instant now) {
-        return record(wallet, Funding.declined(wallet.id(), amount, reason, limitValue, now));
-    }
-
-    /** Records the Declined Funding and appends its event; nothing moves. */
-    private Declined record(Wallet wallet, Funding funding) {
-        FundingDeclineReason reason = funding.declineReason();
-        fundings.insert(funding);
-        outbox.append(FundingEvents.declined(funding, wallet));
-        log.info("Funding {} to Wallet {} declined: {}", funding.id(), wallet.id(), reason);
-        return new Declined(funding);
+    /** Under the row lock taken first, the Funding is still Pending, so the update must apply. */
+    private void settle(Funding settled) {
+        if (!fundings.settle(settled)) {
+            throw new IllegalStateException(
+                    "Funding " + settled.id() + " left Pending under its own row lock");
+        }
     }
 }

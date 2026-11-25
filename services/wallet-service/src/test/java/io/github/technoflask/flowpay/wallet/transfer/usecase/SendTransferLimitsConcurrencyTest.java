@@ -5,8 +5,11 @@ import static io.github.technoflask.flowpay.wallet.TestMoney.inr;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
+import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
+import io.github.technoflask.flowpay.wallet.funding.usecase.OpenFunding;
+import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
 import io.github.technoflask.flowpay.wallet.limit.usecase.ReadWalletLimits;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
@@ -41,7 +44,8 @@ class SendTransferLimitsConcurrencyTest {
     }
 
     @Autowired private SendTransfer sendTransfer;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
+    @Autowired private FundingRepository fundings;
     @Autowired private ReadWalletLimits limits;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
@@ -93,8 +97,9 @@ class SendTransferLimitsConcurrencyTest {
     }
 
     /**
-     * ₹5,000 under the Balance Cap, then Transfers and Fundings into the Wallet at once: both lock
-     * the whole Wallet, so between them exactly five of the eight ₹1,000 movements go in.
+     * ₹5,000 under the Balance Cap, then Transfers and Open Fundings into the Wallet at once: both
+     * lock the whole Wallet, and a Pending Funding reserves its headroom (S-18.3), so between them
+     * exactly five of the eight ₹1,000 movements are let in.
      */
     @Test
     void transfersAndFundingsIntoOneWalletStopExactlyAtTheBalanceCap() throws Exception {
@@ -105,14 +110,16 @@ class SendTransferLimitsConcurrencyTest {
             moves.add(() -> send(from, recipient, "1000") instanceof SendTransfer.Completed);
             moves.add(
                     () ->
-                            fundWallet.fund(recipient.customerId(), inr("1000"))
-                                    instanceof FundWallet.Completed);
+                            testFundings.attemptOpen(recipient, "1000")
+                                    instanceof OpenFunding.Opened);
         }
 
         List<Boolean> movedIn = runAtOnce(moves);
 
         assertThat(movedIn).filteredOn(Boolean::booleanValue).hasSize(5);
-        assertThat(limitsOf(recipient).balanceCap().used()).isEqualTo(inr("200000.00"));
+        BalanceCapUse cap = limitsOf(recipient).balanceCap();
+        assertThat(cap.held().plus(cap.reserved())).isEqualTo(inr("200000.00"));
+        assertThat(cap.remaining()).isEqualTo(inr("0.00"));
     }
 
     private static void assertOutcomes(
@@ -140,7 +147,7 @@ class SendTransferLimitsConcurrencyTest {
     }
 
     private Wallet funded(String amount) {
-        return TestWallets.funded(provision, tx, fundWallet, amount);
+        return testFundings.funded(amount);
     }
 
     private SendTransfer.Result send(Wallet from, Wallet to, String amount) {

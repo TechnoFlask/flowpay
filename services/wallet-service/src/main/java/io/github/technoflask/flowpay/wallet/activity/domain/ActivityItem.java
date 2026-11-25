@@ -18,11 +18,12 @@ import org.jspecify.annotations.Nullable;
  * @param id the movement's own ID (a Transfer's, a Funding's)
  * @param amount always positive; {@code direction} says which way it went
  * @param declineReason for a Declined movement, the code this Wallet's owner may see (the source
- *     applies its own rule, e.g. a sender never learns the recipient's precise reason); null when
- *     Completed
+ *     applies its own rule, e.g. a sender never learns the recipient's precise reason); null
+ *     otherwise
  * @param counterpartyHandle the other party's Handle as it was when the movement was made; null for
  *     a movement without one (a Funding)
- * @param occurredAt the instant the movement was decided
+ * @param occurredAt the instant the movement was decided; for a Funding, when it was opened, so a
+ *     Pending one keeps its place in the list when it settles (S-18.11)
  */
 public record ActivityItem(
         UUID id,
@@ -46,10 +47,17 @@ public record ActivityItem(
         OUT
     }
 
-    /** Whether the movement moved money ({@code COMPLETED}) or was refused and recorded. */
+    /**
+     * Where the movement stands: {@code PENDING} until it settles (a top-up in flight), then {@code
+     * COMPLETED} if money moved, {@code DECLINED} if it was refused and recorded, or {@code
+     * CANCELLED} if it was abandoned and no money moved. Only a Funding is ever Pending or
+     * Cancelled.
+     */
     public enum Status {
+        PENDING,
         COMPLETED,
-        DECLINED
+        DECLINED,
+        CANCELLED
     }
 
     public ActivityItem {
@@ -105,9 +113,9 @@ public record ActivityItem(
     }
 
     /**
-     * A Funding into the Wallet, Completed or Declined. It has no counterparty.
+     * A Funding into the Wallet, in any status. It has no counterparty.
      *
-     * @param reason the decline, the owner's own to see, or null when Completed
+     * @param reason the decline, the owner's own to see; null unless Declined
      */
     public static ActivityItem funding(
             UUID id, Money amount, Status status, @Nullable String reason, Instant occurredAt) {

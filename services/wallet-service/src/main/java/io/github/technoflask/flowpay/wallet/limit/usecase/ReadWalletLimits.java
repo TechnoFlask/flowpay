@@ -2,6 +2,9 @@ package io.github.technoflask.flowpay.wallet.limit.usecase;
 
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapReservations;
+import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapUse;
+import io.github.technoflask.flowpay.wallet.limit.domain.FundingWindowTotals;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitUse;
@@ -23,8 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Read without locks: a snapshot that may be a moment old, which is fine for display. Outflow
  * and Inflow come from {@link WindowTotals}, the same queries the Transfer checks run under their
- * locks. What the Wallet holds comes from {@link Ledger#held}, a SQL sum over the same accounts the
- * checks sum in memory once they are locked.
+ * locks; the Funding Limit's use and the Balance Cap's reservations come from Funding's answers
+ * ({@link FundingWindowTotals}, {@link BalanceCapReservations}), the same sums Open Funding and the
+ * Transfer checks decide on. What the Wallet holds comes from {@link Ledger#held}, a SQL sum over
+ * the same accounts the checks sum in memory once they are locked.
  */
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -32,6 +37,8 @@ public class ReadWalletLimits {
 
     private final LimitTierRepository limitTiers;
     private final WindowTotals windowTotals;
+    private final FundingWindowTotals fundingTotals;
+    private final BalanceCapReservations reservations;
     private final Ledger ledger;
     private final Clock clock;
 
@@ -45,6 +52,11 @@ public class ReadWalletLimits {
                 tier.transferMaximum(),
                 new LimitUse(tier.outflowLimit(), windowTotals.outflow(walletId, tier, now)),
                 new LimitUse(tier.inflowLimit(), windowTotals.inflow(walletId, tier, now)),
-                new LimitUse(tier.balanceCap(), ledger.held(walletId, tier.currency())));
+                tier.fundingMaximum(),
+                new LimitUse(tier.fundingLimit(), fundingTotals.funded(walletId, tier, now)),
+                new BalanceCapUse(
+                        tier.balanceCap(),
+                        ledger.held(walletId, tier.currency()),
+                        reservations.reservedFor(walletId, tier.currency())));
     }
 }

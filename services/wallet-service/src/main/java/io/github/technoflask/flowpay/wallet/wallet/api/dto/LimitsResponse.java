@@ -1,21 +1,28 @@
 package io.github.technoflask.flowpay.wallet.wallet.api.dto;
 
+import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
 
 /**
  * The caller's Limits as {@code GET /v1/wallets/me} returns them, under {@code limits}.
  *
- * @param window the rolling Limit Window that {@code outflow} and {@code inflow} are measured over,
- *     as an ISO-8601 duration ({@code PT24H}); it never resets at midnight
+ * @param window the rolling Limit Window that {@code outflow}, {@code inflow} and {@code funding}
+ *     are measured over, as an ISO-8601 duration ({@code PT24H}); it never resets at midnight
  * @param transferMaximum the largest single Transfer
- * @param balanceCap {@code held} is what the Wallet holds across its Main Balance and Pots
+ * @param fundingMaximum the largest single top-up
+ * @param funding top-ups opened in the window; {@code used} counts ones still in flight, since each
+ *     holds its place until it settles
+ * @param balanceCap {@code held} is what the Wallet holds across its Main Balance and Pots, {@code
+ *     reserved} what its top-ups in flight will bring in
  */
 public record LimitsResponse(
         String window,
         MoneyResponse transferMaximum,
         WindowedLimit outflow,
         WindowedLimit inflow,
+        MoneyResponse fundingMaximum,
+        WindowedLimit funding,
         HeldLimit balanceCap) {
 
     /**
@@ -38,14 +45,21 @@ public record LimitsResponse(
      * purpose: {@code held} is a standing amount, not something used up over a window, and a client
      * reading {@code used} would think it resets.
      *
-     * @param remaining how much more the Wallet can take in; never below zero
+     * @param reserved what top-ups in flight will bring in: room already promised to them
+     * @param remaining how much more the Wallet can take in: {@code limit − held − reserved}, never
+     *     below zero
      */
-    public record HeldLimit(MoneyResponse limit, MoneyResponse held, MoneyResponse remaining) {
+    public record HeldLimit(
+            MoneyResponse limit,
+            MoneyResponse held,
+            MoneyResponse reserved,
+            MoneyResponse remaining) {
 
-        static HeldLimit of(LimitUse use) {
+        static HeldLimit of(BalanceCapUse use) {
             return new HeldLimit(
                     MoneyResponse.of(use.limit()),
-                    MoneyResponse.of(use.used()),
+                    MoneyResponse.of(use.held()),
+                    MoneyResponse.of(use.reserved()),
                     MoneyResponse.of(use.remaining()));
         }
     }
@@ -56,6 +70,8 @@ public record LimitsResponse(
                 MoneyResponse.of(limits.transferMaximum()),
                 WindowedLimit.of(limits.outflow()),
                 WindowedLimit.of(limits.inflow()),
+                MoneyResponse.of(limits.fundingMaximum()),
+                WindowedLimit.of(limits.funding()),
                 HeldLimit.of(limits.balanceCap()));
     }
 }

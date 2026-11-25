@@ -4,15 +4,13 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.IdempotencyKey.ID
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Transfer.TRANSFER;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.technoflask.flowpay.money.Currency;
-import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import io.github.technoflask.flowpay.wallet.TestBarriers;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestHttp;
 import io.github.technoflask.flowpay.wallet.TestHttp.Response;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
@@ -56,7 +54,7 @@ class TransferAcceptanceTest {
 
     @LocalServerPort private int port;
     @Autowired private ProvisionWallet provision;
-    @Autowired private FundWallet fundWallet;
+    @Autowired private TestFundings testFundings;
     @Autowired private Ledger ledger;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
@@ -71,7 +69,7 @@ class TransferAcceptanceTest {
         http = RestClient.create("http://localhost:" + port);
         asha = TestWallets.provision(provision, tx);
         ravi = TestWallets.provision(provision, tx);
-        fundWallet.fund(asha.customerId(), Money.parse("1000", Currency.INR));
+        testFundings.fund(asha, "1000");
     }
 
     @Test
@@ -261,7 +259,7 @@ class TransferAcceptanceTest {
     /** A recipient-side Limit stays hidden: the generic code, and no Limit value of theirs. */
     @Test
     void aRecipientsBalanceCapIsHiddenBehindTheGenericCode() {
-        Wallet full = TestWallets.funded(provision, tx, fundWallet, "200000");
+        Wallet full = testFundings.funded("200000");
 
         Response declined = send(asha, key(), body(full.handle().value(), "1", null));
 
@@ -277,7 +275,7 @@ class TransferAcceptanceTest {
      */
     @Test
     void concurrentRequestsStopExactlyAtTheOutflowLimit() throws Exception {
-        Wallet sender = TestWallets.funded(provision, tx, fundWallet, "200000");
+        Wallet sender = testFundings.funded("200000");
         assertThat(send(sender, key(), body(ravi.handle().value(), "50000", null)).status())
                 .isEqualTo(201);
         assertThat(send(sender, key(), body(ravi.handle().value(), "45000", null)).status())

@@ -48,14 +48,17 @@ public final class TransferChecks {
      * @param inflowUsed what the recipient received in Completed Transfers within their Limit
      *     Window
      * @param held what the recipient holds across all their Customer Ledger Accounts
+     * @param reserved Balance Cap headroom promised to money the recipient does not hold yet (their
+     *     Pending Fundings, S-18.3)
      */
     public record RecipientFacts(
-            WalletStatus status, Money inflowUsed, Money held, LimitTier tier) {
+            WalletStatus status, Money inflowUsed, Money held, Money reserved, LimitTier tier) {
 
         public RecipientFacts {
             Objects.requireNonNull(status, "status");
             Objects.requireNonNull(inflowUsed, "inflowUsed");
             Objects.requireNonNull(held, "held");
+            Objects.requireNonNull(reserved, "reserved");
             Objects.requireNonNull(tier, "tier");
         }
     }
@@ -120,7 +123,9 @@ public final class TransferChecks {
                             TransferDeclineReason.WALLET_INFLOW_LIMIT_EXCEEDED, inflowLimit));
         }
         Money balanceCap = recipient.tier().balanceCap();
-        if (LimitTier.wouldExceed(recipient.held(), amount, balanceCap)) {
+        // What the recipient would hold once every promise arrives, not only what it holds now.
+        Money promised = recipient.held().plus(recipient.reserved());
+        if (LimitTier.wouldExceed(promised, amount, balanceCap)) {
             return Optional.of(
                     TransferDecline.atLimit(
                             TransferDeclineReason.WALLET_BALANCE_CAP_EXCEEDED, balanceCap));

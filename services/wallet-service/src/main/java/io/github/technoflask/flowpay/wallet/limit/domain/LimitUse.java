@@ -4,8 +4,8 @@ import io.github.technoflask.flowpay.money.Money;
 import java.util.Objects;
 
 /**
- * One Limit and how much of it is taken, as its owner sees it: for the Outflow and Inflow Limits,
- * what moved in the Limit Window; for the Balance Cap, what the Wallet holds.
+ * One windowed Limit and how much of it is taken, as its owner sees it: what moved in the Limit
+ * Window (Outflow, Inflow, Funding). The Balance Cap has its own shape, {@link BalanceCapUse}.
  */
 public record LimitUse(Money limit, Money used) {
 

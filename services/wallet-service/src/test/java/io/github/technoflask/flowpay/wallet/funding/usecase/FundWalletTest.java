@@ -1,23 +1,26 @@
 package io.github.technoflask.flowpay.wallet.funding.usecase;
 
+import static io.github.technoflask.flowpay.wallet.TestBarriers.runAtOnce;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Funding.FUNDING;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Posting.POSTING;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.technoflask.flowpay.contracts.events.wallet.FundingCompleted;
 import io.github.technoflask.flowpay.contracts.events.wallet.FundingDeclined;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
-import io.github.technoflask.flowpay.wallet.TestBarriers;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
+import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
+import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.FundingRecord;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
@@ -25,17 +28,13 @@ import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,12 +49,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * #35's Funding against the wallet database: money moves from Funding Clearing to the Main Balance
- * in one Journal Entry, a Wallet that is not OPEN is Declined, and concurrent Fundings add up.
- * Funding Clearing is shared across the JVM, so it is compared before and after, never absolutely.
+ * FundWallet settles a Pending Funding (S-18.4): money moves from Funding Clearing to the Main
+ * Balance in one Journal Entry, a Wallet frozen or closed since admission is Declined, and a
+ * Funding is settled once, whatever is retried or races. Funding Clearing is shared across the JVM,
+ * so it is compared before and after, never absolutely.
  */
 @SpringBootTest
 class FundWalletTest {
+
+    /** Under the connection pool (10), so each holds a connection while it waits on the lock. */
+    private static final int AT_ONCE = 8;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -63,6 +66,9 @@ class FundWalletTest {
     }
 
     @Autowired private FundWallet fundWallet;
+    @Autowired private OpenFunding openFunding;
+    @Autowired private TestFundings testFundings;
+    @Autowired private FundingRepository fundings;
     @Autowired private Ledger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
@@ -80,27 +86,24 @@ class FundWalletTest {
 
     @Test
     void movesTheMoneyFromFundingClearingToTheMainBalanceInOneJournalEntry() {
+        Funding pending = testFundings.open(wallet, "500.25");
         BigDecimal clearingBefore = balance(clearing);
 
-        FundWallet.Result result = fundWallet.fund(wallet.customerId(), inr("500.25"));
+        FundWallet.Result result = fundWallet.fund(pending.id());
 
         assertThat(result).isInstanceOf(FundWallet.Completed.class);
         Funding funding = result.funding();
+        assertThat(funding.id()).isEqualTo(pending.id());
         assertThat(funding.status()).isEqualTo(FundingStatus.COMPLETED);
-        assertThat(funding.walletId()).isEqualTo(wallet.id());
-        assertThat(funding.amount()).isEqualTo(inr("500.25"));
+        assertThat(funding.createdAt()).isEqualTo(pending.createdAt());
+        assertThat(funding.settledAt()).isNotNull();
+        assertThat(fundings.find(pending.id())).contains(funding);
 
         assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("500.25"));
         assertThat(balance(clearing))
                 .isEqualByComparingTo(clearingBefore.subtract(amount("500.25")));
-
-        FundingRecord row = dsl.fetchSingle(FUNDING, FUNDING.ID.eq(funding.id()));
-        assertThat(row.getStatus()).isEqualTo("COMPLETED");
-        assertThat(row.getAmount()).isEqualByComparingTo("500.25");
-        assertThat(row.getCurrency()).isEqualTo("INR");
-        assertThat(row.getDeclineReason()).isNull();
-        assertThat(row.getJournalEntryId()).isEqualTo(funding.journalEntryId());
-        assertThat(row.getCreatedAt().toInstant()).isEqualTo(funding.createdAt());
+        // The reservation became money held: nothing is Pending any more.
+        assertThat(fundings.pendingTotal(wallet.id(), Currency.INR)).isEqualTo(inr("0"));
 
         UUID mainBalance = ledger.mainBalanceId(wallet.id());
         assertThat(
@@ -115,11 +118,10 @@ class FundWalletTest {
 
     @Test
     void announcesTheCompletedFunding() {
-        Funding funding = fundWallet.fund(wallet.customerId(), inr("1500")).funding();
+        Funding funding = testFundings.topUp(wallet, "1500");
 
         OutboxRecord event = events(FundingCompleted.TYPE).getFirst();
         assertThat(event.getAggregateType()).isEqualTo("wallet");
-        assertThat(event.getType()).isEqualTo(FundingCompleted.TYPE);
         assertThat(event.getEventVersion()).isEqualTo((short) FundingCompleted.VERSION);
         assertThat(json.readTree(event.getPayload().data()))
                 .isEqualTo(
@@ -132,27 +134,30 @@ class FundWalletTest {
                                         "currency", "INR")));
     }
 
+    /** S-18.4: a freeze or close after admission is a new fact; the card is refunded upstream. */
     @ParameterizedTest
     @EnumSource(
             value = WalletStatus.class,
             names = {"FROZEN", "CLOSED"})
-    void declinesAWalletThatIsNotOpenAndMovesNothing(WalletStatus status) {
+    void declinesAWalletNoLongerOpenAndMovesNothing(WalletStatus status) {
+        Funding pending = testFundings.open(wallet, "100");
         TestWallets.setStatus(wallet.id(), status);
         BigDecimal clearingBefore = balance(clearing);
 
-        FundWallet.Result result = fundWallet.fund(wallet.customerId(), inr("100"));
+        FundWallet.Result result = fundWallet.fund(pending.id());
 
         assertThat(result).isInstanceOf(FundWallet.Declined.class);
         Funding funding = result.funding();
+        assertThat(funding.id()).isEqualTo(pending.id());
         assertThat(funding.declineReason()).isEqualTo(FundingDeclineReason.WALLET_NOT_OPEN);
         assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("0"));
         assertThat(balance(clearing)).isEqualByComparingTo(clearingBefore);
 
         FundingRecord row = dsl.fetchSingle(FUNDING, FUNDING.ID.eq(funding.id()));
         assertThat(row.getStatus()).isEqualTo("DECLINED");
-        assertThat(row.getDeclineReason()).isEqualTo("WALLET_NOT_OPEN");
         assertThat(row.getJournalEntryId()).isNull();
         assertThat(row.getLimitValue()).isNull();
+        assertThat(row.getSettledAt()).isNotNull();
 
         OutboxRecord event = events(FundingDeclined.TYPE).getFirst();
         assertThat(json.readTree(event.getPayload().data()))
@@ -173,60 +178,107 @@ class FundWalletTest {
                                         "WALLET_NOT_OPEN")));
     }
 
+    /** Acceptance criterion 1, for FundWallet: a retry returns the outcome and moves nothing. */
     @Test
-    void aCustomerWithoutAWalletIsNotFoundAndNothingIsWritten() {
-        int fundings = dsl.fetchCount(FUNDING);
+    void aRetryReturnsTheStoredOutcomeAndMovesNothing() {
+        Funding completed = testFundings.topUp(wallet, "500");
+        BigDecimal clearingBefore = balance(clearing);
 
-        assertThatThrownBy(() -> fundWallet.fund(UUID.randomUUID(), inr("100")))
-                .isInstanceOf(WalletNotProvisionedException.class);
+        FundWallet.Result retry = fundWallet.fund(completed.id());
 
-        assertThat(dsl.fetchCount(FUNDING)).isEqualTo(fundings);
+        assertThat(retry).isInstanceOf(FundWallet.Completed.class);
+        assertThat(retry.funding()).isEqualTo(completed);
+        assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("500"));
+        assertThat(balance(clearing)).isEqualByComparingTo(clearingBefore);
+        assertThat(events(FundingCompleted.TYPE)).hasSize(1);
     }
 
     @Test
-    void refusesANonPositiveAmount() {
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> fundWallet.fund(wallet.customerId(), inr("0")));
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> fundWallet.fund(wallet.customerId(), inr("-5")));
-        assertThat(dsl.fetchCount(FUNDING, FUNDING.WALLET_ID.eq(wallet.id()))).isZero();
+    void aRetryOfADeclineStaysDeclinedEvenOnceTheWalletIsOpenAgain() {
+        Funding pending = testFundings.open(wallet, "100");
+        TestWallets.setStatus(wallet.id(), WalletStatus.FROZEN);
+        fundWallet.fund(pending.id());
+        TestWallets.setStatus(wallet.id(), WalletStatus.OPEN);
+
+        assertThat(fundWallet.fund(pending.id())).isInstanceOf(FundWallet.Declined.class);
+        assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("0"));
+    }
+
+    @Test
+    void aCancelledFundingIsReturnedAsCancelledAndMovesNothing() {
+        Funding pending = testFundings.open(wallet, "100");
+        fundings.settle(pending.cancel(Timestamps.now(Clock.systemUTC())));
+
+        FundWallet.Result result = fundWallet.fund(pending.id());
+
+        assertThat(result).isInstanceOf(FundWallet.Cancelled.class);
+        assertThat(result.funding().status()).isEqualTo(FundingStatus.CANCELLED);
+        assertThat(ledger.mainBalance(wallet.id())).isEqualTo(inr("0"));
+    }
+
+    /** A declined Open Funding stores its row too, so a FundWallet after it finds it Declined. */
+    @Test
+    void aFundingDeclinedAtOpeningIsReturnedDeclined() {
+        TestWallets.setStatus(wallet.id(), WalletStatus.FROZEN);
+        UUID topUp = UuidV7.generate();
+        openFundingDeclined(topUp);
+
+        assertThat(fundWallet.fund(topUp)).isInstanceOf(FundWallet.Declined.class);
+    }
+
+    @Test
+    void anUnknownTopUpIsNotFoundAndNothingIsWritten() {
+        UUID topUp = UuidV7.generate();
+
+        assertThatThrownBy(() -> fundWallet.fund(topUp))
+                .isInstanceOf(FundingNotFoundException.class);
+        assertThat(fundings.find(topUp)).isEmpty();
     }
 
     /**
-     * Concurrent Fundings of one Wallet and of others all queue on the locks and add up exactly: no
-     * lost update, no deadlock, and each balance still equals the sum of its Postings.
+     * A retry can overlap its first run. The second waits on the Funding row, then finds it
+     * Completed: the money moves once.
      */
     @Test
-    void concurrentFundingsAddUpExactly() throws Exception {
-        Wallet other = TestWallets.provision(provision, tx);
-        BigDecimal clearingBefore = balance(clearing);
-        // 8 at once: under the connection pool (10), so none waits for a connection, and well
-        // inside the 2 s lock timeout while they queue on Funding Clearing.
-        int perWallet = 4;
-        CyclicBarrier start = new CyclicBarrier(perWallet * 2);
-        // One thread each: the barrier needs every party running at once.
-        ExecutorService threads = Executors.newFixedThreadPool(perWallet * 2);
-        List<CompletableFuture<FundWallet.Result>> fundings = new ArrayList<>();
-        for (int i = 0; i < perWallet; i++) {
-            for (Wallet target : List.of(wallet, other)) {
-                fundings.add(
-                        CompletableFuture.supplyAsync(
-                                () -> {
-                                    TestBarriers.awaitAll(start);
-                                    return fundWallet.fund(target.customerId(), inr("10.01"));
-                                },
-                                threads));
-            }
-        }
-        try {
-            CompletableFuture.allOf(fundings.toArray(CompletableFuture[]::new))
-                    .get(60, TimeUnit.SECONDS);
-        } finally {
-            threads.shutdownNow();
+    void concurrentRunsOfOneTopUpMoveTheMoneyOnce() throws Exception {
+        Funding pending = testFundings.open(wallet, "700");
+        List<Supplier<FundWallet.Result>> runs = new ArrayList<>();
+        for (int i = 0; i < AT_ONCE; i++) {
+            runs.add(() -> fundWallet.fund(pending.id()));
         }
 
-        assertThat(fundings)
-                .allSatisfy(f -> assertThat(f.get()).isInstanceOf(FundWallet.Completed.class));
+        List<FundWallet.Result> results = runAtOnce(runs);
+
+        assertThat(results).allMatch(FundWallet.Completed.class::isInstance);
+        assertThat(results)
+                .extracting(FundWallet.Result::funding)
+                .containsOnly(results.get(0).funding());
+        UUID main = ledger.mainBalanceId(wallet.id());
+        assertThat(balance(main)).isEqualByComparingTo("700");
+        assertThat(sumOfPostings(main)).isEqualByComparingTo("700");
+        assertThat(events(FundingCompleted.TYPE)).hasSize(1);
+    }
+
+    /**
+     * Completions of one Wallet and of another all queue on the locks and add up exactly: no lost
+     * update, no deadlock, and each balance still equals the sum of its Postings.
+     */
+    @Test
+    void concurrentCompletionsAddUpExactly() throws Exception {
+        Wallet other = TestWallets.provision(provision, tx);
+        int perWallet = AT_ONCE / 2;
+        List<Supplier<FundWallet.Result>> runs = new ArrayList<>();
+        for (int i = 0; i < perWallet; i++) {
+            for (Wallet target : List.of(wallet, other)) {
+                UUID topUp = testFundings.open(target, "10.01").id();
+                runs.add(() -> fundWallet.fund(topUp));
+            }
+        }
+        BigDecimal clearingBefore = balance(clearing);
+
+        List<FundWallet.Result> results = runAtOnce(runs);
+
+        assertThat(results).allMatch(FundWallet.Completed.class::isInstance);
         BigDecimal expected = amount("10.01").multiply(BigDecimal.valueOf(perWallet));
         for (Wallet target : List.of(wallet, other)) {
             UUID main = ledger.mainBalanceId(target.id());
@@ -236,6 +288,11 @@ class FundWalletTest {
         assertThat(balance(clearing))
                 .isEqualByComparingTo(
                         clearingBefore.subtract(expected.multiply(BigDecimal.valueOf(2))));
+    }
+
+    private void openFundingDeclined(UUID topUp) {
+        assertThat(openFunding.open(topUp, wallet.customerId(), inr("100")))
+                .isInstanceOf(OpenFunding.Declined.class);
     }
 
     private List<OutboxRecord> events(String type) {

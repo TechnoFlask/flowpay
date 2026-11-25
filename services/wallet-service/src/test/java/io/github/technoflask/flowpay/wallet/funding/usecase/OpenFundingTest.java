@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
@@ -19,8 +20,8 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
+import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -101,7 +102,7 @@ class OpenFundingTest {
         assertThat(open(refused, "1")).isInstanceOf(OpenFunding.Declined.class);
         // Room again: the first reservation is released.
         Funding pending = fundings.find(first).orElseThrow();
-        fundings.settle(pending.cancel(Instant.now()));
+        fundings.settle(pending.cancel(Timestamps.now(Clock.systemUTC())));
 
         assertThat(open(refused, "1")).isInstanceOf(OpenFunding.Declined.class);
         assertThat(open(UuidV7.generate(), "1")).isInstanceOf(OpenFunding.Opened.class);
@@ -187,7 +188,8 @@ class OpenFundingTest {
         UUID first = UuidV7.generate();
         open(first, "50000");
         open(UuidV7.generate(), "50000");
-        fundings.settle(fundings.find(first).orElseThrow().cancel(Instant.now()));
+        fundings.settle(
+                fundings.find(first).orElseThrow().cancel(Timestamps.now(Clock.systemUTC())));
 
         assertThat(open(UuidV7.generate(), "50000")).isInstanceOf(OpenFunding.Opened.class);
     }

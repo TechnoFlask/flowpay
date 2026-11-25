@@ -1,0 +1,27 @@
+meta {
+  name: Activity with include=cancelled
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/activity?include=cancelled
+  body: none
+  auth: inherit
+}
+
+docs {
+  Asked for, the Cancelled Funding is listed, at the instant it was opened. A Funding's id is its
+  Top-up's id.
+}
+
+tests {
+  test("the Cancelled Funding, IN", function () {
+    expect(res.status).to.equal(200);
+    const item = (res.body.items || []).find((i) => i.id === bru.getVar("unpaidTopUpId"));
+    expect(item, "Activity item").to.exist;
+    expect(item.kind).to.equal("FUNDING");
+    expect(item.direction).to.equal("IN");
+    expect(item.status).to.equal("CANCELLED");
+  });
+}

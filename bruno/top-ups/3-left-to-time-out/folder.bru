@@ -6,5 +6,6 @@ meta {
 docs {
   Nobody pays. When the payment window ends (1 minute in the `local` profile, 5 in production;
   `TOP_UP_PAYMENT_WINDOW` overrides it locally), the workflow asks Stripe to cancel, Stripe
-  agrees, and only then is the Funding released (S-18.10). The Top-up ends CANCELLED.
+  agrees, and only then is the Funding released (S-18.10). The Top-up ends CANCELLED, and its
+  Funding is hidden from Activity unless asked for with `?include=cancelled` (S-18.11).
 }

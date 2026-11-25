@@ -1,0 +1,24 @@
+meta {
+  name: Hidden from Activity
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/activity
+  body: none
+  auth: inherit
+}
+
+docs {
+  An abandoned top-up moved no money, so Activity leaves it out by default (S-18.11). It is A's
+  newest top-up, so if it were listed it would be on this first page.
+}
+
+tests {
+  test("the Cancelled Funding is not listed", function () {
+    expect(res.status).to.equal(200);
+    const ids = (res.body.items || []).map((item) => item.id);
+    expect(ids).to.not.include(bru.getVar("unpaidTopUpId"));
+  });
+}

@@ -8,6 +8,7 @@ import static io.github.technoflask.flowpay.wallet.transfer.domain.TransferDecli
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.MutableClock;
 import io.github.technoflask.flowpay.wallet.TestDisputes;
 import io.github.technoflask.flowpay.wallet.TestFundings;
@@ -20,7 +21,6 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -172,7 +172,7 @@ class SendTransferLimitsTest {
         assertThat(over.declineReason()).isEqualTo(WALLET_BALANCE_CAP_EXCEEDED);
         completed(send(sender, recipient, "1"));
 
-        fundings.settle(pending.cancel(Instant.now()));
+        fundings.settle(pending.cancel(Timestamps.now(clock)));
         completed(send(sender, recipient, "1.01"));
     }
 

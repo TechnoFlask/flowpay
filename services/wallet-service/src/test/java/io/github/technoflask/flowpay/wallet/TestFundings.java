@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.wallet;
 
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
@@ -55,7 +56,7 @@ public class TestFundings {
             Money next = min(left, tier.fundingMaximum());
             Money inWindow =
                     fundings.pendingOrCompletedSince(
-                            wallet.id(), tier.windowStart(clock.instant()), next.currency());
+                            wallet.id(), tier.windowStart(Timestamps.now(clock)), next.currency());
             if (LimitTier.wouldExceed(inWindow, next, tier.fundingLimit())) {
                 TestWallets.ageFundings(wallet.id(), tier.limitWindow().plus(PAST_THE_WINDOW));
             }

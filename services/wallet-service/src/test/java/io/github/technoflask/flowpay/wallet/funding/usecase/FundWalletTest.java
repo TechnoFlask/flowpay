@@ -14,6 +14,7 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
@@ -28,7 +29,7 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -206,7 +207,7 @@ class FundWalletTest {
     @Test
     void aCancelledFundingIsReturnedAsCancelledAndMovesNothing() {
         Funding pending = testFundings.open(wallet, "100");
-        fundings.settle(pending.cancel(Instant.now()));
+        fundings.settle(pending.cancel(Timestamps.now(Clock.systemUTC())));
 
         FundWallet.Result result = fundWallet.fund(pending.id());
 

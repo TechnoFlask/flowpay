@@ -64,6 +64,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.34 | S-25.7: "the service refuses to start with that location outside `local`/`e2e`" | Services never run migrations (S-3.7): compose's `migrate-wallet` job does. The guard moved to where the numbers land: `db/local/afterMigrate.sql` writes `limit_tier`'s table comment `flowpay:local-limits`, and wallet-service's `LocalLimitsGuard` refuses to start on a marked database outside `local`/`e2e` (I-27.4) | **Accepted** (you, 2026-11-25; proposed by Claude): same protection, different trigger. |
 | 0.35 | S-25.4: WireMock stubs "recorded from real test mode" | No Stripe keys were available to record with: the three stubs (create, retrieve, cancel) are hand-written in the shapes Stripe's API reference documents (I-27.8) | **Accepted** (you, 2026-11-25; proposed by Claude): record them once you have run Bruno against test mode, or accept hand-written stubs checked by Bruno. |
 | 0.36 | S-25.5: property `flowpay.payment.top-up.payment-window`; "about 15 s in the `local`/`e2e` profiles" | Named `flowpay.top-ups.payment-window`, under the existing `flowpay.top-ups` prefix; `local` is 1 minute (a human must click through Stripe's 3-D Secure test page in time), `e2e` is 15 s (I-27.2) | **Accepted** (you, 2026-11-25; proposed by Claude). |
+| 0.37 | Issue #51: PaymentIntent with "3-D Secure required"; its AC "a Stripe adapter test asserts … 3-D Secure" | `request_three_d_secure=automatic`, not `any` (S-26.1); the adapter test asserts `automatic` (I-28.1). Issue text not edited (the issue is the history) | **Accepted** (you, 2026-11-25: "just make it automatic"). |
 
 ---
 
@@ -727,7 +728,7 @@ From the M3 design session (2026-11-19). Saga engine recorded as ADR-0013 (draft
 - Rejected: ending after issuing the refund and treating `refund.failed` as an alert-only late event.
 - Who: you.
 
-**S-16.15 Disputes, minimum: one Dispute workflow per Stripe dispute (workflow id = `dp_…`), started with Signal-With-Start by both `created` and `closed`. It records the Dispute (payment-service), moves up to the disputed amount into a per-Wallet **Disputed** Customer Ledger Account (a hold, via a wallet-service activity), alerts a human, and waits for `closed`: won → release the hold; lost → the hold goes to Funding Clearing, any shortfall handled by hand. 3-D Secure is required on every top-up.**
+**S-16.15 Disputes, minimum: one Dispute workflow per Stripe dispute (workflow id = `dp_…`), started with Signal-With-Start by both `created` and `closed`. It records the Dispute (payment-service), moves up to the disputed amount into a per-Wallet **Disputed** Customer Ledger Account (a hold, via a wallet-service activity), alerts a human, and waits for `closed`: won → release the hold; lost → the hold goes to Funding Clearing, any shortfall handled by hand. ~~3-D Secure is required on every top-up.~~ (3DS part superseded by S-26.1: `automatic`.)**
 - Why a workflow: two services must both act, with retries, and the outcome comes weeks later. Why Signal-With-Start: order-proof (`closed` first still works) and duplicate-proof.
 - Why 3DS: most fraud disputes on authenticated payments shift liability to the card's bank.
 - Deferred, design known: block outflows while in debt; inflows repay the debt first; Dispute Receivable and Dispute Losses System Ledger Accounts; write-off; a dispute-fee account. Deferred because it's finance depth with no new engineering pattern (S-16.18).
@@ -1335,6 +1336,38 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 
 **S-25.8 Open, checked first at build: `request_three_d_secure=any` (S-16.15) may make Stripe test mode demand a 3DS challenge even for plain test cards, which Bruno can't complete headlessly. If so, it comes back as a question; not decided here.**
 - Who: Claude.
+- Answer (2026-11-25, first Bruno run): **yes, it does.** I-27.1 had settled it the other way from the docs, wrongly. Decided in S-26.1.
+
+## S-26. 3-D Secure policy (Bruno run against Stripe test mode, 2026-11-25)
+
+**S-26.1 Top-ups request 3-D Secure with `request_three_d_secure=automatic` (Stripe's default, sent explicitly so the choice is visible and tested), not `any`. Stripe then asks for 3DS when the card network, the issuer, a regulation (SCA in Europe, RBI's additional-factor rule for Indian cards) or a Radar rule requires it. Supersedes the 3DS sentence of S-16.15.**
+- How it came up: the first Bruno run's `pm_card_visa` payment came back `requires_action` (Stripe dashboard: "3D Secure attempt incomplete"). With `any` on the PaymentIntent, Stripe challenges even the plain `4242` card; the docs' "unenrolled… won't be prompted" line (I-27.1) is about **Radar rules**, not the API parameter. No browser in Bruno, so nobody answered, and the 1-minute payment window cancelled the Top-up, its Funding and the PaymentIntent (that part worked as designed). The test account is US, so not an India rule. CI never saw it: WireMock stands in for Stripe.
+- Why: the project doesn't need the extra fraud liability protection, and `automatic` is what most card businesses run. For FlowPay's real customers (Indian cards, INR), RBI already requires the extra factor, which Stripe applies under `automatic` too, so the two settings behave almost the same; the difference is mostly foreign and test cards. Less friction for honest customers, and Bruno's Top-ups and Money folders run unattended again.
+- Rejected: keep `any` and confirm every Bruno payment by hand through `3ds-check.html` (Money fills C with several top-ups: a person on every run); `automatic` only in `local`/`e2e`, `any` elsewhere (money behaviour differing by profile, and local runs would no longer test the production setting); Bruno driving Stripe's test challenge page itself (undocumented Stripe internals, brittle).
+- Cost: **liability shift is lost on payments that skip 3DS.** When an authenticated payment turns out to be a stolen card, the issuing bank pays the fraud chargeback; unauthenticated, FlowPay does. A wallet is a classic stolen-card cash-out route (top up, then send by P2P), so more fraud disputes would reach the Dispute workflow (S-16.15) as losses. Limits that remain: ₹100 minimum, Funding Maximum per top-up, Funding Limit, Balance Cap, Outflow Limit. Known mitigation, not built: a Radar rule requesting 3DS when Radar's risk level is elevated keeps the shift on the risky payments.
+- Who: you (Claude laid out the three options and the cost).
+- Interview: *"Do you force 3-D Secure?"* → no, `automatic`: regulation and issuers decide, plus Radar for risky payments; say what forcing it buys (liability shift on every payment) and what it costs (friction, conversion). *"What did testing against the real provider catch that your CI didn't?"* → this: a stub can only check that we send a parameter, never what the provider does with it.
+
+## S-27. Where the webhook's span link lives (Bruno run, Grafana, 2026-11-25)
+
+**S-27.1 The webhook's span link to the top-up's trace, and its `flowpay.top_up.id` tag, go on the request's root span (`http post /webhooks/stripe`), not on whichever span is current when the handler runs. Refines S-25.2.**
+- How it came up: in Grafana the webhook trace's root span showed no link. Tempo had it on Spring Security's `secured request` child, the current span inside the controller, so Bruno's folder 4 passed (it checks every span) while a person looking at the trace found nothing.
+- Why: the root span is what someone opens first in Grafana; a link they can't find doesn't do its job, which is navigation (S-25.2).
+- Rejected: leaving it (tests green, people miss it); tagging in a servlet filter or the controller (the top-up id is only known once the use case has routed the event).
+- Open, not changed: `started()` still tags the `POST /v1/top-ups` trace's current span (`secured request`) and stores that span's `traceparent`, and wallet-service's `flowpay.transfer.id` works the same way. Search by attribute finds them either way; only the span a person lands on differs.
+- Who: you (move it), Claude (spotted it, the mechanism).
+
+**S-27.2 Activity's Cancelled-Funding rule (S-18.11) is checked in Bruno's Top-ups folder 3, next to the top-up it times out, not in Money folder 5.**
+- How it came up: walking Money folder 5, its docs promised Funding behaviour that no request checked, and claimed Top-ups makes a DECLINED Funding for A (it doesn't: only a refused top-up does, and only C has one). `Top-ups/1-a-pays/07` already checked the COMPLETED Funding.
+- Decided: Top-ups 3 gains "Hidden from Activity" (the cancelled top-up is absent from the default first page, where it would be as A's newest) and "Activity with include=cancelled" (listed, FUNDING, IN, CANCELLED). Money folder 5's docs point there; its stale "the Funding" counts are fixed.
+- Rejected: checks in Money folder 5 that read Top-ups' variables (they'd need to skip when Top-ups didn't run in the same Bruno session, and the item drifts off the page with every Money rerun).
+- Who: you (add the checks), Claude (spotted the gap, where they go).
+
+**S-27.3 S-25.4 stands: WireMock in CI, Stripe test mode by hand in Bruno. Reaffirmed after the `any` stub agreed with code that real test mode proved wrong.**
+- Why: CI against test mode needs a Stripe CLI session forwarding webhooks, account keys in every run (none for fork PRs), one shared account's state, and Stripe's uptime; WireMock's request log also answers "cancelled once". The 3DS challenge needs a browser either way.
+- The cost, accepted: hand-written stubs encode what we believe Stripe does, so they can't catch us being wrong about it; Bruno against test mode is what does, before a milestone merges or when what we send Stripe changes.
+- Deferred: a nightly or manual CI job against test mode (`stripe listen`, repo secrets); comparing the stubs to real test-mode responses (row 0.35). The frontend will exercise real Stripe.js too.
+- Who: you ("we would know better when we build frontend"), Claude (the split).
 
 ---
 
@@ -2521,7 +2554,8 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 
 ## I-27. Card top-ups end to end in code (#56, branch `m3/e2e`, stacked on `m3/reconciliation`)
 
-**I-27.1 S-25.8 settled from Stripe's docs before building: test card 4242 / `pm_card_visa` is "unenrolled": "Even if your Radar rules request 3D Secure, the customer won't be prompted to authenticate." So `request_three_d_secure=any` stays, Bruno confirms headless with `pm_card_visa`, and the challenge card `4000 0000 0000 3220` (`pm_card_threeDSecure2Required`) is for the page by hand.**
+**~~I-27.1 S-25.8 settled from Stripe's docs before building: test card 4242 / `pm_card_visa` is "unenrolled": "Even if your Radar rules request 3D Secure, the customer won't be prompted to authenticate." So `request_three_d_secure=any` stays, Bruno confirms headless with `pm_card_visa`, and the challenge card `4000 0000 0000 3220` (`pm_card_threeDSecure2Required`) is for the page by hand.~~**
+- **Wrong (2026-11-25, first Bruno run):** that quote is about Radar rules; `any` on the PaymentIntent challenged `pm_card_visa` anyway. Claude settled an open question from a doc line that didn't cover it. Fixed by S-26.1 / I-28.1. The challenge card and the page by hand stay.
 - Not verified: confirming with the publishable key and a `pm_card_*` id. Stripe documents that call only with the secret key; the first Bruno run against test mode tells.
 
 **I-27.2 Payment window (S-25.5): `PaymentWindow` (record, `DEFAULT` 5 min, `FLOOR` 10 s, `checked(value, shortAllowed)`) built once by `PaymentWindowConfiguration` from `flowpay.top-ups.payment-window`, logged at startup; `TemporalTopUpSaga` puts it in `TopUpWorkflow.Input.paymentWindow`; `PaymentSettlement.settle(id, window)` waits it; `Input.paymentWindowOrDefault()` gives a null (older workflow) 5 minutes. Profiles: default 5m, `local` `${TOP_UP_PAYMENT_WINDOW:1m}`, `e2e` 15s.**
@@ -2552,6 +2586,18 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Money: C is filled by real top-ups in one scripted request (up to the Funding Maximum each, until less than ₹100 of room), then a ₹100 top-up to full C is refused `WALLET_BALANCE_CAP_EXCEEDED`. Folder 4 reads A's own Transfer Maximum instead of ₹50,000.
 - Not run by Claude: Bruno against Stripe test mode needs your keys.
 - Docs: `services/payment-service/docs/stripe-local.md` (keys, two filtered `stripe listen` processes, one per endpoint, since each endpoint alerts on the other's events; run; Bruno; 3-D Secure steps) and `docs/3ds-check.html` (Stripe's Payment Element, `confirmPayment` with `redirect: "if_required"`; served from localhost).
+
+## I-28. 3-D Secure `automatic` in code (S-26.1, on `m3/e2e`)
+
+**I-28.1 `StripePaymentGateway.createPaymentIntent` sends `payment_method_options[card][request_three_d_secure]=automatic` (`RequestThreeDSecure.AUTOMATIC`) instead of omitting the option: Stripe's default either way, but sent, it is visible in the code and asserted by `StripePaymentGatewayTest` (renamed `createsACardOnlyPaymentIntentWithAutomatic3dsKeyedByTheTopUp`) and the e2e WireMock stub `create-payment-intent.json`. Javadoc on the class and on `PaymentGateway.createPaymentIntent` reworded; `stripe-local.md` and Bruno's Top-ups folder docs say why.**
+- Who: Claude (sent explicitly rather than omitted).
+
+## I-29. Webhook link on the root span in code (S-27.1, on `m3/e2e`)
+
+**I-29.1 New package-private `platform.tracing.RootSpans`: walks the current Micrometer Observation up its parents to the first one and takes that Observation's span (`TracingObservationHandler.TracingContext`); without an Observation (a Temporal activity), the current span. `SpanAttributes.putOnRoot(key, value)` added; `TraceContexts.linkCurrentSpanTo` renamed `linkRootSpanTo`. `TopUpTracing.provider` uses both. `TopUpTraceTest` now also asserts the linked span has no parent and is named `http post /webhooks/stripe`. Bruno folder 4's docs say where to find the link.**
+- Found while building: `OtelSpan.toOtel(span)` can return the bridge's `SpanFromSpanContext` wrapper, which doesn't override `addLink`, so the call fell through to the OpenTelemetry API's no-op default and the test failed with no links. The wrapper's `storeInContext` stores the SDK span itself, so `Span.fromContext(toOtel(root).storeInContext(Context.root()))` unwraps it through public API only.
+- `libs/platform` now declares `io.micrometer:micrometer-tracing-bridge-otel` (`implementation`, Boot's BOM version); the starter brought it at runtime only.
+- Who: Claude.
 
 ## Changelog
 
@@ -2620,3 +2666,7 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-25: #56 design discussion. Added S-25 (one trace of short spans through Temporal, webhook span link and `top_up_trace` side table, CI end to end with WireMock and real containers, payment window as config-driven workflow input with a production floor, decline-then-retry and timeout scenarios, smaller limits for local/e2e; 3DS on test cards open). S-20.3 superseded by S-25.5.
 - 2026-11-25: #56 built on `m3/e2e` (be115b8..7d33abf, stacked on `m3/reconciliation`). Added I-27 and rows 0.34–0.36.
 - 2026-11-25: rows 0.34–0.36 accepted. Bruno against Stripe test mode runs in its own session; M3 merges whole after it.
+- 2026-11-25: first Bruno run against Stripe test mode: `any` challenged `pm_card_visa` (I-27.1 was wrong). Added S-26.1 (3DS `automatic`), I-28.1 and row 0.37; S-16.15, S-25.8 and I-27.1 amended.
+- 2026-11-25: Bruno folder 4 in Grafana: the webhook's link sat on `secured request`, not the root span. Added S-27.1 and I-29.1.
+- 2026-11-25: Money folder 5 walkthrough: the Funding rules in its docs were unchecked and two docs were stale. Added S-27.2.
+- 2026-11-25: e2e green with the `automatic` stub; WireMock vs test mode reconsidered, S-25.4 kept (S-27.3). Bruno run against Stripe test mode done; committed 0d1d800..215e54f on `m3/e2e`.

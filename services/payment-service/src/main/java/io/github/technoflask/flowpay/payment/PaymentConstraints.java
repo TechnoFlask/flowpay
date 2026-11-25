@@ -40,6 +40,9 @@ public class PaymentConstraints {
                     entry("pk_payment_event", EXPECTED),
                     entry("ck_payment_event_id", INVARIANT_BREACH),
                     entry("ck_payment_event_outcome", INVARIANT_BREACH),
+                    entry("pk_top_up_trace", EXPECTED),
+                    entry("fk_top_up_trace_top_up", INVARIANT_BREACH),
+                    entry("ck_top_up_trace_traceparent", INVARIANT_BREACH),
                     // M3 (V6): disputes. Stripe's values are checked by the Dispute first.
                     entry("ck_dispute_id", VALIDATION_GAP),
                     entry("ck_dispute_reason", VALIDATION_GAP),

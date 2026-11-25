@@ -37,6 +37,7 @@ public class StartTopUp {
     private final TopUpRepository topUps;
     private final TopUpSaga saga;
     private final TopUpProperties properties;
+    private final TopUpTracing tracing;
     private final Clock clock;
 
     /** What the caller is told. */
@@ -102,6 +103,7 @@ public class StartTopUp {
                         amount,
                         Timestamps.now(clock));
         if (topUps.insertIfKeyIsNew(candidate)) {
+            tracing.started(candidate.id());
             return candidate;
         }
         // The conflicting insert has committed: ON CONFLICT waited for it.

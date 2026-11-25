@@ -12,14 +12,12 @@ import static io.github.technoflask.flowpay.platform.outbox.OutboxTable.TYPE;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.JSONB;
+import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,7 +39,7 @@ public class Outbox {
     private final Clock clock;
 
     /** The current W3C {@code traceparent}, or {@code null} without an active trace. */
-    private final Supplier<String> traceparent;
+    private final Supplier<@Nullable String> traceparent;
 
     /**
      * Appends the event in the active transaction. It is published only if that transaction
@@ -69,14 +67,5 @@ public class Outbox {
                 .set(TRACEPARENT, traceparent.get())
                 .execute();
         return id;
-    }
-
-    /** Builds a {@code traceparent} supplier from a W3C propagator's inject function. */
-    static Supplier<String> traceparentFrom(Consumer<Map<String, String>> injectCurrentContext) {
-        return () -> {
-            Map<String, String> carrier = new HashMap<>();
-            injectCurrentContext.accept(carrier);
-            return carrier.get("traceparent");
-        };
     }
 }

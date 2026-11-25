@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.contracts.wallet;
+package io.github.technoflask.flowpay.contracts.events.wallet;
 
 import java.util.UUID;
 

@@ -15,6 +15,8 @@ jspecify = "1.0.1"
 nullaway = "0.14.4"
 error-prone = "2.52.0"
 errorprone-gradle-plugin = "5.2.0"
+# Not managed by Boot. ADR-0013. SDK, Spring Boot starter and test environment share one version.
+temporal = "1.41.1"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -25,6 +27,9 @@ resilience4j-timelimiter = { module = "io.github.resilience4j:resilience4j-timel
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
 error-prone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "error-prone" }
+temporal-sdk = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }
+temporal-spring-boot-starter = { module = "io.temporal:temporal-spring-boot-starter", version.ref = "temporal" }
+temporal-testing = { module = "io.temporal:temporal-testing", version.ref = "temporal" }
 
 # Plugin artifacts, consumed by build-logic as regular dependencies
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }

@@ -1,7 +1,7 @@
 package io.github.technoflask.flowpay.kyc.application.usecase;
 
-import io.github.technoflask.flowpay.contracts.kyc.KycRejected;
-import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
+import io.github.technoflask.flowpay.contracts.events.kyc.KycRejected;
+import io.github.technoflask.flowpay.contracts.events.kyc.KycVerified;
 import io.github.technoflask.flowpay.kyc.application.crypto.EvidenceCipher;
 import io.github.technoflask.flowpay.kyc.application.crypto.EvidenceDecryptionException;
 import io.github.technoflask.flowpay.kyc.application.domain.IdentityDetails;

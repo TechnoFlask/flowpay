@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet;
 
-import io.github.technoflask.flowpay.contracts.kyc.KycVerified;
+import io.github.technoflask.flowpay.contracts.events.kyc.KycVerified;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;

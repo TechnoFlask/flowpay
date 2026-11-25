@@ -1,7 +1,7 @@
 package io.github.technoflask.flowpay.wallet.funding.usecase;
 
-import io.github.technoflask.flowpay.contracts.wallet.FundingCompleted;
-import io.github.technoflask.flowpay.contracts.wallet.FundingDeclined;
+import io.github.technoflask.flowpay.contracts.events.wallet.FundingCompleted;
+import io.github.technoflask.flowpay.contracts.events.wallet.FundingDeclined;
 import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;

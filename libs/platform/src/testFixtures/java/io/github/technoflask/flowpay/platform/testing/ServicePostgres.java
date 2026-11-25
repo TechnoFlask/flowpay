@@ -25,7 +25,7 @@ public final class ServicePostgres {
     /** Shared by the containers of a test JVM. */
     public static final Network NETWORK = Network.newNetwork();
 
-    private static final String[] SERVICES = {"kyc", "wallet", "notification"};
+    private static final String[] SERVICES = {"kyc", "wallet", "notification", "payment"};
     private static final String[] ROLES = {"migrator", "app", "debezium"};
 
     private static final PostgreSQLContainer POSTGRES = start();
@@ -104,6 +104,9 @@ public final class ServicePostgres {
                 postgres.withEnv(name.toUpperCase() + "_PASSWORD", name);
             }
         }
+        // The init script also creates Temporal's role and databases; tests use Temporal's own
+        // in-memory test server, so they stay empty.
+        postgres.withEnv("TEMPORAL_DB_PASSWORD", "temporal");
         postgres.start();
         return postgres;
     }

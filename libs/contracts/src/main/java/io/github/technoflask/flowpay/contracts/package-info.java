@@ -1,12 +1,14 @@
 /**
- * Payloads of FlowPay's public events: records serialized as the JSON value of an outbox event
- * (ADR-0002). One sub-package per producing context, such as {@code contracts.kyc}.
+ * What FlowPay services share with each other, and nothing else: no domain types, no tables. One
+ * sub-package per kind of contract:
  *
- * <p>Only public events belong here. An internal event's payload stays in its producing service, on
- * the same topic (ADR-0011); making it public later means moving its record here.
+ * <ul>
+ *   <li>{@code contracts.events}: payloads of public events on Kafka (ADR-0002, ADR-0011);
+ *   <li>{@code contracts.activities}: Temporal activity interfaces a service implements for another
+ *       service's workflows (ADR-0013).
+ * </ul>
  *
- * <p>Payloads never carry PII. Amounts travel as JSON strings (ADR-0004). A breaking change is a
- * new version of the type ({@code ce_eventversion}), not an edit of an existing record.
+ * <p>Each kind has one sub-package per providing context, such as {@code contracts.events.kyc}.
  */
 @NullMarked
 package io.github.technoflask.flowpay.contracts;

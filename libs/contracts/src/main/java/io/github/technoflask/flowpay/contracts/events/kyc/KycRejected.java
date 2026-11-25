@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.contracts.kyc;
+package io.github.technoflask.flowpay.contracts.events.kyc;
 
 import java.time.Instant;
 import java.util.UUID;

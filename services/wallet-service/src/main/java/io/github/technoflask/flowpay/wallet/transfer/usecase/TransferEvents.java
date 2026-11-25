@@ -1,7 +1,7 @@
 package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
-import io.github.technoflask.flowpay.contracts.wallet.TransferCompleted;
-import io.github.technoflask.flowpay.contracts.wallet.TransferDeclined;
+import io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted;
+import io.github.technoflask.flowpay.contracts.events.wallet.TransferDeclined;
 import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;

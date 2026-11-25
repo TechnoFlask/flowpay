@@ -8,8 +8,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.github.technoflask.flowpay.contracts.wallet.FundingCompleted;
-import io.github.technoflask.flowpay.contracts.wallet.FundingDeclined;
+import io.github.technoflask.flowpay.contracts.events.wallet.FundingCompleted;
+import io.github.technoflask.flowpay.contracts.events.wallet.FundingDeclined;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;

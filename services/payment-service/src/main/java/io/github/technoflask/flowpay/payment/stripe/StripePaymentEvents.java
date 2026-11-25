@@ -12,6 +12,8 @@ import com.stripe.net.Webhook;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.RefundChange;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.RefundChanged;
 import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.UUID;
@@ -27,6 +29,9 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>{@code payment_intent.succeeded} / {@code payment_intent.canceled} → {@link
  *       PaymentChanged}, with the top-up id from {@code metadata[top_up_id]};
+ *   <li>{@code refund.*} with an outcome ({@code succeeded}, {@code failed}, {@code canceled}) →
+ *       {@link RefundChanged}, by the refund's status rather than the event's type, since {@code
+ *       refund.updated} carries every change (S-21.12);
  *   <li>everything else → {@link OtherEvent}, with the {@code pi_} a refund or dispute names.
  * </ul>
  */
@@ -36,6 +41,7 @@ class StripePaymentEvents implements PaymentEvents {
 
     static final String SUCCEEDED = "payment_intent.succeeded";
     static final String CANCELED = "payment_intent.canceled";
+    static final String REFUND_EVENTS = "refund.";
 
     private final StripeProperties properties;
 
@@ -63,8 +69,37 @@ class StripePaymentEvents implements PaymentEvents {
         return switch (event.getType()) {
             case SUCCEEDED -> changed(event, Change.SUCCEEDED, (PaymentIntent) object);
             case CANCELED -> changed(event, Change.CANCELED, (PaymentIntent) object);
-            default -> new OtherEvent(event.getId(), event.getType(), paymentIntentOf(object));
+            default -> {
+                if (event.getType().startsWith(REFUND_EVENTS) && object instanceof Refund refund) {
+                    RefundChanged changed = refundChanged(event, refund);
+                    if (changed != null) {
+                        yield changed;
+                    }
+                }
+                yield new OtherEvent(event.getId(), event.getType(), paymentIntentOf(object));
+            }
         };
+    }
+
+    /** Null while the refund has no outcome (pending), or names no payment. */
+    private static @Nullable RefundChanged refundChanged(Event event, Refund refund) {
+        RefundChange change =
+                switch (String.valueOf(refund.getStatus())) {
+                    case "succeeded" -> RefundChange.SUCCEEDED;
+                    case "failed" -> RefundChange.FAILED;
+                    case "canceled" -> RefundChange.CANCELED;
+                    default -> null;
+                };
+        if (change == null || refund.getPaymentIntent() == null) {
+            return null;
+        }
+        return new RefundChanged(
+                event.getId(),
+                event.getType(),
+                change,
+                refund.getId(),
+                refund.getPaymentIntent(),
+                refund.getFailureReason());
     }
 
     private static PaymentChanged changed(Event event, Change change, PaymentIntent intent) {

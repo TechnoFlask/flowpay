@@ -15,8 +15,10 @@ import org.jspecify.annotations.Nullable;
  * and the Funding's id (S-18.8).
  *
  * @param idempotencyKey the client's key for the request that created it (S-19.2)
- * @param refusalReason wallet-service's decline code when REFUSED; else null
+ * @param walletDeclineReason wallet-service's decline code whenever the Wallet said no: REFUSED
+ *     before the charge, or a refund state after it (S-21.2); else null
  * @param paymentIntentId Stripe's {@code pi_…} from AWAITING_PAYMENT on; else null
+ * @param refundId Stripe's {@code re_…} once the refund has an outcome; else null
  */
 public record TopUp(
         UUID id,
@@ -24,8 +26,9 @@ public record TopUp(
         String idempotencyKey,
         Money amount,
         TopUpState state,
-        @Nullable String refusalReason,
+        @Nullable String walletDeclineReason,
         @Nullable String paymentIntentId,
+        @Nullable String refundId,
         Instant createdAt,
         Instant updatedAt) {
 
@@ -64,7 +67,16 @@ public record TopUp(
             throw new BelowMinimumException(minimum);
         }
         return new TopUp(
-                id, customerId, idempotencyKey, amount, TopUpState.CREATED, null, null, now, now);
+                id,
+                customerId,
+                idempotencyKey,
+                amount,
+                TopUpState.CREATED,
+                null,
+                null,
+                null,
+                now,
+                now);
     }
 
     /**

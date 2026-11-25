@@ -8,9 +8,19 @@ Designed in the #51 session (S-19). The migration is [V2__top_up.sql](../src/mai
 |---|---|
 | `top_up` | One row per card top-up: who (`customer_id`), how much, the client's `idempotency_key`, its `state`, the refusal reason or Stripe's `payment_intent_id`. The `client_secret` is never stored (S-19.8). |
 
-The request handler inserts the row (CREATED); the workflow's activities move it, one guarded update per transition (`WHERE state = :from`). States: CREATED → REFUSED | FAILED | AWAITING_PAYMENT; AWAITING_PAYMENT → PAID | CANCELLED; PAID → FUNDED. FAILED and CANCELLED came with #52 (S-20.5, S-20.7); REFUNDING, REFUNDED and REFUND_FAILED are added to `ck_top_up_state` by #53's migration.
+The request handler inserts the row (CREATED); the workflow's activities move it, one guarded update per transition (`WHERE state = :from`). States: CREATED → REFUSED | FAILED | AWAITING_PAYMENT; AWAITING_PAYMENT → PAID | CANCELLED; PAID → FUNDED | REFUNDING | REFUND_NEEDS_ATTENTION; REFUNDING → REFUNDED | REFUND_FAILED | DISPUTED | REFUND_NEEDS_ATTENTION; REFUND_NEEDS_ATTENTION → REFUNDING | REFUNDED_MANUALLY; REFUNDED → REFUND_FAILED; REFUND_FAILED → REFUNDED_MANUALLY. FAILED and CANCELLED came with #52 (S-20.5, S-20.7); the refund states with #53 (S-21, S-21.14).
 
 A CREATED row whose workflow never started (the process died between the insert and the start, and the client never retried) stays as it is: no Funding, no charge, nobody can see it (S-19.3).
+
+## M3: Refunds (#53)
+
+Designed in the #53 session (S-21). The migration is [V4__refund.sql](../src/main/resources/db/migration/V4__refund.sql).
+
+- `refusal_reason` is renamed `wallet_decline_reason`: Wallet's decline code whenever Wallet said no, before the charge (REFUSED) or after it (the refund states).
+- `refund_id`: Stripe's Refund (`re_…`), written with the refund's outcome. Required on REFUNDED; REFUND_FAILED may lack it (Stripe refused to create one).
+- Two writers move a Top-up besides the workflow: the webhook moves REFUNDED → REFUND_FAILED for a `refund.failed` after the workflow closed (S-21.10), and the `ops` endpoint moves REFUND_FAILED → REFUNDED_MANUALLY (S-21.9). Both use the same guarded update.
+- `payment_event.outcome` gains `REFUND_FAILED_LATE`.
+- [V5__refund_needs_attention.sql](../src/main/resources/db/migration/V5__refund_needs_attention.sql) adds REFUND_NEEDS_ATTENTION (S-21.14): a refund that broke, held by its workflow for an operator. It has a decline reason and a PaymentIntent, and no refund id. Its workflow is still open, so only the workflow moves it, also when `ops` decides: the endpoints send the decision as a Temporal Update. The constraint names are unchanged.
 
 ## M3: Stripe events (#52)
 
@@ -33,10 +43,12 @@ Registered in `TopUpConstraints`.
 | `pk_top_up` | Invariant breach | The app reused an id | 500, alert |
 | `uq_top_up_payment_intent` | Invariant breach | Two Top-ups with one PaymentIntent | 500, alert: Stripe's idempotency key is the top-up id, so this means a bug |
 | `ck_top_up_state` | Invariant breach | A state the schema doesn't know | 500, alert |
-| `ck_top_up_refusal` | Invariant breach | REFUSED without a reason, or a reason on another state | 500, alert |
-| `ck_top_up_refusal_reason` | Invariant breach | A reason that isn't an UPPER_SNAKE code | 500, alert |
+| `ck_top_up_wallet_decline` | Invariant breach | A state where the Wallet said no (REFUSED, the refund states) without a reason, or a reason on another state | 500, alert |
+| `ck_top_up_wallet_decline_reason` | Invariant breach | A reason that isn't an UPPER_SNAKE code | 500, alert |
 | `ck_top_up_payment_intent` | Invariant breach | A PaymentIntent before AWAITING_PAYMENT, or none from then on (CANCELLED keeps it); none on FAILED | 500, alert |
 | `ck_top_up_payment_intent_id` | Invariant breach | An id that isn't `pi_…` | 500, alert |
+| `ck_top_up_refund` | Invariant breach | REFUNDED without a refund id, or a refund id before the refund's outcome | 500, alert |
+| `ck_top_up_refund_id` | Invariant breach | An id that isn't `re_…` | 500, alert |
 | `pk_payment_event` | Expected | Stripe delivers the same event again | `ON CONFLICT DO NOTHING`: the first row stays |
 | `ck_payment_event_id` | Invariant breach | An id that isn't `evt_…` (only verified events are written) | 500; Stripe retries |
 | `ck_payment_event_outcome` | Invariant breach | An outcome the schema doesn't know | 500; Stripe retries |
@@ -45,5 +57,5 @@ Registered in `TopUpConstraints`.
 
 | Table | `payment_app` |
 |---|---|
-| `top_up` | SELECT, INSERT; UPDATE (`state`, `refusal_reason`, `payment_intent_id`, `updated_at`) |
+| `top_up` | SELECT, INSERT; UPDATE (`state`, `wallet_decline_reason`, `payment_intent_id`, `refund_id`, `updated_at`) |
 | `payment_event` | SELECT, INSERT |

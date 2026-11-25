@@ -6,16 +6,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.stripe.Stripe;
 import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletRequest;
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.topup.api.TopUpAcceptanceTest.FakeGateway;
 import io.github.technoflask.flowpay.payment.topup.api.TopUpAcceptanceTest.FakeWallet;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.temporal.client.WorkflowClient;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -43,7 +48,8 @@ import tools.jackson.databind.ObjectMapper;
  * {@code POST /webhooks/stripe} over HTTP (S-20.8), with no bearer token, events signed exactly as
  * Stripe signs them, the real database and the real workflow on Temporal's test server. Covers
  * #52's acceptance criteria for the webhook: a bad or old signature does nothing; the same event
- * twice funds once; a mismatch is not signalled and alerts.
+ * twice funds once; a mismatch is not signalled and alerts. And #53's: a refund's outcome reaches
+ * its workflow, and a late failure after the workflow closed is recorded.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -176,17 +182,17 @@ class StripeWebhookAcceptanceTest {
         assertThat(loggedOutcomes(unknown)).containsExactly("UNKNOWN_TOP_UP");
     }
 
-    /** Refunds and disputes have no handler until #53/#54: logged, 200. */
+    /** A refund with no outcome yet, like a dispute until #54, is logged and answered 200. */
     @Test
     void otherEventsAreLoggedAndIgnored() {
         String eventId = newEventId();
         String refund =
                 event(
                         eventId,
-                        "refund.updated",
+                        "refund.created",
                         """
                         {"id": "re_3Test", "object": "refund", "amount": 50000, "currency": "inr",
-                         "payment_intent": "pi_3Refunded", "status": "succeeded"}
+                         "payment_intent": "pi_3Refunded", "status": "pending"}
                         """);
 
         assertThat(deliver(refund)).isEqualTo(200);
@@ -220,6 +226,60 @@ class StripeWebhookAcceptanceTest {
         assertThat(loggedOutcomes(id))
                 .containsExactlyInAnyOrder("SIGNALLED", "LATE", "CONTRADICTS");
         assertThat(output.getAll()).contains(canceled).contains("closed FUNDED");
+    }
+
+    /**
+     * #53: the Wallet declines after the charge, so the workflow refunds; Stripe's refund webhook
+     * finds the Top-up by its payment, with none of our metadata (S-21.12), and ends it REFUNDED.
+     */
+    @Test
+    void aRefundsOutcomeFindsItsTopUpByThePayment() throws InterruptedException {
+        UUID id = startTopUp();
+        wallet.declineFunding(id, "WALLET_NOT_OPEN");
+        deliver(paymentEvent(newEventId(), "payment_intent.succeeded", id, 50000));
+        awaitState(id, TopUpState.REFUNDING);
+
+        assertThat(deliver(refundEvent(newEventId(), "refund.updated", id, "succeeded")))
+                .isEqualTo(200);
+
+        awaitState(id, TopUpState.REFUNDED);
+        TopUp refunded = topUps.find(id).orElseThrow();
+        assertThat(refunded.walletDeclineReason()).isEqualTo("WALLET_NOT_OPEN");
+        assertThat(refunded.refundId()).isEqualTo(FakeGateway.refundId(id.toString()));
+        assertThat(loggedOutcomes(id)).containsExactly("SIGNALLED", "SIGNALLED");
+    }
+
+    /**
+     * AC: a {@code refund.failed} days later, after the workflow closed REFUNDED, ends the Top-up
+     * REFUND_FAILED and alerts (S-21.10). Delivered again, it agrees with the row.
+     */
+    @Test
+    void aRefundFailureAfterTheWorkflowClosedIsRecordedAndAlerts(CapturedOutput output) {
+        UUID id = UUID.randomUUID();
+        Instant then = Timestamps.now(Clock.systemUTC()).minus(Duration.ofDays(40));
+        topUps.insertIfKeyIsNew(
+                new TopUp(
+                        id,
+                        asha,
+                        "key-" + id,
+                        Money.parse("500.00", Currency.INR),
+                        TopUpState.REFUNDED,
+                        "WALLET_NOT_OPEN",
+                        FakeGateway.paymentIntentId(id.toString()),
+                        FakeGateway.refundId(id.toString()),
+                        then,
+                        then));
+
+        assertThat(deliver(refundEvent(newEventId(), "refund.failed", id, "failed")))
+                .isEqualTo(200);
+        assertThat(deliver(refundEvent(newEventId(), "refund.failed", id, "failed")))
+                .isEqualTo(200);
+
+        assertThat(state(id)).isEqualTo(TopUpState.REFUND_FAILED);
+        assertThat(loggedOutcomes(id)).containsExactlyInAnyOrder("REFUND_FAILED_LATE", "LATE");
+        assertThat(output.getAll())
+                .contains("after the Top-up closed REFUNDED")
+                .contains("expired_or_canceled_card");
     }
 
     private UUID startTopUp() {
@@ -293,6 +353,23 @@ class StripeWebhookAcceptanceTest {
                                 paise,
                                 status,
                                 topUpId));
+    }
+
+    /** A refund event for the refund the fake gateway made for this Top-up's payment. */
+    private static String refundEvent(String eventId, String type, UUID topUpId, String status) {
+        String reason = status.equals("failed") ? "\"expired_or_canceled_card\"" : "null";
+        return event(
+                eventId,
+                type,
+                """
+                {"id": "%s", "object": "refund", "amount": 50000, "currency": "inr",
+                 "payment_intent": "%s", "status": "%s", "failure_reason": %s}
+                """
+                        .formatted(
+                                FakeGateway.refundId(topUpId.toString()),
+                                FakeGateway.paymentIntentId(topUpId.toString()),
+                                status,
+                                reason));
     }
 
     private static String event(String eventId, String type, String object) {

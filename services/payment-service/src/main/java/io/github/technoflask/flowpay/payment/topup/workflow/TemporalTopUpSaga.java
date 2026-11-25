@@ -6,6 +6,9 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.Input;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentCanceled;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.RefundCanceled;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.RefundFailed;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.RefundSucceeded;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.StartOutcome;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -18,6 +21,7 @@ import io.temporal.client.WorkflowException;
 import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowServiceException;
+import io.temporal.client.WorkflowUpdateException;
 import io.temporal.client.WorkflowUpdateHandle;
 import io.temporal.client.WorkflowUpdateStage;
 import io.temporal.client.WorkflowUpdateTimeoutOrCancelledException;
@@ -134,6 +138,49 @@ class TemporalTopUpSaga implements TopUpSaga {
             return false;
         } catch (WorkflowServiceException e) {
             throw new UnavailableException("Temporal could not take the signal", e);
+        }
+    }
+
+    @Override
+    public boolean tellRefund(
+            UUID topUpId,
+            PaymentEvents.RefundChange change,
+            String refundId,
+            @Nullable String failureReason) {
+        TopUpWorkflow workflow = client.newWorkflowStub(TopUpWorkflow.class, topUpId.toString());
+        try {
+            switch (change) {
+                case SUCCEEDED -> workflow.refundSucceeded(new RefundSucceeded(refundId));
+                case FAILED -> workflow.refundFailed(new RefundFailed(refundId, failureReason));
+                case CANCELED -> workflow.refundCanceled(new RefundCanceled(refundId));
+            }
+            return true;
+        } catch (WorkflowNotFoundException e) {
+            return false;
+        } catch (WorkflowServiceException e) {
+            throw new UnavailableException("Temporal could not take the signal", e);
+        }
+    }
+
+    /**
+     * An Update, so the workflow's validator rejects it unless the refund is held, and the call
+     * returns once the row has moved. A rejected Update and a closed workflow both mean "not
+     * holding".
+     */
+    @Override
+    public boolean decideHeldRefund(UUID topUpId, HeldRefundDecision decision) {
+        TopUpWorkflow workflow = client.newWorkflowStub(TopUpWorkflow.class, topUpId.toString());
+        try {
+            switch (decision) {
+                case RETRY -> workflow.retryRefund();
+                case SETTLE_MANUALLY -> workflow.settleRefundManually();
+            }
+            return true;
+        } catch (WorkflowUpdateException | WorkflowNotFoundException e) {
+            log.info("Top-up {} isn't holding a refund: {}", topUpId, e.getMessage());
+            return false;
+        } catch (WorkflowServiceException e) {
+            throw new UnavailableException("Temporal could not take the decision", e);
         }
     }
 

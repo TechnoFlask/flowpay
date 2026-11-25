@@ -14,7 +14,13 @@ import lombok.experimental.Accessors;
 @RequiredArgsConstructor
 public enum Action {
     /** Read one Transfer by its id: its sender, or the recipient of a Completed one. */
-    VIEW_TRANSFER(TransferResource.class, TransferPolicies::view);
+    VIEW_TRANSFER(TransferResource.class, TransferPolicies::view),
+
+    /** Record that a failed refund was paid back outside Stripe: {@code ops} only. */
+    SETTLE_TOP_UP_MANUALLY(TopUpResource.class, TopUpPolicies::settleManually),
+
+    /** Retry a refund held for an operator: {@code ops} only. */
+    RETRY_TOP_UP_REFUND(TopUpResource.class, TopUpPolicies::retryRefund);
 
     private final Class<? extends Resource> resourceType;
     private final Policy policy;

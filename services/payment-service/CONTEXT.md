@@ -9,7 +9,10 @@ A Customer's payment by card that funds their Wallet. Run as a saga by a Tempora
 _Avoid_: deposit, load, recharge
 
 **Top-up state**:
-Where a Top-up is in its story with the card: Created → Refused, Failed, or Awaiting Payment → Paid → Funded, or Awaiting Payment → Cancelled. Its Funding's status (Pending, Completed, Declined, Cancelled) is the separate ledger side of the story.
+Where a Top-up is in its story with the card: Created → Refused, Failed, or Awaiting Payment → Paid → Funded, or Awaiting Payment → Cancelled. When the Wallet declines after the card was charged: Paid → Refunding → Refunded, Refund Failed or Disputed; Refunded can still become Refund Failed, and Refund Failed becomes Refunded Manually. Its Funding's status (Pending, Completed, Declined, Cancelled) is the separate ledger side of the story.
+
+**Wallet decline reason**:
+Wallet's decline code whenever Wallet said no: before the charge (Refused) or after it (the refund states). Shown to the Customer as `walletDeclineReason`.
 
 **Refused (Top-up)**:
 Wallet said no when the Top-up asked to open its Funding (a frozen Wallet, a limit, the Balance Cap), before any card was charged. The reason is Wallet's decline code.
@@ -28,6 +31,26 @@ Stripe charged the card; the Wallet is not credited yet.
 
 **Funded**:
 The money is in the Wallet's Main Balance. The Top-up's story is over.
+
+**Refunding**:
+The card was charged, Wallet declined the Funding (the Wallet froze, the Balance Cap filled meanwhile), and the money is on its way back to the card. The only compensation once a card is charged; Wallet being down is retried, never refunded.
+_Avoid_: Reversing, Charging back (a chargeback is the Customer's bank's dispute, not our refund)
+
+**Refunded**:
+Stripe says the refund succeeded. Not quite final: a card's bank can still return it, up to 30 days later, and then the Top-up becomes Refund Failed.
+
+**Refund Failed**:
+The refund came back to our Stripe balance (a closed or lost card, the bank declining it), was cancelled from Stripe's dashboard, or Stripe wouldn't make it. We owe the Customer; they see `PAYMENT_REFUND_FAILED`, "contact support". Stripe's own reason is for the operator only.
+
+**Refund Needs Attention**:
+The refund broke in a way nobody planned for (a bug, a broken invariant), so the workflow holds the Top-up for an operator instead of closing on it, alerting every day. The Customer sees `PAYMENT_REFUND_FAILED`, "contact support", as for a Refund Failed. `ops` either retries the refund once the cause is fixed (`POST /v1/top-ups/{id}/refund-retry`; back to Refunding) or pays the Customer by hand (`POST /v1/top-ups/{id}/manual-settlement`; Refunded Manually).
+_Avoid_: Stuck, Errored
+
+**Refunded Manually**:
+An operator (`ops`) recorded that a Customer whose refund failed, or was held for attention, was paid back outside Stripe.
+
+**Disputed (Top-up)**:
+The Customer disputed the charge with their bank before we could refund it, so no refund was made: the dispute is already bringing the money back. Nobody pays the Customer by hand.
 
 **Client secret**:
 Stripe's key for confirming one PaymentIntent in the browser. Shown only to the Top-up's owner while it awaits payment; FlowPay never stores it.

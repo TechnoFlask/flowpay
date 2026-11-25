@@ -4,11 +4,14 @@ import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.Change;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.OtherEvent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.PaymentChanged;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.PaymentEvent;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.RefundChange;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.RefundChanged;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.PaymentEventLog;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
+import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository.Written;
 import io.github.technoflask.flowpay.platform.Alerts;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.time.Clock;
@@ -29,13 +32,17 @@ import org.springframework.stereotype.Service;
  * reached) escapes, so Stripe retries.
  *
  * <ol>
- *   <li>Not a payment change (refunds, disputes until #53/#54) → logged, nothing else.
+ *   <li>Neither a payment nor a refund outcome (disputes until #54) → logged, nothing else.
  *   <li>No Top-up for it → logged; nothing to do.
  *   <li>Doesn't match the Top-up ({@code pi_}, amount or currency) → not signalled; a human is
  *       alerted with the references. Nothing automatic can fix it.
  *   <li>Matches → signal the workflow. If it has closed already, the row must agree with the news;
  *       if it contradicts it, alert.
  * </ol>
+ *
+ * <p>A refund's outcome finds its Top-up by the payment it refunds (S-21.12), then is signalled the
+ * same way. One closed-workflow case writes the row itself: a {@code refund.failed} for a Top-up
+ * that closed REFUNDED, after its 30-day watch, becomes REFUND_FAILED here (S-21.10).
  *
  * <p>The log is written after the signal: if writing it fails, Stripe retries, and the repeated
  * signal is a no-op.
@@ -51,6 +58,11 @@ public class HandlePaymentEvent {
 
     private static final Set<TopUpState> AGREES_WITH_CANCELED = Set.of(TopUpState.CANCELLED);
 
+    private static final Set<TopUpState> AGREES_WITH_REFUND_SUCCEEDED = Set.of(TopUpState.REFUNDED);
+
+    private static final Set<TopUpState> AGREES_WITH_REFUND_FAILED =
+            Set.of(TopUpState.REFUND_FAILED, TopUpState.REFUNDED_MANUALLY);
+
     private final TopUpRepository topUps;
     private final TopUpSaga saga;
     private final PaymentEventLog eventLog;
@@ -65,7 +77,9 @@ public class HandlePaymentEvent {
         /** The workflow had closed; the row agrees with the news. */
         LATE,
         /** The workflow had closed; the row contradicts the news. */
-        CONTRADICTS
+        CONTRADICTS,
+        /** The workflow had closed REFUNDED; the refund failed after all, recorded here. */
+        REFUND_FAILED_LATE
     }
 
     /**
@@ -89,7 +103,90 @@ public class HandlePaymentEvent {
                             changed.paymentIntentId(),
                             changed.topUpId(),
                             handle(changed));
+            case RefundChanged refund -> {
+                @Nullable TopUp topUp =
+                        topUps.findByPaymentIntent(refund.paymentIntentId()).orElse(null);
+                yield logged(
+                        refund.eventId(),
+                        refund.type(),
+                        refund.paymentIntentId(),
+                        topUp == null ? null : topUp.id(),
+                        handle(refund, topUp));
+            }
         };
+    }
+
+    /**
+     * @param topUp the Top-up whose payment the refund is for, or null if none of ours has it
+     */
+    private Outcome handle(RefundChanged event, @Nullable TopUp topUp) {
+        if (topUp == null) {
+            log.warn(
+                    "Stripe event {} for refund {} names a payment {} no Top-up of ours has",
+                    event.eventId(),
+                    event.refundId(),
+                    event.paymentIntentId());
+            return Outcome.UNKNOWN_TOP_UP;
+        }
+        if (saga.tellRefund(topUp.id(), event.change(), event.refundId(), event.failureReason())) {
+            return Outcome.SIGNALLED;
+        }
+        return afterTheWorkflow(topUp, event);
+    }
+
+    /**
+     * A late refund event: the workflow closed, so the row has the final word, except for a failure
+     * after REFUNDED, which only this webhook can still record (S-21.10).
+     */
+    private Outcome afterTheWorkflow(TopUp topUp, RefundChanged event) {
+        TopUp now = topUps.find(topUp.id()).orElse(topUp);
+        boolean ours = event.refundId().equals(now.refundId());
+        boolean failed = event.change() != RefundChange.SUCCEEDED;
+        if (ours && failed && now.state() == TopUpState.REFUNDED && failLate(now)) {
+            log.error(
+                    Alerts.ALERT,
+                    "Top-up {}: refund {} ended {} ({}) after the Top-up closed REFUNDED; now"
+                            + " REFUND_FAILED. The Customer's money is in our Stripe balance: pay it"
+                            + " back by hand, then mark it REFUNDED_MANUALLY",
+                    now.id(),
+                    event.refundId(),
+                    event.change(),
+                    event.failureReason());
+            return Outcome.REFUND_FAILED_LATE;
+        }
+        TopUpState state = topUps.find(topUp.id()).map(TopUp::state).orElse(now.state());
+        Set<TopUpState> agreeing =
+                failed ? AGREES_WITH_REFUND_FAILED : AGREES_WITH_REFUND_SUCCEEDED;
+        if (ours && agreeing.contains(state)) {
+            log.info(
+                    "Stripe event {} arrived after Top-up {} closed {}; consistent",
+                    event.eventId(),
+                    now.id(),
+                    state);
+            return Outcome.LATE;
+        }
+        log.error(
+                Alerts.ALERT,
+                "Stripe event {} says refund {} {} but Top-up {} closed {} with refund {}. Check"
+                        + " the payment {} in Stripe against the Wallet",
+                event.eventId(),
+                event.refundId(),
+                event.change(),
+                now.id(),
+                state,
+                now.refundId(),
+                event.paymentIntentId());
+        return Outcome.CONTRADICTS;
+    }
+
+    /** REFUNDED → REFUND_FAILED, guarded like every move; false if the row moved meanwhile. */
+    private boolean failLate(TopUp topUp) {
+        return topUps.move(
+                topUp.id(),
+                TopUpState.REFUNDED,
+                TopUpState.REFUND_FAILED,
+                Written.nothing(),
+                Timestamps.now(clock));
     }
 
     private Outcome handle(PaymentChanged event) {

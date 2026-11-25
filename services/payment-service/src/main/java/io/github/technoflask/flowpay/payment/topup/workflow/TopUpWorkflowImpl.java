@@ -1,7 +1,5 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
-import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
-import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingResult;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletResult;
 import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingRequest;
@@ -9,39 +7,52 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingResu
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.Refund;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.RefundStatus;
 import io.github.technoflask.flowpay.platform.Alerts;
-import io.temporal.activity.ActivityOptions;
-import io.temporal.common.RetryOptions;
 import io.temporal.failure.ActivityFailure;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.spring.boot.WorkflowImpl;
+import io.temporal.workflow.Saga;
 import io.temporal.workflow.Workflow;
-import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
- * A Top-up from start to end (S-16.5, S-19, S-20):
+ * A Top-up as a saga, orchestrated here (S-16.5, S-19, S-20, S-21, S-21.13). Each step that changes
+ * another system registers how to undo it, and a failure that means "this Top-up can't happen" runs
+ * those compensations in reverse:
  *
- * <ol>
- *   <li>Open Funding → refused, and done.
- *   <li>Create the PaymentIntent → if Stripe refuses our request: release the Funding, FAILED.
- *   <li>Awaiting payment, for at most {@link #PAYMENT_WINDOW}. A {@code paymentSucceeded} signal
- *       ends the wait as paid; a {@code paymentCanceled} signal as cancelled; the timer by asking
- *       Stripe to cancel, and Stripe's answer decides (S-18.10).
- *   <li>While Stripe says {@code processing}, ask again with backoff (S-20.4).
- *   <li>Succeeded → paid → FundWallet → funded. Cancelled → release the Funding → cancelled.
- * </ol>
+ * <table>
+ *   <caption>The steps</caption>
+ *   <tr><th>Step</th><th>Compensation</th><th>Fails how</th></tr>
+ *   <tr><td>Open Funding (wallet-service reserves headroom)</td><td>{@link FundingRelease}</td>
+ *       <td>declined: REFUSED, nothing to undo</td></tr>
+ *   <tr><td>Create the PaymentIntent</td><td>none: no money moved</td>
+ *       <td>Stripe refuses: compensate, FAILED</td></tr>
+ *   <tr><td>The Customer pays ({@link PaymentSettlement})</td><td>{@link RefundAttention}
+ *       around {@link RefundCompensation}</td><td>cancelled: compensate, CANCELLED</td></tr>
+ *   <tr><td>FundWallet, the pivot</td><td>none: last step</td>
+ *       <td>declined: compensate (refund, then release), then watch the refund</td></tr>
+ * </table>
+ *
+ * <p>Only a business "no" compensates. An outage is retried until it passes (ADR-0013), so {@code
+ * saga.compensate()} is called on named outcomes only, never from a catch-all.
+ *
+ * <p>A compensation that breaks never closes the workflow on a half-undone Top-up (S-21.14): the
+ * refund holds REFUND_NEEDS_ATTENTION until an operator retries it or settles it by hand ({@link
+ * #retryRefund}, {@link #settleRefundManually}), and the release calls again, with alerts, until
+ * wallet-service answers.
  *
  * <p>Deterministic, as every workflow must be: no clock, no random ids, no I/O here. Everything
  * that touches the world is an activity, and its result is recorded in the workflow's history, so a
  * replay after a crash takes the same path without calling anything twice. The timers are
  * Temporal's: durable, held by the server, and cost nothing while they wait.
  *
- * <p>Not yet here: the refund when FundWallet declines after the card was charged (#53; until then
- * the workflow fails loudly).
+ * <p>The refund came with #53, behind {@link Workflow#getVersion}: a history recorded before it
+ * that reached the decline replays the old way, failing loudly (S-21.11).
  */
 @WorkflowImpl(taskQueues = TopUpWorkflow.TASK_QUEUE)
 public class TopUpWorkflowImpl implements TopUpWorkflow {
@@ -49,52 +60,42 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
     /** Not Lombok's @Slf4j: this logger stays quiet while the workflow replays. */
     private static final Logger log = Workflow.getLogger(TopUpWorkflowImpl.class);
 
-    /** The workflow fails with this when the card was charged but the Wallet refused the money. */
+    /**
+     * Before #53, the workflow failed with this when the card was charged but the Wallet refused
+     * the money. Kept for those histories' replay.
+     */
     static final String FUNDING_DECLINED_AFTER_PAYMENT = "FundingDeclinedAfterPayment";
 
-    /**
-     * How long a Customer has to pay (S-16.9). A constant (S-20.3): a running workflow keeps the
-     * timer it started with, so changing this affects only workflows started after the deploy.
-     */
-    static final Duration PAYMENT_WINDOW = Duration.ofMinutes(5);
+    /** Why an operator's Update was rejected: the refund isn't held (S-21.14). */
+    static final String NOT_HOLDING = "The refund isn't waiting for an operator";
 
-    /**
-     * While Stripe says processing: first check after a minute, doubling, at most an hour apart.
-     */
-    static final Duration FIRST_STATUS_CHECK = Duration.ofMinutes(1);
-
-    static final Duration MAX_STATUS_CHECK_INTERVAL = Duration.ofHours(1);
-
-    /** Checks before a human is told; the workflow keeps checking after (S-20.4). */
-    static final int STATUS_CHECKS_BEFORE_ALERT = 10;
-
-    /**
-     * Transient failures retry with backoff for as long as it takes (S-18.10): 1 s, doubling, at
-     * most a minute apart. A broken invariant comes back non-retryable and stops at once.
-     */
-    private static final RetryOptions RETRY =
-            RetryOptions.newBuilder()
-                    .setInitialInterval(Duration.ofSeconds(1))
-                    .setBackoffCoefficient(2)
-                    .setMaximumInterval(Duration.ofMinutes(1))
-                    .build();
+    /** The {@link Workflow#getVersion} change id for the refund on a declined Funding (S-21.11). */
+    static final String REFUND_ON_DECLINE = "refund-on-decline";
 
     private final WalletActivities wallet =
-            activities(WalletActivities.class, WalletActivities.TASK_QUEUE);
-    private final PaymentActivities payments = activities(PaymentActivities.class, TASK_QUEUE);
-    private final TopUpActivities topUps = activities(TopUpActivities.class, TASK_QUEUE);
+            ActivityStubs.of(WalletActivities.class, WalletActivities.TASK_QUEUE);
+    private final PaymentActivities payments =
+            ActivityStubs.of(PaymentActivities.class, TASK_QUEUE);
+    private final TopUpActivities topUps = ActivityStubs.of(TopUpActivities.class, TASK_QUEUE);
+
+    private final PaymentSettlement payment = new PaymentSettlement(payments);
+    private final RefundNews refundNews = new RefundNews();
+    private final FundingRelease fundingRelease = new FundingRelease(wallet);
+    private final RefundCompensation refund = new RefundCompensation(payments, topUps, refundNews);
+    private final RefundAttention refundAttention = new RefundAttention(refund, topUps);
+
+    /**
+     * Sequential, in reverse order of registration, and stopping at the first compensation that
+     * throws. Neither is meant to: the refund holds for an operator, and the release calls again
+     * until it is answered (S-21.14). A throw left is a bug in our own workflow code: it fails the
+     * workflow task, and a deploy resumes it.
+     */
+    private final Saga saga = new Saga(new Saga.Options.Builder().build());
 
     private @Nullable StartOutcome start;
-    private @Nullable String paymentIntentId;
-    private @Nullable String clientSecret;
 
-    /** Set by the signals: Stripe's news, which ends any wait. */
-    private boolean paid;
-
-    private boolean canceled;
-
-    /** True from the PaymentIntent until the wait for payment ends. */
-    private boolean payable;
+    /** Known once FundWallet declines; the refund carries it to the Top-up (S-21.2). */
+    private @Nullable String walletDeclineReason;
 
     @Override
     public void run(Input input) {
@@ -107,35 +108,50 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
         if (opened.outcome() == OpenFundingResult.Outcome.DECLINED) {
             String reason = Objects.requireNonNull(opened.declineCode(), "declineCode");
             topUps.refuse(id, reason);
-            start = StartOutcome.refused(reason);
-            finish();
+            end(StartOutcome.refused(reason));
             return;
         }
+        saga.addCompensation(fundingRelease::release, id);
 
         PaymentIntent intent = createPaymentIntent(input);
         if (intent == null) {
-            fail(id);
+            saga.compensate();
+            topUps.fail(id);
+            end(StartOutcome.failure());
             return;
         }
         topUps.awaitPayment(id, intent.id());
-        paymentIntentId = intent.id();
-        clientSecret = intent.clientSecret();
-        payable = true;
+        payment.open(intent);
         start = StartOutcome.awaitingPayment(intent.clientSecret());
 
-        Workflow.await(PAYMENT_WINDOW, () -> paid || canceled);
-        PaymentStatus outcome = settle(id, intent.id());
-        payable = false;
-
-        if (outcome == PaymentStatus.CANCELED) {
-            releaseFunding(id);
+        if (payment.settle(id) == PaymentStatus.CANCELED) {
+            saga.compensate();
             topUps.cancel(id);
-            finish();
+            end();
             return;
         }
         topUps.paid(id);
-        fund(id);
-        finish();
+        saga.addCompensation(
+                () ->
+                        refundAttention.compensate(
+                                id,
+                                intent.id(),
+                                Objects.requireNonNull(
+                                        walletDeclineReason, "walletDeclineReason")));
+
+        FundWalletResult funded = wallet.fundWallet(new FundWalletRequest(id));
+        if (funded.outcome() != FundWalletResult.Outcome.DECLINED) {
+            topUps.funded(id);
+            end();
+            return;
+        }
+        walletDeclineReason = Objects.requireNonNull(funded.declineCode(), "declineCode");
+        if (isFromBeforeTheRefund()) {
+            failWithoutRefund(id, walletDeclineReason);
+        }
+        saga.compensate();
+        refund.watchForLateFailure(id);
+        end();
     }
 
     @Override
@@ -146,21 +162,52 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
 
     @Override
     public void paymentSucceeded(PaymentSucceeded event) {
-        if (isOurs(event.paymentIntentId(), "payment")) {
-            paid = true;
-        }
+        payment.succeeded(event.paymentIntentId());
     }
 
     @Override
     public void paymentCanceled(PaymentCanceled event) {
-        if (isOurs(event.paymentIntentId(), "cancellation")) {
-            canceled = true;
-        }
+        payment.canceled(event.paymentIntentId());
+    }
+
+    @Override
+    public void refundSucceeded(RefundSucceeded event) {
+        refundNews.hear(new Refund(event.refundId(), RefundStatus.SUCCEEDED, null));
+    }
+
+    @Override
+    public void refundFailed(RefundFailed event) {
+        refundNews.hear(new Refund(event.refundId(), RefundStatus.FAILED, event.failureReason()));
+    }
+
+    @Override
+    public void refundCanceled(RefundCanceled event) {
+        refundNews.hear(new Refund(event.refundId(), RefundStatus.CANCELED, null));
+    }
+
+    @Override
+    public void retryRefund() {
+        refundAttention.decide(RefundAttention.Choice.RETRY);
+    }
+
+    @Override
+    public void validateRetryRefund() {
+        requireHeldRefund();
+    }
+
+    @Override
+    public void settleRefundManually() {
+        refundAttention.decide(RefundAttention.Choice.SETTLE_MANUALLY);
+    }
+
+    @Override
+    public void validateSettleRefundManually() {
+        requireHeldRefund();
     }
 
     @Override
     public @Nullable String clientSecret() {
-        return payable && !paid && !canceled ? clientSecret : null;
+        return payment.clientSecret();
     }
 
     /** The PaymentIntent, or null if Stripe refused our request outright (S-20.5). */
@@ -184,129 +231,38 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
         }
     }
 
-    /** Compensate Open Funding's reservation, then end FAILED (S-20.5). */
-    private void fail(UUID id) {
-        releaseFunding(id);
-        topUps.fail(id);
-        start = StartOutcome.failure();
-        finish();
-    }
-
-    /**
-     * Where the payment ended up: SUCCEEDED or CANCELED, never anything else (S-18.10, S-20.4,
-     * S-20.7). A signal is Stripe's own news, so it needs no call; otherwise the timer fired, and
-     * we ask Stripe to cancel. While Stripe says processing, ask again with backoff, for as long as
-     * it takes: money in flight can't be cancelled.
-     */
-    private PaymentStatus settle(UUID id, String pi) {
-        PaymentStatus status = signalled();
-        if (status == null) {
-            status = payments.cancelPaymentIntent(pi);
-        }
-        Duration wait = FIRST_STATUS_CHECK;
-        int checks = 0;
-        while (status == PaymentStatus.PROCESSING || status == PaymentStatus.AWAITING_CUSTOMER) {
-            if (status == PaymentStatus.AWAITING_CUSTOMER) {
-                // The processing payment failed and the PaymentIntent is open again: the cancel
-                // path, whose answer is final unless the Customer is paying right now.
-                status = payments.cancelPaymentIntent(pi);
-                if (status == PaymentStatus.AWAITING_CUSTOMER) {
-                    throw ApplicationFailure.newNonRetryableFailure(
-                            "Stripe accepted no cancel for " + pi + " but says it is unpaid",
-                            "UnexpectedPaymentStatus");
-                }
-                continue;
-            }
-            Workflow.await(wait, () -> paid || canceled);
-            checks++;
-            PaymentStatus news = signalled();
-            status = news != null ? news : payments.paymentStatus(pi);
-            if (status == PaymentStatus.PROCESSING && checks == STATUS_CHECKS_BEFORE_ALERT) {
-                log.error(
-                        Alerts.ALERT,
-                        "Top-up {}: PaymentIntent {} still processing after {} checks; still"
-                                + " checking hourly. Look it up in Stripe",
-                        id,
-                        pi,
-                        checks);
-            }
-            wait = min(wait.multipliedBy(2), MAX_STATUS_CHECK_INTERVAL);
-        }
-        return status;
-    }
-
-    /** What the signals said, or null if Stripe hasn't told us anything. */
-    private @Nullable PaymentStatus signalled() {
-        if (paid) {
-            return PaymentStatus.SUCCEEDED;
-        }
-        return canceled ? PaymentStatus.CANCELED : null;
-    }
-
-    private void fund(UUID id) {
-        FundWalletResult funded = wallet.fundWallet(new FundWalletRequest(id));
-        if (funded.outcome() == FundWalletResult.Outcome.DECLINED) {
-            // #53 replaces this with the refund. Until then: loud, never a quiet success.
-            log.error(
-                    Alerts.ALERT,
-                    "Top-up {} was paid but its Funding was declined ({}); refund it by hand",
-                    id,
-                    funded.declineCode());
-            throw ApplicationFailure.newNonRetryableFailure(
-                    "Top-up "
-                            + id
-                            + " was paid but its Funding was declined: "
-                            + funded.declineCode(),
-                    FUNDING_DECLINED_AFTER_PAYMENT);
-        }
-        topUps.funded(id);
-    }
-
-    /**
-     * Cancel Funding releases Open Funding's reservation (S-18.9). Only CANCELLED is expected:
-     * COMPLETED would mean money in a Wallet with no charge behind it, DECLINED a Funding that
-     * already ended. Neither can happen here, so a human is told and nothing is done for them.
-     */
-    private void releaseFunding(UUID id) {
-        CancelFundingResult released = wallet.cancelFunding(new CancelFundingRequest(id));
-        if (released.outcome() != CancelFundingResult.Outcome.CANCELLED) {
-            log.error(
-                    Alerts.ALERT,
-                    "Top-up {}: cancelling its Funding found it {}, not PENDING; check the"
-                            + " Wallet against Stripe",
-                    id,
-                    released.outcome());
+    /** An operator's decision is only taken for a held refund; the Update is rejected otherwise. */
+    private void requireHeldRefund() {
+        if (!refundAttention.isAwaitingOps()) {
+            throw new IllegalStateException(NOT_HOLDING);
         }
     }
 
-    private boolean isOurs(String eventPaymentIntentId, String what) {
-        if (eventPaymentIntentId.equals(paymentIntentId)) {
-            return true;
-        }
-        log.warn(
-                "Ignored a {} for {}: this Top-up's PaymentIntent is {}",
-                what,
-                eventPaymentIntentId,
-                paymentIntentId);
-        return false;
+    /** A history recorded before #53 that reached a declined Funding (S-21.11). */
+    private static boolean isFromBeforeTheRefund() {
+        return Workflow.getVersion(REFUND_ON_DECLINE, Workflow.DEFAULT_VERSION, 1)
+                == Workflow.DEFAULT_VERSION;
+    }
+
+    /** How such a history ran: alert and fail, with no compensation. Replayed as it was. */
+    private static void failWithoutRefund(UUID id, String reason) {
+        log.error(
+                Alerts.ALERT,
+                "Top-up {} was paid but its Funding was declined ({}); refund it by hand",
+                id,
+                reason);
+        throw ApplicationFailure.newNonRetryableFailure(
+                "Top-up " + id + " was paid but its Funding was declined: " + reason,
+                FUNDING_DECLINED_AFTER_PAYMENT);
+    }
+
+    private void end(StartOutcome outcome) {
+        start = outcome;
+        end();
     }
 
     /** Lets an Update still in flight (a repeated request's) answer before the workflow closes. */
-    private void finish() {
+    private void end() {
         Workflow.await(Workflow::isEveryHandlerFinished);
-    }
-
-    private static Duration min(Duration a, Duration b) {
-        return a.compareTo(b) <= 0 ? a : b;
-    }
-
-    private static <T> T activities(Class<T> type, String taskQueue) {
-        return Workflow.newActivityStub(
-                type,
-                ActivityOptions.newBuilder()
-                        .setTaskQueue(taskQueue)
-                        .setStartToCloseTimeout(Duration.ofSeconds(10))
-                        .setRetryOptions(RETRY)
-                        .build());
     }
 }

@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -15,8 +16,11 @@ import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.stripe.StripeClient;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.payment.topup.domain.ChargeDisputedException;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.Refund;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.RefundStatus;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGatewayRejectedException;
 import java.time.Duration;
 import java.util.List;
@@ -172,6 +176,93 @@ class StripePaymentGatewayTest {
                 get("/v1/payment_intents/pi_3Test")
                         .willReturn(json(200, intent("requires_action"))));
         assertThat(gateway.paymentStatus("pi_3Test")).isEqualTo(PaymentStatus.AWAITING_CUSTOMER);
+    }
+
+    /**
+     * A full refund keyed {@code refund-<topUpId>}: the PaymentIntent already holds the bare id as
+     * its key, and Stripe's keys are account-wide (S-21.4).
+     */
+    @Test
+    void refundsThePaymentInFullKeyedApartFromThePaymentIntent() {
+        stripe.stubFor(post("/v1/refunds").willReturn(json(200, refund("re_3Test", "pending"))));
+        UUID topUpId = UUID.randomUUID();
+
+        Refund refund = gateway.refund(topUpId, "pi_3Test");
+
+        assertThat(refund).isEqualTo(new Refund("re_3Test", RefundStatus.PENDING, null));
+        stripe.verify(
+                postRequestedFor(urlEqualTo("/v1/refunds"))
+                        .withHeader("Idempotency-Key", equalTo("refund-" + topUpId))
+                        .withFormParam("payment_intent", equalTo("pi_3Test")));
+        // No amount: Stripe refunds what is left, which for us is all of it.
+        assertThat(
+                        stripe.findAll(postRequestedFor(urlEqualTo("/v1/refunds")))
+                                .getFirst()
+                                .getBodyAsString())
+                .doesNotContain("amount");
+    }
+
+    /** "Already refunded" is an answer: the live refund behind it is adopted (S-21.4). */
+    @Test
+    void anAlreadyRefundedPaymentAnswersWithItsLiveRefund() {
+        stripe.stubFor(post("/v1/refunds").willReturn(json(400, error("charge_already_refunded"))));
+        stripe.stubFor(
+                get(urlPathEqualTo("/v1/refunds"))
+                        .willReturn(
+                                json(
+                                        200,
+                                        """
+                                        {"object": "list", "url": "/v1/refunds", "has_more": false,
+                                         "data": [%s, %s]}
+                                        """
+                                                .formatted(
+                                                        refund("re_3Failed", "failed"),
+                                                        refund("re_3Human", "succeeded")))));
+
+        Refund adopted = gateway.refund(UUID.randomUUID(), "pi_3Test");
+
+        assertThat(adopted.id()).isEqualTo("re_3Human");
+        assertThat(adopted.status()).isEqualTo(RefundStatus.SUCCEEDED);
+    }
+
+    /** A disputed charge isn't refunded, and isn't a rejected request either (S-21.5). */
+    @Test
+    void aDisputedChargeIsNotRefunded() {
+        stripe.stubFor(post("/v1/refunds").willReturn(json(400, error("charge_disputed"))));
+
+        assertThatThrownBy(() -> gateway.refund(UUID.randomUUID(), "pi_3Test"))
+                .isInstanceOf(ChargeDisputedException.class);
+    }
+
+    @Test
+    void readsStripesRefundStatusesInOurWords() {
+        for (String status : List.of("pending", "succeeded", "failed", "canceled")) {
+            stripe.stubFor(
+                    get("/v1/refunds/re_3Test").willReturn(json(200, refund("re_3Test", status))));
+            assertThat(gateway.refundStatus("re_3Test").status().name())
+                    .isEqualTo(status.toUpperCase(java.util.Locale.ROOT));
+        }
+        stripe.stubFor(
+                get("/v1/refunds/re_3Test")
+                        .willReturn(json(200, refund("re_3Test", "requires_action"))));
+        assertThatThrownBy(() -> gateway.refundStatus("re_3Test"))
+                .isInstanceOf(PaymentGatewayRejectedException.class);
+    }
+
+    private static String refund(String id, String status) {
+        String reason = status.equals("failed") ? "\"expired_or_canceled_card\"" : "null";
+        return """
+               {"id": "%s", "object": "refund", "amount": 50000, "currency": "inr",
+                "payment_intent": "pi_3Test", "status": "%s", "failure_reason": %s}
+               """
+                .formatted(id, status, reason);
+    }
+
+    private static String error(String code) {
+        return """
+               {"error": {"type": "invalid_request_error", "code": "%s", "message": "%s"}}
+               """
+                .formatted(code, code);
     }
 
     private static String intent(String status) {

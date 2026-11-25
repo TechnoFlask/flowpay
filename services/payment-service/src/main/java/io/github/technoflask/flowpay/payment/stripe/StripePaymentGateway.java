@@ -11,7 +11,10 @@ import com.stripe.param.PaymentIntentCreateParams.AllowedPaymentMethodType;
 import com.stripe.param.PaymentIntentCreateParams.PaymentMethodOptions;
 import com.stripe.param.PaymentIntentCreateParams.PaymentMethodOptions.Card;
 import com.stripe.param.PaymentIntentCreateParams.PaymentMethodOptions.Card.RequestThreeDSecure;
+import com.stripe.param.RefundCreateParams;
+import com.stripe.param.RefundListParams;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.payment.topup.domain.ChargeDisputedException;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGatewayRejectedException;
 import java.util.Locale;
@@ -43,6 +46,17 @@ class StripePaymentGateway implements PaymentGateway {
 
     /** Stripe's error code for "this PaymentIntent's status doesn't allow that". */
     static final String UNEXPECTED_STATE = "payment_intent_unexpected_state";
+
+    static final String REFUND_KEY_PREFIX = "refund-";
+
+    /** Stripe's error code for refunding a charge that is already fully refunded. */
+    static final String CHARGE_ALREADY_REFUNDED = "charge_already_refunded";
+
+    /** Stripe's error code for refunding a charge the Customer has disputed. */
+    static final String CHARGE_DISPUTED = "charge_disputed";
+
+    /** Enough to find the live one among a payment's refunds: we make one, a human maybe one. */
+    private static final long REFUNDS_LISTED = 10;
 
     private final StripeClient stripe;
     private final StripeProperties properties;
@@ -93,6 +107,95 @@ class StripePaymentGateway implements PaymentGateway {
     @Override
     public PaymentStatus paymentStatus(String paymentIntentId) {
         return status(call(() -> stripe.v1().paymentIntents().retrieve(paymentIntentId)));
+    }
+
+    /**
+     * A full refund of the PaymentIntent (S-21.4), with {@code Idempotency-Key} {@value
+     * #REFUND_KEY_PREFIX}{@code <topUpId>}: the PaymentIntent already uses the bare top-up id, and
+     * Stripe's keys are account-wide, so reusing it on another endpoint would be an idempotency
+     * error. Two refusals are answers, not errors:
+     *
+     * <ul>
+     *   <li>{@value #CHARGE_ALREADY_REFUNDED}: a refund exists already (a human's, or ours after
+     *       Stripe forgot the key at 24 h); answer with it, for the workflow to adopt;
+     *   <li>{@value #CHARGE_DISPUTED}: the Customer disputed the charge; no refund is made.
+     * </ul>
+     */
+    @Override
+    public Refund refund(UUID topUpId, String paymentIntentId) {
+        RefundCreateParams params =
+                RefundCreateParams.builder().setPaymentIntent(paymentIntentId).build();
+        RequestOptions options =
+                RequestOptions.builder().setIdempotencyKey(REFUND_KEY_PREFIX + topUpId).build();
+        try {
+            return refundOf(call(() -> stripe.v1().refunds().create(params, options)));
+        } catch (PaymentGatewayRejectedException e) {
+            String code =
+                    e.getCause() instanceof InvalidRequestException invalid
+                            ? invalid.getCode()
+                            : null;
+            if (CHARGE_ALREADY_REFUNDED.equals(code)) {
+                return existingRefund(paymentIntentId);
+            }
+            if (CHARGE_DISPUTED.equals(code)) {
+                throw new ChargeDisputedException(paymentIntentId, e);
+            }
+            throw e;
+        }
+    }
+
+    @Override
+    public Refund refundStatus(String refundId) {
+        return refundOf(call(() -> stripe.v1().refunds().retrieve(refundId)));
+    }
+
+    /**
+     * The refund that holds the charge refunded: the newest one not failed or cancelled (Stripe
+     * lists newest first). None would mean Stripe said "already refunded" with no refund behind it:
+     * a broken invariant.
+     */
+    private Refund existingRefund(String paymentIntentId) {
+        RefundListParams params =
+                RefundListParams.builder()
+                        .setPaymentIntent(paymentIntentId)
+                        .setLimit(REFUNDS_LISTED)
+                        .build();
+        return call(() -> stripe.v1().refunds().list(params)).getData().stream()
+                .map(StripePaymentGateway::refundOf)
+                .filter(
+                        refund ->
+                                refund.status() == RefundStatus.PENDING
+                                        || refund.status() == RefundStatus.SUCCEEDED)
+                .findFirst()
+                .orElseThrow(
+                        () ->
+                                new PaymentGatewayRejectedException(
+                                        "Stripe says "
+                                                + paymentIntentId
+                                                + " is refunded, but lists no live refund",
+                                        null));
+    }
+
+    /**
+     * Stripe's refund statuses in the workflow's words. {@code requires_action} is for payment
+     * methods without native refunds, never cards, so it is a broken invariant.
+     */
+    static Refund refundOf(com.stripe.model.Refund refund) {
+        RefundStatus status =
+                switch (refund.getStatus()) {
+                    case "pending" -> RefundStatus.PENDING;
+                    case "succeeded" -> RefundStatus.SUCCEEDED;
+                    case "failed" -> RefundStatus.FAILED;
+                    case "canceled" -> RefundStatus.CANCELED;
+                    default ->
+                            throw new PaymentGatewayRejectedException(
+                                    "Refund "
+                                            + refund.getId()
+                                            + " has a status a card refund never has: "
+                                            + refund.getStatus(),
+                                    null);
+                };
+        return new Refund(refund.getId(), status, refund.getFailureReason());
     }
 
     /**

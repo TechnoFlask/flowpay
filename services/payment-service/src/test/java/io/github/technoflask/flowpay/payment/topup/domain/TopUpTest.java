@@ -18,7 +18,8 @@ class TopUpTest {
         TopUp topUp = create("100");
 
         assertThat(topUp.state()).isEqualTo(TopUpState.CREATED);
-        assertThat(topUp.refusalReason()).isNull();
+        assertThat(topUp.walletDeclineReason()).isNull();
+        assertThat(topUp.refundId()).isNull();
         assertThat(topUp.paymentIntentId()).isNull();
         assertThat(topUp.createdAt()).isEqualTo(NOW);
     }

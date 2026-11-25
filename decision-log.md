@@ -959,7 +959,7 @@ Already decided before this session and not reopened: S-16.9 (5-minute timeout, 
 - Who: you (no signal, human alert with references); Claude (the ways it happens, 200 over 409).
 - Interview: *"Stripe sends you a webhook that contradicts your data. What do you return?"*
 
-**S-20.3 The 5 minutes are a constant in workflow code.**
+**~~S-20.3 The 5 minutes are a constant in workflow code.~~** Superseded by S-25.5 (2026-11-25): the "revisit" below happened; the window is now workflow `Input` from a config property.
 - What Claude taught: the timer's duration is recorded in history and the Temporal server holds the timer, so a deploy that changes the constant leaves running workflows on their old timer and only new ones get the new value; replay compares the command (a timer started), not its duration. What would break replay is reading a config property inside workflow code (two workers with different config replay differently); a configurable value must come in through the workflow's `Input`.
 - Why a constant (you asked for the more robust option; Claude: both are equally replay-safe, the constant has one less moving part, and the tests skip time). Revisit: per-environment timeouts → move it to `Input`.
 - Who: you (constant); Claude (the replay facts, the choice between two safe options).
@@ -1285,6 +1285,53 @@ Refines S-16.17. Claude first asked the questions without the background; you sa
 **S-24.8 A day is an Indian calendar day (Asia/Kolkata): its window is IST midnight to midnight, converted to UTC instants for the comparison; timestamps stay UTC in the database (I-2.4). The zone is configuration, not code.**
 - Why (you): ops reads the report; UTC is simpler for the system, IST for the people. Claude: India has no daylight saving, so every day is exactly 24 hours (no 23- or 25-hour days to handle); with the zone in config the code stays general.
 - Who: you (IST), Claude (zone in config).
+
+## S-25. Card top-ups end to end (#56, 2026-11-25)
+
+Refines S-16.19's last slice. Before asking, Claude checked the code: no trace context crosses Temporal (no tracing interceptor), Bruno's Money folder can't fund a Wallet since #50 deleted the dev endpoint (I-20.13), and the payment window is the S-20.3 constant. One question at a time; you said "no idea" on the first, so Claude taught tracing through Temporal before you answered.
+
+**S-25.1 A top-up is one trace made of short spans, not one span for the whole workflow. Temporal's tracing interceptors (client and worker; the Java SDK's OpenTracing module bridged to our OTel through OTel's OpenTracing shim, exact modules checked at build) carry the context in workflow and activity headers, so `POST /v1/top-ups` is the root and `RunWorkflow`, each activity (wallet-service's included) and the Funding notification are spans under it.**
+- Why (you): register a trace with the workflow, activities as individual spans. Claude's correction: a span is exported only when it ends, and the workflow lives up to 5 minutes for the payment and 30 days for the refund watch, so a workflow-long span would show nothing for weeks and die with the worker's memory. Short spans for work that happened, one trace id.
+- Interview: *"How do you trace a request through a workflow that runs for 30 days?"*
+- Who: you (activities as spans), Claude (no long span, the interceptors).
+
+**S-25.2 Stripe's webhook keeps its own trace (Stripe sends no `traceparent`), and its span carries a span link to the top-up's trace. Both traces carry `flowpay.top_up.id` as the search key (as S-15.4). `FundWallet` lands in the top-up's trace, because the workflow's main code schedules it, not the signal handler.**
+- Why (you): the webhook belongs to the top-up logically, so the traces should be linked; a link is exactly "caused by, not a child of". Claude: the link goes webhook → top-up (a link is set when a span starts, and only the top-up's trace exists then); the attribute is still needed, because a link helps you move between traces once you have one, but you search by top-up id.
+- Rejected: leaving the webhook unconnected; finding it by attribute only (no navigation).
+- Who: you (link), Claude (direction, attribute kept).
+
+**S-25.3 The top-up's trace context is stored in a side table `top_up_trace(top_up_id, traceparent)` in payment-service, written with the Top-up; the webhook reads it by primary key to build the link.**
+- Why (you): telemetry is operational metadata, not a fact about the Top-up, so not a column on a business table. Claude first argued for a column (the webhook already reads the row; "like the outbox"), and conceded: the outbox is an infrastructure table, not a business one.
+- Rejected: a column on `top_up` (mixes concerns); the PaymentIntent's Stripe `metadata` (sends internal trace ids to a third party, and refund/dispute events carry other objects); a workflow Query (a call to Temporal per webhook).
+- Cost: one table and migration, one extra primary-key read per webhook.
+- Who: you.
+
+**S-25.4 CI's end-to-end test runs everything real except Stripe: payment-service and wallet-service as containers from our Dockerfile, a real Temporal server, Postgres, Kafka, Keycloak and notification-service, started by Testcontainers from a new `e2e` Gradle module. Stripe is faked at HTTP: the real Stripe SDK and `StripePaymentGateway` call WireMock, whose stubs come from real test-mode responses recorded once. WireMock sends no webhooks: the test builds the event, signs it as Stripe does (HMAC-SHA256 of `timestamp.payload` with a test `whsec_`), and posts it, so it controls the timing. CI proves our system works together; Bruno against real Stripe test mode proves Stripe behaves as CI's fixtures assume.**
+- Why (you): the SDK with WireMock, the rest real. Claude taught WireMock: programmable stubs, request verification (one refund, its idempotency key), scenarios for state changes (processing → succeeded on re-fetch). A fake at the `PaymentGateway` interface would skip our parameter mapping, headers and error mapping, which are exactly what per-service tests don't reach.
+- Rejected: `stripe-mock` (stateless, can't move a PaymentIntent through states); the in-memory Temporal test server (one JVM; two service containers need a networked server, and cross-process time skipping is driven by hand by the client and not trusted).
+- Cost: our stubs encode our beliefs about Stripe (mitigated by recording, checked by Bruno); a few more CI minutes.
+- Who: you (WireMock, rest real), Claude (containers, `e2e` module, recorded fixtures, test-signed webhooks).
+
+**S-25.5 The payment window is workflow input, taken from the payment-service property `flowpay.payment.top-up.payment-window` when the POST starts the workflow: default 5 minutes in code, about 15 s in the `local`/`e2e` profiles. The properties class is `@Validated` with a 10 s floor; outside `local`/`e2e` anything under 5 minutes refuses to start; the service logs the window it starts with. A workflow whose history has no window (started before the change) replays with 5 minutes. Supersedes S-20.3.**
+- Why (Claude, options A/B; you chose B): a real Temporal server can't skip time, and waiting 5 minutes per run is too slow for a folder that must rerun green; the timeout path should still run live with real containers, SDK and re-fetch. It must be input, not config read in workflow code, so replay stays deterministic (S-20.3's own "revisit" note).
+- You: only from config, never from the request, because a request must not set the system's parameters; it carries only what the Customer decides (amount, currency). Yes to the production floor.
+- Rejected: leaving the timeout to `TopUpWorkflowTest` only (the timeout path never runs live; the issue's scope listed it).
+- Cost: tests run a value production never uses (same logic); the workflow input changes, so replay histories must cover a missing field.
+- Interview: *"Your test environment needs a shorter timeout. How do you change it without breaking determinism or letting a misconfigured prod cancel real payments?"*
+- Who: you (B, config only, the floor), Claude (input not config, bounds, null fallback).
+
+**S-25.6 The declined-card scenario is: decline, then retry with a good card on the same PaymentIntent, then success. After the decline nothing changes on our side (Top-up still awaiting payment, Funding PENDING, balance unchanged, same PaymentIntent and `client_secret`); after the retry the Funding is COMPLETED exactly once, one Activity item, one Notification. A second scenario: decline, no retry, timeout, Top-up CANCELLED, Funding CANCELLED (cheap now with S-25.5).**
+- Why (you): what a Customer does after a decline is retry. Claude: the Customer confirms with Stripe directly and we don't subscribe to `payment_failed` (S-16), so the decline is invisible to us; only Bruno against real Stripe tests the decline itself, while the e2e test proves one PaymentIntent, one Funding, no double credit.
+- Who: you (retry succeeds), Claude (the assertions, the timeout scenario).
+
+**S-25.7 Bruno's M2 Money folder funds A and C through real top-ups. In `local` and `e2e` the REGULAR tier's limits are smaller, set by a Flyway migration in a separate location that only those profiles add, sized so C reaches the Balance Cap within one run (S-15.2's cap check stays, skipped once C is full). The service refuses to start with that location outside `local`/`e2e`. Production migrations are untouched. Exact numbers at build (I-27).**
+- How it came up (Claude): production numbers (cap ₹2,00,000, Funding Maximum ₹50,000, Funding Limit ₹1,00,000 per 24 h) make the cap unreachable in one day. You asked whether M3 changed the cap code, since it worked in M2: it did (#50: Open Funding checks the cap, PENDING Fundings reserve cap space, Funding Maximum and Limit), which is a reason for the live check, not against it.
+- Rejected: shifting time (you raised it; the window is Postgres `now()` and stored timestamps, so it means faking the database clock: test hacks inside the system); filling C by Transfers from A and B (uses up A's Outflow Limit, breaks reruns); dropping the live cap check.
+- Why: same rule as S-25.5: same logic, smaller values outside production; limits are data, so the change is data.
+- Who: you (agreed), Claude (the mechanism, the guard).
+
+**S-25.8 Open, checked first at build: `request_three_d_secure=any` (S-16.15) may make Stripe test mode demand a 3DS challenge even for plain test cards, which Bruno can't complete headlessly. If so, it comes back as a question; not decided here.**
+- Who: Claude.
 
 ---
 
@@ -2533,3 +2580,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-23: ops authorization question before #55. Added S-23 (`/v1/ops` prefix and edge gate, per-service code, permissions deferred) and I-25; ADR-0010 amended. Row 0.31 kept.
 - 2026-11-24: #55 design discussion. Added S-24 (reconciliation: all movement kinds, match by own id, both directions with a lag, gross amount and fee absorbed, mismatch table with CLEARED vs RESOLVED, page retries and a dead man's switch, IST days).
 - 2026-11-24: #55 built on `m3/reconciliation` (a777501, stacked on `m3/disputes`). Added I-26.
+- 2026-11-25: #56 design discussion. Added S-25 (one trace of short spans through Temporal, webhook span link and `top_up_trace` side table, CI end to end with WireMock and real containers, payment window as config-driven workflow input with a production floor, decline-then-retry and timeout scenarios, smaller limits for local/e2e; 3DS on test cards open). S-20.3 superseded by S-25.5.

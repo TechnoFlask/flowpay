@@ -6,8 +6,9 @@ import io.github.technoflask.flowpay.payment.reconciliation.domain.Look;
 import io.github.technoflask.flowpay.payment.reconciliation.persistence.ReconciliationRepository;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.time.Instant;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -36,9 +37,9 @@ class DeadMansSwitchTest {
     void countsTheDaysSinceTheNewestFinishedDay() {
         LocalDate today = LocalDate.now(properties.zone());
         UUID finished = UuidV7.generate();
-        runs.insertRun(finished, today.minusDays(1), Look.FIRST, Instant.now());
-        runs.finishRun(finished, Instant.now(), 0, 0, 0);
-        runs.insertRun(UuidV7.generate(), today, Look.FIRST, Instant.now());
+        runs.insertRun(finished, today.minusDays(1), Look.FIRST, Timestamps.now(Clock.systemUTC()));
+        runs.finishRun(finished, Timestamps.now(Clock.systemUTC()), 0, 0, 0);
+        runs.insertRun(UuidV7.generate(), today, Look.FIRST, Timestamps.now(Clock.systemUTC()));
 
         assertThat(registry.get(DeadMansSwitch.METRIC).gauge().value()).isEqualTo(1.0);
     }

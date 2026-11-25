@@ -18,6 +18,8 @@ flowpay:
   top-ups:
     # How long POST /v1/top-ups waits for the client_secret or a refusal before answering 202.
     start-wait: 10s
+    # How long a Customer has to pay. Under 5m refuses to start outside local and e2e.
+    payment-window: 5m
 
 ---
 # Service running on the host against infra/compose.yaml. Passwords default to .env.example's.
@@ -33,6 +35,10 @@ spring:
     connection:
       target: localhost:${TEMPORAL_PORT:7233}
 flowpay:
+  top-ups:
+    # Short so Bruno's timeout case finishes in about a minute, long enough to click through
+    # Stripe's 3-D Secure test page by hand. Allowed only in local and e2e (PaymentWindow).
+    payment-window: ${TOP_UP_PAYMENT_WINDOW:1m}
   stripe:
     # A test-mode key (sk_test_...) from your own Stripe account, exported in the shell that runs
     # bootRun. Never committed. Unset, the service starts but every top-up fails at the PaymentIntent.
@@ -62,3 +68,13 @@ flowpay:
     secret-key: ${STRIPE_SECRET_KEY:}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
     dispute-webhook-secret: ${STRIPE_DISPUTE_WEBHOOK_SECRET:}
+
+---
+# The end-to-end test in CI (the e2e module), on top of docker. Only the timeout case waits.
+spring:
+  config:
+    activate:
+      on-profile: e2e
+flowpay:
+  top-ups:
+    payment-window: 15s

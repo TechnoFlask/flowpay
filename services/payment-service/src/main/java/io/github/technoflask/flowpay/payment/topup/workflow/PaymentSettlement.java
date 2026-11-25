@@ -15,7 +15,7 @@ import org.slf4j.Logger;
  * Waiting for the Customer to pay, until Stripe's answer is final: SUCCEEDED or CANCELED, never
  * anything else (S-18.10, S-20.4, S-20.7).
  *
- * <p>The Customer has {@link #PAYMENT_WINDOW}. A {@code paymentSucceeded} or {@code
+ * <p>The Customer has the workflow's {@link PaymentWindow}. A {@code paymentSucceeded} or {@code
  * paymentCanceled} signal is Stripe's own news and ends the wait; otherwise the timer fires and we
  * ask Stripe to cancel, and Stripe's answer decides. While Stripe says processing, ask again on
  * {@link StatusPolling}'s schedule, for as long as it takes: money in flight can't be cancelled.
@@ -28,12 +28,6 @@ final class PaymentSettlement {
 
     /** Not Lombok's @Slf4j: this logger stays quiet while the workflow replays. */
     private static final Logger log = Workflow.getLogger(PaymentSettlement.class);
-
-    /**
-     * How long a Customer has to pay (S-16.9). A constant (S-20.3): a running workflow keeps the
-     * timer it started with, so changing this affects only workflows started after the deploy.
-     */
-    static final Duration PAYMENT_WINDOW = Duration.ofMinutes(5);
 
     private final PaymentActivities payments;
 
@@ -74,10 +68,15 @@ final class PaymentSettlement {
         return payable && !paid && !canceled ? clientSecret : null;
     }
 
-    /** Waits out the window, then settles the payment: SUCCEEDED or CANCELED. */
-    PaymentStatus settle(UUID topUpId) {
+    /**
+     * Waits out the window, then settles the payment: SUCCEEDED or CANCELED.
+     *
+     * @param window from the workflow's input (S-25.5): recorded in history, so a replay waits the
+     *     same
+     */
+    PaymentStatus settle(UUID topUpId, Duration window) {
         String pi = requirePaymentIntent();
-        Workflow.await(PAYMENT_WINDOW, () -> paid || canceled);
+        Workflow.await(window, () -> paid || canceled);
         PaymentStatus status = signalled();
         if (status == null) {
             status = payments.cancelPaymentIntent(pi);

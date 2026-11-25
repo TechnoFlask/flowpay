@@ -57,6 +57,7 @@ class TemporalTopUpSaga implements TopUpSaga {
     private static final String START_UPDATE_ID = "await-start";
 
     private final WorkflowClient client;
+    private final PaymentWindow paymentWindow;
 
     @Override
     public StartAnswer startOrAttach(TopUp topUp, Duration wait) {
@@ -78,7 +79,8 @@ class TemporalTopUpSaga implements TopUpSaga {
                         topUp.id(),
                         topUp.customerId(),
                         topUp.amount().toPlainString(),
-                        topUp.amount().currency().name());
+                        topUp.amount().currency().name(),
+                        paymentWindow.value());
         try {
             // Returns once the worker has accepted the Update: payment-service's own worker, in
             // this process, so at once.

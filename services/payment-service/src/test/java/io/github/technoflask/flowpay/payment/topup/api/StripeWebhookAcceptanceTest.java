@@ -15,10 +15,12 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.temporal.client.WorkflowClient;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -254,7 +256,7 @@ class StripeWebhookAcceptanceTest {
     @Test
     void aRefundFailureAfterTheWorkflowClosedIsRecordedAndAlerts(CapturedOutput output) {
         UUID id = UUID.randomUUID();
-        Instant then = Instant.now().minus(Duration.ofDays(40));
+        Instant then = Timestamps.now(Clock.systemUTC()).minus(Duration.ofDays(40));
         topUps.insertIfKeyIsNew(
                 new TopUp(
                         id,

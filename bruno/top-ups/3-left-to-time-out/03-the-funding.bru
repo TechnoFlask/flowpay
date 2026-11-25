@@ -1,0 +1,22 @@
+meta {
+  name: The Funding is CANCELLED
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{walletUrl}}/v1/fundings/{{unpaidTopUpId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  Released: its Balance Cap reservation is gone, and it is hidden from Activity unless asked for.
+}
+
+tests {
+  test("CANCELLED", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.status).to.equal("CANCELLED");
+  });
+}

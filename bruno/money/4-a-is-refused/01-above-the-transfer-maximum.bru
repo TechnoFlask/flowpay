@@ -17,9 +17,15 @@ headers {
 body:json {
   {
     "recipientHandle": "{{bHandle}}",
-    "amount": "50000.01",
+    "amount": "{{overTransferMaximum}}",
     "currency": "INR"
   }
+}
+
+script:pre-request {
+  // A paisa over A's own Transfer Maximum, read in folder 3.
+  const paise = Math.round(parseFloat(bru.getVar("aTransferMaximum")) * 100) + 1;
+  bru.setVar("overTransferMaximum", (paise / 100).toFixed(2));
 }
 
 script:post-response {
@@ -28,8 +34,8 @@ script:post-response {
 }
 
 docs {
-  The first check, before any lock and before the balance: whatever A holds, ₹50,000.01 is over
-  REGULAR's Transfer Maximum. A sees their own Limit's value.
+  The first check, before any lock and before the balance: whatever A holds, a paisa over A's
+  Transfer Maximum is refused. A sees their own Limit's value.
 }
 
 tests {
@@ -40,6 +46,9 @@ tests {
   });
 
   test("with A's Transfer Maximum", function () {
-    expect(res.body.limitValue).to.deep.equal({ amount: "50000.00", currency: "INR" });
+    expect(res.body.limitValue).to.deep.equal({
+      amount: bru.getVar("aTransferMaximum"),
+      currency: "INR",
+    });
   });
 }

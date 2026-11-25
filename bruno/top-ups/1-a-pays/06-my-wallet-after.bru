@@ -1,0 +1,19 @@
+meta {
+  name: My Wallet (A, after)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Main Balance grew by exactly ₹100", function () {
+    const before = Math.round(parseFloat(bru.getVar("aBalanceBeforeTopUp")) * 100);
+    const after = Math.round(parseFloat(res.body.mainBalance.amount) * 100);
+    expect(after - before).to.equal(10000);
+  });
+}

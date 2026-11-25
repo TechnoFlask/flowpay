@@ -48,7 +48,10 @@ services:
     mem_limit: 512m
     healthcheck:
       <<: *healthcheck-timing
-      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      # Over TCP, not the socket: on first start the image runs initdb's scripts on a temporary
+      # server that listens on the socket only, then restarts. A socket check passes during
+      # that window, and a job connecting by host name is refused.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
       start_period: 30s
 
   kafka:
@@ -139,8 +142,7 @@ services:
       start_period: 60s
 
   # Applies each service's Flyway migrations as <svc>_migrator, so the outbox publications exist
-  # before the connectors start. Services run the same migrations on startup; already applied
-  # ones are skipped.
+  # before the connectors start. Services never migrate themselves.
   migrate-kyc:
     <<: *migrate
     environment:
@@ -156,8 +158,12 @@ services:
       FLYWAY_URL: jdbc:postgresql://postgres:5432/wallet
       FLYWAY_USER: wallet_migrator
       FLYWAY_PASSWORD: ${WALLET_MIGRATOR_PASSWORD:?}
+    # Also db/local: smaller Limit Tier numbers for this local stack only (afterMigrate.sql). A
+    # deploy applies db/migration alone.
+    command: ["-locations=filesystem:/flyway/sql,filesystem:/flyway/local", "migrate"]
     volumes:
       - ../services/wallet-service/src/main/resources/db/migration:/flyway/sql:ro
+      - ../services/wallet-service/db/local:/flyway/local:ro
 
   migrate-notification:
     <<: *migrate

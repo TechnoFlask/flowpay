@@ -81,7 +81,7 @@ class TopUpWorkflowTest {
         temporal.newWorker(WalletActivities.TASK_QUEUE).registerActivitiesImplementations(wallet);
         temporal.start();
         client = temporal.getWorkflowClient();
-        saga = new TemporalTopUpSaga(client);
+        saga = new TemporalTopUpSaga(client, new PaymentWindow(PaymentWindow.DEFAULT));
     }
 
     @AfterEach
@@ -211,11 +211,30 @@ class TopUpWorkflowTest {
         assertThat(payments.cancels).hasSize(1);
         assertThat(payments.cancels.getFirst().paymentIntentId()).isEqualTo(pi);
         assertThat(payments.cancels.getFirst().at() - started)
-                .isGreaterThanOrEqualTo(PaymentSettlement.PAYMENT_WINDOW.toMillis());
+                .isGreaterThanOrEqualTo(PaymentWindow.DEFAULT.toMillis());
         assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUp.id()));
         assertThat(topUps.moves).containsExactly("awaitPayment " + pi, "cancel");
         assertThat(wallet.fundWallets).isEmpty();
         assertThat(saga.clientSecret(topUp.id())).isNull();
+    }
+
+    /**
+     * The window comes from the workflow's input (S-25.5): a saga configured with 30 s cancels
+     * after 30 s, not after the default 5 minutes.
+     */
+    @Test
+    void theConfiguredWindowIsTheOneTheWorkflowWaits() {
+        Duration window = Duration.ofSeconds(30);
+        TemporalTopUpSaga shortSaga = new TemporalTopUpSaga(client, new PaymentWindow(window));
+        TopUp topUp = topUp("500.00");
+        long started = temporal.currentTimeMillis();
+        shortSaga.startOrAttach(topUp, WAIT);
+
+        awaitClose(topUp);
+
+        long waited = payments.cancels.getFirst().at() - started;
+        assertThat(waited).isGreaterThanOrEqualTo(window.toMillis());
+        assertThat(waited).isLessThan(PaymentWindow.DEFAULT.toMillis());
     }
 
     /** The webhook never came, but the card was charged: Stripe's answer to the cancel says so. */

@@ -1,0 +1,35 @@
+meta {
+  name: A top-up to full C is refused
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{paymentUrl}}/v1/top-ups
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "amount": "100.00",
+    "currency": "INR"
+  }
+}
+
+docs {
+  Open Funding checks the Balance Cap before any card is charged: the Top-up is recorded REFUSED
+  with the Wallet's code, and no PaymentIntent exists.
+}
+
+tests {
+  test("422 WALLET_BALANCE_CAP_EXCEEDED, recorded, no card charged", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.code).to.equal("WALLET_BALANCE_CAP_EXCEEDED");
+    expect(res.body.topUpId).to.be.a("string");
+  });
+}

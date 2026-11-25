@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/payment_intents",
+    "headers": {
+      "Idempotency-Key": { "matches": "[0-9a-f-]{36}" }
+    },
+    "bodyPatterns": [
+      { "contains": "payment_method_options[card][request_three_d_secure]=automatic" }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "id": "pi_{{replace request.headers.[Idempotency-Key] '-' ''}}",
+      "object": "payment_intent",
+      "amount": "{{formData request.body 'form' urlDecode=true}}{{form.amount}}",
+      "currency": "{{formData request.body 'form' urlDecode=true}}{{form.currency}}",
+      "status": "requires_payment_method",
+      "client_secret": "pi_{{replace request.headers.[Idempotency-Key] '-' ''}}_secret_e2e",
+      "payment_method_types": ["card"],
+      "metadata": {
+        "top_up_id": "{{formData request.body 'form' urlDecode=true}}{{lookup form 'metadata[top_up_id]'}}"
+      },
+      "livemode": false
+    }
+  }
+}

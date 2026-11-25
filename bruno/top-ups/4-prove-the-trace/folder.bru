@@ -1,0 +1,15 @@
+meta {
+  name: 4. Prove the trace
+  seq: 4
+}
+
+docs {
+  The paid top-up from **1. A pays** in Tempo (S-25.1, S-25.2), found by `flowpay.top_up.id`:
+
+  1. Its own trace: from `POST /v1/top-ups` through the workflow's activities, on
+     payment-service's worker and on wallet-service's (Temporal's tracing interceptors carry the
+     context in workflow and activity headers).
+  2. Stripe's webhook: a trace of its own (Stripe sends no `traceparent`), whose root span
+     (`http post /webhooks/stripe`) links back to the top-up's trace: in Grafana, expand that span
+     and open its **Links**.
+}

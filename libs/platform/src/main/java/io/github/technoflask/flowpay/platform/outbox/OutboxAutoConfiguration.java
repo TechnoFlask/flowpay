@@ -2,13 +2,11 @@ package io.github.technoflask.flowpay.platform.outbox;
 
 import io.github.technoflask.flowpay.platform.retention.RetentionPurge;
 import io.github.technoflask.flowpay.platform.retention.RetentionPurgeSchedule;
+import io.github.technoflask.flowpay.platform.tracing.TraceContexts;
+import io.github.technoflask.flowpay.platform.tracing.TracingAutoConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.tracing.Span;
-import io.micrometer.tracing.Tracer;
-import io.micrometer.tracing.propagation.Propagator;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Map;
 import org.jooq.DSLContext;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -33,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  * flowpay.outbox.purge-interval} (default 5h), first a minute after start. Services without an
  * outbox table set neither.
  */
-@AutoConfiguration(after = JooqAutoConfiguration.class)
+@AutoConfiguration(after = {JooqAutoConfiguration.class, TracingAutoConfiguration.class})
 @ConditionalOnClass(DSLContext.class)
 @ConditionalOnBean(DSLContext.class)
 public class OutboxAutoConfiguration {
@@ -43,13 +41,12 @@ public class OutboxAutoConfiguration {
             DSLContext dsl,
             JsonMapper jsonMapper,
             ObjectProvider<Clock> clock,
-            ObjectProvider<Tracer> tracer,
-            ObjectProvider<Propagator> propagator) {
+            TraceContexts traceContexts) {
         return new Outbox(
                 dsl,
                 jsonMapper,
                 clock.getIfAvailable(Clock::systemUTC),
-                Outbox.traceparentFrom(carrier -> inject(tracer, propagator, carrier)));
+                traceContexts::currentTraceparent);
     }
 
     @Bean
@@ -78,23 +75,5 @@ public class OutboxAutoConfiguration {
             @Qualifier("outboxPurge") RetentionPurge purge,
             @Value("${flowpay.outbox.purge-interval:5h}") Duration interval) {
         return new RetentionPurgeSchedule(purge, interval);
-    }
-
-    /** Writes the current span's W3C trace context into the carrier, if there is a span. */
-    private static void inject(
-            ObjectProvider<Tracer> tracer,
-            ObjectProvider<Propagator> propagator,
-            Map<String, String> carrier) {
-        Tracer currentTracer = tracer.getIfAvailable();
-        Propagator currentPropagator = propagator.getIfAvailable();
-        if (currentTracer == null || currentPropagator == null) {
-            return;
-        }
-        Span span = currentTracer.currentSpan();
-        if (span != null) {
-            // The setter's carrier argument is nullable in Micrometer's API; ours never is.
-            currentPropagator.inject(
-                    span.context(), carrier, (ignored, key, value) -> carrier.put(key, value));
-        }
     }
 }

@@ -58,6 +58,14 @@ Designed in the #55 session (S-24). The migration is [V8__reconciliation.sql](..
 - RESOLVED (with `resolved_at` and `resolution`) is written by a human, by hand: `payment_app` has no grant for those columns.
 - `ix_top_up_created_at` and `ix_dispute_opened_at` serve the us → Stripe pass, which walks a day's Top-ups and Disputes in keyset pages by id.
 
+## M3: Top-up traces (#56)
+
+Designed in the #56 session (S-25). The migration is [V9__top_up_trace.sql](../src/main/resources/db/migration/V9__top_up_trace.sql).
+
+| Table | Holds |
+|---|---|
+| `top_up_trace` | The W3C `traceparent` of the request that created each Top-up, so a Stripe webhook, which arrives with its own trace, can link its span back (S-25.2). Telemetry, kept out of `top_up` (S-25.3); nothing decides anything by it. |
+
 ## Constraint registry (ADR-0007)
 
 Registered in `PaymentConstraints`.
@@ -80,6 +88,9 @@ Registered in `PaymentConstraints`.
 | `pk_payment_event` | Expected | Stripe delivers the same event again | `ON CONFLICT DO NOTHING`: the first row stays |
 | `ck_payment_event_id` | Invariant breach | An id that isn't `evt_…` (only verified events are written) | 500; Stripe retries |
 | `ck_payment_event_outcome` | Invariant breach | An outcome the schema doesn't know | 500; Stripe retries |
+| `pk_top_up_trace` | Expected | The same Top-up's trace written again | `ON CONFLICT DO NOTHING`: the first row stays |
+| `fk_top_up_trace_top_up` | Invariant breach | A trace for a Top-up that doesn't exist | 500, alert: written right after the Top-up's insert |
+| `ck_top_up_trace_traceparent` | Invariant breach | A value that isn't a W3C `traceparent` | 500, alert: the propagator writes it |
 | `pk_dispute` | Expected | A dispute recorded again (a retried activity, a second run) | `ON CONFLICT DO NOTHING`: the first row stays |
 | `ck_dispute_id` | Validation gap | An id that isn't 1–255 characters | The Dispute refuses it first |
 | `ck_dispute_reason` | Validation gap | A reason that isn't 1–255 characters | The Dispute refuses it first |
@@ -112,6 +123,7 @@ Registered in `PaymentConstraints`.
 |---|---|
 | `top_up` | SELECT, INSERT; UPDATE (`state`, `wallet_decline_reason`, `payment_intent_id`, `refund_id`, `updated_at`) |
 | `payment_event` | SELECT, INSERT |
+| `top_up_trace` | SELECT, INSERT |
 | `dispute` | SELECT, INSERT; UPDATE (`status`, `shortfall`, `closed_at`, `updated_at`) |
 | `reconciliation_run` | SELECT, INSERT; UPDATE (`finished_at`, `stripe_lines`, `records_checked`, `open_findings`) |
 | `reconciliation_fee` | SELECT, INSERT |

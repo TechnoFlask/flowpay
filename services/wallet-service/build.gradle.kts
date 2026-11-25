@@ -12,6 +12,8 @@ dependencies {
     // ADR-0013: wallet-service runs its own Temporal worker for the activities payment-service's
     // top-up workflow calls (contracts.activities.wallet).
     implementation(libs.temporal.spring.boot.starter)
+    implementation(libs.temporal.opentracing)
+    implementation(libs.opentelemetry.opentracing.shim)
 
     // WalletAcceptanceTest drives GET /v1/wallets/me through MockMvc.
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

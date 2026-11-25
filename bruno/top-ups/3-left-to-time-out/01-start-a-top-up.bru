@@ -1,0 +1,35 @@
+meta {
+  name: Start a ₹100 top-up, and don't pay
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{paymentUrl}}/v1/top-ups
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "amount": "100.00",
+    "currency": "INR"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) {
+    bru.setVar("unpaidTopUpId", res.body.id);
+  }
+}
+
+tests {
+  test("201 AWAITING_PAYMENT", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.state).to.equal("AWAITING_PAYMENT");
+  });
+}

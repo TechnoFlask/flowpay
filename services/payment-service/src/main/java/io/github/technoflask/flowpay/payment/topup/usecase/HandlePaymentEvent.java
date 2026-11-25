@@ -68,6 +68,7 @@ public class HandlePaymentEvent {
     private final TopUpRepository topUps;
     private final TopUpSaga saga;
     private final PaymentEventLog eventLog;
+    private final TopUpTracing tracing;
     private final Clock clock;
 
     /** What was done with an event; also its {@code outcome} in the event log. */
@@ -278,6 +279,9 @@ public class HandlePaymentEvent {
             @Nullable String paymentIntentId,
             @Nullable UUID topUpId,
             Outcome outcome) {
+        if (topUpId != null) {
+            tracing.provider(topUpId);
+        }
         eventLog.record(
                 eventId, type, paymentIntentId, topUpId, outcome.name(), Timestamps.now(clock));
         return outcome;

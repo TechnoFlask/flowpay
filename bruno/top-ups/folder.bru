@@ -1,0 +1,37 @@
+meta {
+  name: Top-ups
+  seq: 2
+}
+
+docs {
+  # Top-ups (M3, #56)
+
+  Card top-ups end to end against **Stripe test mode**, as Customer A (the collection's Customer,
+  after **Onboarding**). Run it before **Money**: A's money comes from here.
+
+  Before the first run (services/payment-service/docs/stripe-local.md has the details):
+
+  - payment-service runs with `STRIPE_SECRET_KEY` (`sk_test_…`) and `STRIPE_WEBHOOK_SECRET` (the
+    `whsec_…` that `stripe listen` prints), and `stripe listen` forwards the top-up events to
+    `localhost:8084/webhooks/stripe`.
+  - This environment's secret `stripePublishableKey` holds your `pk_test_…` key (Environment
+    settings, secret, so it never lands in the repo).
+  - The compose stack ran `migrate-wallet`, so the local Limit Tier numbers apply (cap ₹10,000).
+
+  The card is "confirmed" here the way Stripe.js does it in a browser: `POST
+  /v1/payment_intents/{id}/confirm` with the publishable key, the `client_secret` and one of
+  Stripe's test PaymentMethods. FlowPay leaves 3-D Secure to Stripe (`automatic`), and
+  `pm_card_visa` needs none, so no challenge; a challenge is checked by hand (**3-D Secure check
+  (by hand)**), with a card that always demands one.
+
+  1. **A pays**: ₹100 with a good card; FUNDED, the Funding COMPLETED, in Activity.
+  2. **Declined, then retried**: a declined card changes nothing on our side; a good card on the
+     same PaymentIntent then funds it exactly once.
+  3. **Left to time out**: nobody pays; after the payment window (1 minute locally) the Top-up and
+     its Funding are CANCELLED.
+  4. **Prove the trace**: the top-up's trace spans payment-service and wallet-service, and the
+     webhook's own trace links to it.
+
+  Each run adds ₹200 to A's Main Balance and uses ₹200 of A's Funding Limit (₹10,000 per 24 h
+  locally), so the folder reruns about 50 times a day.
+}

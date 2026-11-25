@@ -124,7 +124,7 @@ public class TopUpWorkflowImpl implements TopUpWorkflow {
         payment.open(intent);
         start = StartOutcome.awaitingPayment(intent.clientSecret());
 
-        if (payment.settle(id) == PaymentStatus.CANCELED) {
+        if (payment.settle(id, input.paymentWindowOrDefault()) == PaymentStatus.CANCELED) {
             saga.compensate();
             topUps.cancel(id);
             end();

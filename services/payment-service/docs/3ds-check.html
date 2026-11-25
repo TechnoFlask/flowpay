@@ -1,0 +1,78 @@
+<!doctype html>
+<!--
+  A manual 3-D Secure check for a local top-up (#56). Not part of FlowPay: it stands in for the
+  app's payment screen. It never calls FlowPay; it only confirms a PaymentIntent that FlowPay
+  created, with Stripe's Payment Element, exactly as an app would.
+
+  Serve it from localhost (Stripe.js refuses file://):
+    cd services/payment-service/docs && python3 -m http.server 8090
+  then open http://localhost:8090/3ds-check.html. Steps are in stripe-local.md.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>FlowPay: 3-D Secure check (test mode)</title>
+    <script src="https://js.stripe.com/v3/"></script>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+      label { display: block; margin-top: 1rem; font-weight: 600; }
+      input { width: 100%; padding: 0.5rem; font-family: ui-monospace, monospace; box-sizing: border-box; }
+      button { margin-top: 1rem; padding: 0.6rem 1.2rem; }
+      #payment { margin-top: 1.5rem; }
+      #result { margin-top: 1.5rem; white-space: pre-wrap; font-family: ui-monospace, monospace; }
+      .hint { color: #555; font-size: 0.9rem; }
+    </style>
+  </head>
+  <body>
+    <h1>3-D Secure check</h1>
+    <p class="hint">
+      Test mode only. Card <code>4000 0000 0000 3220</code>, any future expiry, any CVC: Stripe
+      shows its test authentication page; choose <em>Complete</em>.
+    </p>
+
+    <label for="pk">Publishable key (pk_test_…)</label>
+    <input id="pk" autocomplete="off" />
+    <label for="secret">client_secret from POST /v1/top-ups</label>
+    <input id="secret" autocomplete="off" />
+    <button id="load">Show the card form</button>
+
+    <form id="pay" hidden>
+      <div id="payment"></div>
+      <button type="submit">Pay</button>
+    </form>
+    <div id="result"></div>
+
+    <script>
+      const result = document.getElementById("result");
+      let stripe;
+      let elements;
+
+      document.getElementById("load").addEventListener("click", () => {
+        const pk = document.getElementById("pk").value.trim();
+        const clientSecret = document.getElementById("secret").value.trim();
+        if (!pk.startsWith("pk_test_")) {
+          result.textContent = "Use a test-mode publishable key (pk_test_…).";
+          return;
+        }
+        stripe = Stripe(pk);
+        elements = stripe.elements({ clientSecret });
+        elements.create("payment").mount("#payment");
+        document.getElementById("pay").hidden = false;
+        result.textContent = "";
+      });
+
+      document.getElementById("pay").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        result.textContent = "Confirming…";
+        // No redirect for cards: Stripe shows the 3-D Secure challenge in a modal.
+        const { error, paymentIntent } = await stripe.confirmPayment({
+          elements,
+          redirect: "if_required",
+        });
+        result.textContent = error
+          ? "Stripe: " + error.code + " (" + error.message + ")"
+          : "Stripe: " + paymentIntent.status + ". Now run Bruno's 'Await FUNDED (3-D Secure)'.";
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,35 @@
+meta {
+  name: Declined at Stripe
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{stripeUrl}}/v1/payment_intents/{{retriedPaymentIntentId}}/confirm
+  body: formUrlEncoded
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{stripePublishableKey}}
+}
+
+body:form-urlencoded {
+  client_secret: {{retriedClientSecret}}
+  payment_method: pm_card_visa_chargeDeclined
+}
+
+docs {
+  Stripe's always-declined test card. Stripe answers 402 and puts the PaymentIntent back to
+  `requires_payment_method`, open for another card.
+}
+
+tests {
+  test("Stripe: 402 card_declined", function () {
+    expect(res.status).to.equal(402);
+    expect(res.body.error.code).to.equal("card_declined");
+  });
+  test("the PaymentIntent is open for another card", function () {
+    expect(res.body.error.payment_intent.status).to.equal("requires_payment_method");
+  });
+}

@@ -1,0 +1,24 @@
+meta {
+  name: Nothing changed on our side
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{paymentUrl}}/v1/top-ups/{{retriedTopUpId}}
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  // Give a mistaken webhook time to arrive, so its absence means something.
+  await bru.sleep(3000);
+}
+
+tests {
+  test("still AWAITING_PAYMENT, with the same client_secret", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.state).to.equal("AWAITING_PAYMENT");
+    expect(res.body.clientSecret).to.equal(bru.getVar("retriedClientSecret"));
+  });
+}

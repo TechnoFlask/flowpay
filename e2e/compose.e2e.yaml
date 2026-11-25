@@ -1,0 +1,104 @@
+# The end-to-end test's additions to infra/compose.yaml (#56, S-25.4): the four services, built
+# from the repo's Dockerfile, and WireMock standing in for Stripe. Started by the e2e module:
+#   docker compose -p flowpay-e2e --env-file infra/.env.example \
+#     -f infra/compose.yaml -f e2e/compose.e2e.yaml up -d --build --wait
+# Paths are relative to infra/, the first file's directory.
+
+x-service: &service
+  restart: "no"
+  mem_limit: 512m
+  depends_on: &service-depends
+    postgres:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+    keycloak:
+      condition: service_healthy
+    connector-init:
+      condition: service_completed_successfully
+
+services:
+  kyc-service:
+    <<: *service
+    build:
+      context: ..
+      args:
+        SERVICE: kyc-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,e2e
+      KYC_APP_PASSWORD: ${KYC_APP_PASSWORD:?}
+      # The local profile's development keys (kyc-service's application.yml): a throwaway stack
+      # with made-up Customers. Never use them for real data.
+      FLOWPAY_KYC_CRYPTO_ENCRYPTION_ACTIVE_KEY_ID: dev1
+      FLOWPAY_KYC_CRYPTO_ENCRYPTION_KEYS_DEV1: ptRojDlPAUXTxyZnZqMqx1IQjx/uCHjjMrFcmKC3N9w=
+      FLOWPAY_KYC_CRYPTO_HMAC_KEY_ID: dev1
+      FLOWPAY_KYC_CRYPTO_HMAC_KEY: NB8w5/YYFKEklL2tvcd+tCM3mJnU7nPNHjdQsUrSZs0=
+    ports:
+      - "8081:8081"
+
+  wallet-service:
+    <<: *service
+    build:
+      context: ..
+      args:
+        SERVICE: wallet-service
+    environment:
+      # e2e: the database has the local Limit Tier numbers (db/local), which LocalLimitsGuard
+      # allows only in local and e2e.
+      SPRING_PROFILES_ACTIVE: docker,e2e
+      WALLET_APP_PASSWORD: ${WALLET_APP_PASSWORD:?}
+    depends_on:
+      <<: *service-depends
+      temporal-namespace:
+        condition: service_completed_successfully
+    ports:
+      - "8082:8082"
+
+  notification-service:
+    <<: *service
+    build:
+      context: ..
+      args:
+        SERVICE: notification-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,e2e
+      NOTIFICATION_APP_PASSWORD: ${NOTIFICATION_APP_PASSWORD:?}
+    ports:
+      - "8083:8083"
+
+  payment-service:
+    <<: *service
+    build:
+      context: ..
+      args:
+        SERVICE: payment-service
+    environment:
+      # e2e: a 15 s payment window, so the timeout case doesn't wait 5 minutes.
+      SPRING_PROFILES_ACTIVE: docker,e2e
+      PAYMENT_APP_PASSWORD: ${PAYMENT_APP_PASSWORD:?}
+      # Not a real key: WireMock accepts anything. The SDK only needs one to send.
+      STRIPE_SECRET_KEY: sk_test_e2e
+      STRIPE_WEBHOOK_SECRET: whsec_e2e
+      STRIPE_DISPUTE_WEBHOOK_SECRET: whsec_e2e_disputes
+      FLOWPAY_STRIPE_API_BASE: http://stripe:8080
+    depends_on:
+      <<: *service-depends
+      temporal-namespace:
+        condition: service_completed_successfully
+      migrate-payment:
+        condition: service_completed_successfully
+      stripe:
+        condition: service_started
+    ports:
+      - "8084:8084"
+
+  # Stripe's API, faked: stubs in e2e/wiremock/mappings, in the shapes Stripe's API reference
+  # documents. Its admin API (/__admin) lets the test count what payment-service sent.
+  stripe:
+    image: wiremock/wiremock:3.13.1
+    command: ["--global-response-templating", "--disable-banner"]
+    volumes:
+      - ../e2e/wiremock:/home/wiremock:ro
+    ports:
+      - "8090:8080"
+    mem_limit: 256m

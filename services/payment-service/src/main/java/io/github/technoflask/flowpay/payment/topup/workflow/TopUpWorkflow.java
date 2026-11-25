@@ -6,6 +6,7 @@ import io.temporal.workflow.UpdateMethod;
 import io.temporal.workflow.UpdateValidatorMethod;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
+import java.time.Duration;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -101,8 +102,21 @@ public interface TopUpWorkflow {
 
     /**
      * @param amount a plain decimal string, as amounts travel between services (ADR-0004)
+     * @param paymentWindow how long the Customer has to pay, fixed when the workflow starts
+     *     (S-25.5). Null in a workflow started before the field existed: it gets {@link
+     *     PaymentWindow#DEFAULT}, the constant it was started with.
      */
-    record Input(UUID topUpId, UUID customerId, String amount, String currency) {}
+    record Input(
+            UUID topUpId,
+            UUID customerId,
+            String amount,
+            String currency,
+            @Nullable Duration paymentWindow) {
+
+        Duration paymentWindowOrDefault() {
+            return paymentWindow != null ? paymentWindow : PaymentWindow.DEFAULT;
+        }
+    }
 
     /**
      * Exactly one of the three: a {@code clientSecret}, a {@code refusalReason}, or {@code failed}

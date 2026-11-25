@@ -65,7 +65,7 @@ class BrokenCompensationWorkflowTest {
         temporal.newWorker(WalletActivities.TASK_QUEUE).registerActivitiesImplementations(wallet);
         temporal.start();
         client = temporal.getWorkflowClient();
-        saga = new TemporalTopUpSaga(client);
+        saga = new TemporalTopUpSaga(client, new PaymentWindow(PaymentWindow.DEFAULT));
     }
 
     @AfterEach

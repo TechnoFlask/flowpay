@@ -57,12 +57,15 @@ publishable key and the `client_secret`, using Stripe's test PaymentMethods:
 
 | PaymentMethod | What Stripe does |
 |---|---|
-| `pm_card_visa` | Succeeds. Not enrolled in 3-D Secure, so no challenge even though FlowPay requests it |
+| `pm_card_visa` | Succeeds. FlowPay leaves 3-D Secure to Stripe (`automatic`), and this card needs none |
 | `pm_card_visa_chargeDeclined` | Declined (`card_declined`); the PaymentIntent stays open for another card |
 
 ## 5. 3-D Secure, by hand
 
-FlowPay requests 3-D Secure on every top-up. A challenge needs a browser, so it is checked by hand:
+FlowPay requests 3-D Secure only when the card network, the issuer, a regulation (RBI's for Indian
+cards) or a Radar rule asks for it (`request_three_d_secure=automatic`). Asking on every top-up
+(`any`) made Stripe challenge even `pm_card_visa`, so no top-up could be paid without a browser. A
+challenge needs a browser, so it is checked by hand, with a card that always demands one:
 
 1. Serve the page: `cd services/payment-service/docs && python3 -m http.server 8090`.
 2. In Bruno, run **3-D Secure check (by hand) → Start a top-up**, and copy the `clientSecret`.

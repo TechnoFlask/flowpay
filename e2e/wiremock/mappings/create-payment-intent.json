@@ -6,7 +6,7 @@
       "Idempotency-Key": { "matches": "[0-9a-f-]{36}" }
     },
     "bodyPatterns": [
-      { "contains": "payment_method_options[card][request_three_d_secure]=any" }
+      { "contains": "payment_method_options[card][request_three_d_secure]=automatic" }
     ]
   },
   "response": {

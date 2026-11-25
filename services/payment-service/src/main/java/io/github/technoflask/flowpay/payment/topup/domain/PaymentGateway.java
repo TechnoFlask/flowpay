@@ -13,8 +13,8 @@ public interface PaymentGateway {
 
     /**
      * Creates the payment the Customer will confirm in the browser, for exactly this amount, with
-     * 3-D Secure required. Idempotent on the top-up id: a retry gets the same payment back, never a
-     * second one.
+     * 3-D Secure wherever the card's rules ask for it. Idempotent on the top-up id: a retry gets
+     * the same payment back, never a second one.
      *
      * @throws PaymentGatewayRejectedException if the provider refused the request itself (a bug or
      *     a misconfiguration, never worth retrying); any other exception is transient

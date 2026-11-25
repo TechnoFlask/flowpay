@@ -58,7 +58,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void createsACardOnlyPaymentIntentWith3dsKeyedByTheTopUp() {
+    void createsACardOnlyPaymentIntentWithAutomatic3dsKeyedByTheTopUp() {
         stripe.stubFor(post("/v1/payment_intents").willReturn(json(200, CREATED)));
         UUID topUpId = UUID.randomUUID();
 
@@ -74,7 +74,7 @@ class StripePaymentGatewayTest {
                         .withFormParam("metadata[top_up_id]", equalTo(topUpId.toString()))
                         .withFormParam(
                                 "payment_method_options[card][request_three_d_secure]",
-                                equalTo("any"))
+                                equalTo("automatic"))
                         // Cards only, under the name the SDK's pinned API version uses.
                         .withFormParam("allowed_payment_method_types[0]", equalTo("card")));
         assertThat(onlyRequest().getBodyAsString())

@@ -27,7 +27,8 @@ import org.springframework.stereotype.Component;
  *   <li>{@code Idempotency-Key}: the top-up id, so a retried activity gets the same PaymentIntent.
  *   <li>{@code metadata[top_up_id]}: routes Stripe's PaymentIntent events to the workflow
  *       (S-16.12).
- *   <li>Cards only, 3-D Secure on every payment ({@code request_three_d_secure=any}, S-16.15).
+ *   <li>Cards only; 3-D Secure when the network, the issuer, a regulation or Radar asks for it
+ *       ({@code request_three_d_secure=automatic}, S-26.1).
  *   <li>The amount in the currency's minor unit (paise), as Stripe takes it.
  * </ul>
  *
@@ -70,7 +71,7 @@ class StripePaymentGateway implements PaymentGateway {
                                         .setCard(
                                                 Card.builder()
                                                         .setRequestThreeDSecure(
-                                                                RequestThreeDSecure.ANY)
+                                                                RequestThreeDSecure.AUTOMATIC)
                                                         .build())
                                         .build())
                         .putMetadata(TOP_UP_ID, topUpId.toString())

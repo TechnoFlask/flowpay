@@ -20,8 +20,9 @@ docs {
 
   The card is "confirmed" here the way Stripe.js does it in a browser: `POST
   /v1/payment_intents/{id}/confirm` with the publishable key, the `client_secret` and one of
-  Stripe's test PaymentMethods. `pm_card_visa` isn't enrolled in 3-D Secure, so it needs no
-  challenge; the challenge itself is checked by hand (**3-D Secure check (by hand)**).
+  Stripe's test PaymentMethods. FlowPay leaves 3-D Secure to Stripe (`automatic`), and
+  `pm_card_visa` needs none, so no challenge; a challenge is checked by hand (**3-D Secure check
+  (by hand)**), with a card that always demands one.
 
   1. **A pays**: ₹100 with a good card; FUNDED, the Funding COMPLETED, in Activity.
   2. **Declined, then retried**: a declined card changes nothing on our side; a good card on the

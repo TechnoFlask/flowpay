@@ -2599,6 +2599,15 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - `libs/platform` now declares `io.micrometer:micrometer-tracing-bridge-otel` (`implementation`, Boot's BOM version); the starter brought it at runtime only.
 - Who: Claude.
 
+## I-30. M3's first CI run (PRs #57–#64)
+
+**I-30.1 Test code saves instants through `Timestamps.now`, as main code does.** 71 tests failed only on CI's Linux JVM, whose clock has nanoseconds; `Timestamps.toColumn` refuses them (Postgres would round silently). macOS's clock stops at microseconds, so every local run passed. Sources: `TestFundings` (66), four `cancel(Instant.now())` (#50), one in `StripeWebhookAcceptanceTest` (#53), `DeadMansSwitchTest` (#55). Each fixed on the branch that introduced it, merged forward (no rebase or force-push); verified with `./gradlew build` in an `eclipse-temurin:25` container, 1073 tests green. Main code was already right.
+- Lesson: a local green on macOS doesn't cover clock precision. Reproduce CI-only failures in a Linux container with `--continue` (Gradle stops at the first failing task, so CI shows only part of the list).
+- Who: Claude (Auto-fix).
+
+**I-30.2 Postgres's compose healthcheck is `pg_isready -h 127.0.0.1`, over TCP.** On a fresh volume the image runs the init scripts on a temporary server that listens on the socket only, then restarts; the socket check passed in that window, and in CI `temporal-schema` was refused and the e2e stack never came up (the first e2e run had won the race). Checked on a fresh volume: the TCP check fails during the temporary server and passes after the restart. On `m3/e2e` (33f56b7); the local stack gets it too.
+- Who: Claude (Auto-fix).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2670,3 +2679,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-25: Bruno folder 4 in Grafana: the webhook's link sat on `secured request`, not the root span. Added S-27.1 and I-29.1.
 - 2026-11-25: Money folder 5 walkthrough: the Funding rules in its docs were unchecked and two docs were stale. Added S-27.2.
 - 2026-11-25: e2e green with the `automatic` stub; WireMock vs test mode reconsidered, S-25.4 kept (S-27.3). Bruno run against Stripe test mode done; committed 0d1d800..215e54f on `m3/e2e`.
+- 2026-11-25: M3 PRs #57–#64 opened; first CI run: Linux-only nanosecond test failures and a Postgres healthcheck race. Added I-30.

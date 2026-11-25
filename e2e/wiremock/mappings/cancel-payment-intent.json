@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPathPattern": "/v1/payment_intents/pi_[A-Za-z0-9]+/cancel"
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "id": "{{request.pathSegments.[2]}}",
+      "object": "payment_intent",
+      "status": "canceled",
+      "cancellation_reason": "abandoned",
+      "payment_method_types": ["card"],
+      "metadata": {},
+      "livemode": false
+    }
+  }
+}

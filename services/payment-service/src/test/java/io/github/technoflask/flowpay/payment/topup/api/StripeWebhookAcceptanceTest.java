@@ -1,0 +1,319 @@
+package io.github.technoflask.flowpay.payment.topup.api;
+
+import static io.github.technoflask.flowpay.payment.jooq.tables.PaymentEvent.PAYMENT_EVENT;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.stripe.Stripe;
+import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
+import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletRequest;
+import io.github.technoflask.flowpay.payment.topup.api.TopUpAcceptanceTest.FakeGateway;
+import io.github.technoflask.flowpay.payment.topup.api.TopUpAcceptanceTest.FakeWallet;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
+import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
+import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.temporal.client.WorkflowClient;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.jooq.DSLContext;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * {@code POST /webhooks/stripe} over HTTP (S-20.8), with no bearer token, events signed exactly as
+ * Stripe signs them, the real database and the real workflow on Temporal's test server. Covers
+ * #52's acceptance criteria for the webhook: a bad or old signature does nothing; the same event
+ * twice funds once; a mismatch is not signalled and alerts.
+ */
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "flowpay.top-ups.start-wait=2s",
+            "flowpay.stripe.webhook-secret=" + StripeWebhookAcceptanceTest.SECRET
+        })
+@Import(TopUpAcceptanceTest.Fakes.class)
+@ExtendWith(OutputCaptureExtension.class)
+class StripeWebhookAcceptanceTest {
+
+    static final String SECRET = "whsec_test_secret";
+
+    private static final TestTokens tokens = new TestTokens();
+    private static final Duration WITHIN = Duration.ofSeconds(10);
+
+    @DynamicPropertySource
+    static void infrastructure(DynamicPropertyRegistry registry) {
+        ServicePostgres.register(registry, "payment");
+        registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", tokens::issuer);
+    }
+
+    @LocalServerPort private int port;
+    @Autowired private ObjectMapper json;
+    @Autowired private TopUpRepository topUps;
+    @Autowired private DSLContext db;
+    @Autowired private FakeWallet wallet;
+    @Autowired private WorkflowClient temporal;
+
+    private RestClient http;
+    private UUID asha;
+
+    @BeforeEach
+    void setUp() {
+        http = RestClient.create("http://localhost:" + port);
+        asha = UUID.randomUUID();
+    }
+
+    /** AC: the same event delivered twice funds once. */
+    @Test
+    void aSucceededEventFundsTheWalletOnceHoweverOftenItComes() throws InterruptedException {
+        UUID id = startTopUp();
+        String event = paymentEvent(newEventId(), "payment_intent.succeeded", id, 50000);
+
+        assertThat(deliver(event)).isEqualTo(200);
+        assertThat(deliver(event)).isEqualTo(200);
+
+        awaitState(id, TopUpState.FUNDED);
+        assertThat(wallet.fundWallets.stream().filter(new FundWalletRequest(id)::equals))
+                .hasSize(1);
+        assertThat(loggedOutcomes(id)).containsExactly("SIGNALLED");
+    }
+
+    @Test
+    void aCanceledEventCancelsTheTopUpAndReleasesItsFunding() throws InterruptedException {
+        UUID id = startTopUp();
+
+        assertThat(deliver(paymentEvent(newEventId(), "payment_intent.canceled", id, 50000)))
+                .isEqualTo(200);
+
+        awaitState(id, TopUpState.CANCELLED);
+        assertThat(wallet.cancelFundings).contains(new CancelFundingRequest(id));
+    }
+
+    /** AC: a bad signature is refused and nothing is signalled. */
+    @Test
+    void aBadSignatureIsRefusedAndChangesNothing() throws InterruptedException {
+        UUID id = startTopUp();
+        String event = paymentEvent(newEventId(), "payment_intent.succeeded", id, 50000);
+
+        int status = deliver(event, sign(event, Instant.now(), "whsec_someone_else"));
+
+        assertThat(status).isEqualTo(400);
+        Thread.sleep(500);
+        assertThat(state(id)).isEqualTo(TopUpState.AWAITING_PAYMENT);
+        assertThat(loggedOutcomes(id)).isEmpty();
+    }
+
+    /** AC: an old signature is a replay, refused like a bad one. */
+    @Test
+    void anOldSignatureIsRefused() {
+        UUID id = startTopUp();
+        String event = paymentEvent(newEventId(), "payment_intent.succeeded", id, 50000);
+
+        int status =
+                deliver(event, sign(event, Instant.now().minus(Duration.ofMinutes(10)), SECRET));
+
+        assertThat(status).isEqualTo(400);
+        assertThat(state(id)).isEqualTo(TopUpState.AWAITING_PAYMENT);
+    }
+
+    @Test
+    void noSignatureIsRefused() {
+        int status =
+                http.post()
+                        .uri(StripeWebhookController.PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{}")
+                        .exchange((request, response) -> response.getStatusCode().value());
+
+        assertThat(status).isEqualTo(400);
+    }
+
+    /** S-20.2: a mismatch is answered 200 (a retry can't fix it), not signalled, and alerts. */
+    @Test
+    void anEventForAnotherAmountIsNotSignalledButAlerts(CapturedOutput output)
+            throws InterruptedException {
+        UUID id = startTopUp();
+        String eventId = newEventId();
+
+        assertThat(deliver(paymentEvent(eventId, "payment_intent.succeeded", id, 60000)))
+                .isEqualTo(200);
+
+        Thread.sleep(500);
+        assertThat(state(id)).isEqualTo(TopUpState.AWAITING_PAYMENT);
+        assertThat(loggedOutcomes(id)).containsExactly("MISMATCH");
+        assertThat(output.getAll())
+                .contains(eventId)
+                .contains("contradicts Top-up " + id)
+                .contains("60000 inr");
+    }
+
+    @Test
+    void anEventForATopUpWeDontHaveIsLogged() {
+        UUID unknown = UUID.randomUUID();
+
+        assertThat(deliver(paymentEvent(newEventId(), "payment_intent.succeeded", unknown, 50000)))
+                .isEqualTo(200);
+
+        assertThat(loggedOutcomes(unknown)).containsExactly("UNKNOWN_TOP_UP");
+    }
+
+    /** Refunds and disputes have no handler until #53/#54: logged, 200. */
+    @Test
+    void otherEventsAreLoggedAndIgnored() {
+        String eventId = newEventId();
+        String refund =
+                event(
+                        eventId,
+                        "refund.updated",
+                        """
+                        {"id": "re_3Test", "object": "refund", "amount": 50000, "currency": "inr",
+                         "payment_intent": "pi_3Refunded", "status": "succeeded"}
+                        """);
+
+        assertThat(deliver(refund)).isEqualTo(200);
+
+        assertThat(
+                        db.select(PAYMENT_EVENT.OUTCOME, PAYMENT_EVENT.PAYMENT_INTENT_ID)
+                                .from(PAYMENT_EVENT)
+                                .where(PAYMENT_EVENT.ID.eq(eventId))
+                                .fetchOne()
+                                .intoArray())
+                .containsExactly("IGNORED", "pi_3Refunded");
+    }
+
+    /**
+     * After the workflow closed: news that agrees with the row is late and fine; news that
+     * contradicts it alerts. Both are 200.
+     */
+    @Test
+    void lateEventsAreCheckedAgainstTheRow(CapturedOutput output) throws InterruptedException {
+        UUID id = startTopUp();
+        deliver(paymentEvent(newEventId(), "payment_intent.succeeded", id, 50000));
+        awaitState(id, TopUpState.FUNDED);
+        awaitClosed(id);
+
+        assertThat(deliver(paymentEvent(newEventId(), "payment_intent.succeeded", id, 50000)))
+                .isEqualTo(200);
+        String canceled = newEventId();
+        assertThat(deliver(paymentEvent(canceled, "payment_intent.canceled", id, 50000)))
+                .isEqualTo(200);
+
+        assertThat(loggedOutcomes(id))
+                .containsExactlyInAnyOrder("SIGNALLED", "LATE", "CONTRADICTS");
+        assertThat(output.getAll()).contains(canceled).contains("closed FUNDED");
+    }
+
+    private UUID startTopUp() {
+        String body =
+                http.post()
+                        .uri("/v1/top-ups")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(asha))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"amount\": \"500.00\", \"currency\": \"INR\"}")
+                        .retrieve()
+                        .body(String.class);
+        UUID id = UUID.fromString(json.readTree(body).get("id").asString());
+        assertThat(state(id)).isEqualTo(TopUpState.AWAITING_PAYMENT);
+        return id;
+    }
+
+    private int deliver(String payload) {
+        return deliver(payload, sign(payload, Instant.now(), SECRET));
+    }
+
+    private int deliver(String payload, String signature) {
+        return http.post()
+                .uri(StripeWebhookController.PATH)
+                .header("Stripe-Signature", signature)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(payload)
+                .exchange((request, response) -> response.getStatusCode().value());
+    }
+
+    private TopUpState state(UUID id) {
+        return topUps.find(id).orElseThrow().state();
+    }
+
+    private void awaitState(UUID id, TopUpState expected) throws InterruptedException {
+        long deadline = System.nanoTime() + WITHIN.toNanos();
+        while (state(id) != expected && System.nanoTime() < deadline) {
+            Thread.sleep(50);
+        }
+        assertThat(state(id)).isEqualTo(expected);
+    }
+
+    /** FUNDED is written just before the workflow returns; wait until it has. */
+    private void awaitClosed(UUID id) {
+        temporal.newUntypedWorkflowStub(id.toString()).getResult(Void.class);
+    }
+
+    private java.util.List<String> loggedOutcomes(UUID topUpId) {
+        return db.select(PAYMENT_EVENT.OUTCOME)
+                .from(PAYMENT_EVENT)
+                .where(PAYMENT_EVENT.TOP_UP_ID.eq(topUpId))
+                .fetch(PAYMENT_EVENT.OUTCOME);
+    }
+
+    private static String newEventId() {
+        return "evt_" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** A PaymentIntent event for the PaymentIntent the fake gateway created for this Top-up. */
+    private static String paymentEvent(String eventId, String type, UUID topUpId, long paise) {
+        String status = type.endsWith("succeeded") ? "succeeded" : "canceled";
+        return event(
+                eventId,
+                type,
+                """
+                {"id": "%s", "object": "payment_intent", "amount": %d, "currency": "inr",
+                 "status": "%s", "metadata": {"top_up_id": "%s"}}
+                """
+                        .formatted(
+                                FakeGateway.paymentIntentId(topUpId.toString()),
+                                paise,
+                                status,
+                                topUpId));
+    }
+
+    private static String event(String eventId, String type, String object) {
+        return """
+               {"id": "%s", "object": "event", "api_version": "%s", "type": "%s",
+                "created": %d, "data": {"object": %s}}
+               """
+                .formatted(
+                        eventId, Stripe.API_VERSION, type, Instant.now().getEpochSecond(), object);
+    }
+
+    /** Stripe's scheme: {@code t=<unix>,v1=hex(HMAC-SHA256(secret, "<unix>.<payload>"))}. */
+    private static String sign(String payload, Instant at, String secret) {
+        long t = at.getEpochSecond();
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] digest = mac.doFinal((t + "." + payload).getBytes(StandardCharsets.UTF_8));
+            return "t=" + t + ",v1=" + HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

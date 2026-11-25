@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 import java.util.UUID;
@@ -19,4 +20,12 @@ public interface PaymentActivities {
      */
     @ActivityMethod(name = "CreatePaymentIntent")
     PaymentIntent createPaymentIntent(UUID topUpId, String amount, String currency);
+
+    /** Asks Stripe to cancel, and returns its status afterwards: Stripe decides (S-18.10). */
+    @ActivityMethod(name = "CancelPaymentIntent")
+    PaymentStatus cancelPaymentIntent(String paymentIntentId);
+
+    /** The PaymentIntent's status now, from Stripe (S-20.4). */
+    @ActivityMethod(name = "GetPaymentStatus")
+    PaymentStatus paymentStatus(String paymentIntentId);
 }

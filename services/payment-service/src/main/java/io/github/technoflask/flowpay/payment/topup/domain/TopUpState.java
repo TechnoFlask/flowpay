@@ -12,10 +12,12 @@ import java.util.Set;
  *
  * <pre>
  * CREATED ─▶ REFUSED
+ *    ├─▶ FAILED
  *    └─▶ AWAITING_PAYMENT ─▶ PAID ─▶ FUNDED
+ *              └─▶ CANCELLED
  * </pre>
  *
- * CANCELLED (#52) and REFUNDING, REFUNDED, REFUND_FAILED (#53) join with their issues.
+ * REFUNDING, REFUNDED and REFUND_FAILED (#53) join with their issue.
  */
 public enum TopUpState {
 
@@ -25,8 +27,20 @@ public enum TopUpState {
     /** PAID: the card is charged; the Wallet is not credited yet. */
     PAID(Set.of(FUNDED)),
 
+    /**
+     * CANCELLED: nobody paid in time (or the PaymentIntent was cancelled at Stripe); Stripe
+     * confirmed the cancel and the Funding's reservation is released (S-20.7). No money moved.
+     */
+    CANCELLED(Set.of()),
+
     /** AWAITING_PAYMENT: a PaymentIntent exists; the Customer has not paid yet. */
-    AWAITING_PAYMENT(Set.of(PAID)),
+    AWAITING_PAYMENT(Set.of(PAID, CANCELLED)),
+
+    /**
+     * FAILED: we couldn't create the PaymentIntent, for a reason that is our fault (S-20.5). No
+     * card was charged, and the Funding's reservation is released.
+     */
+    FAILED(Set.of()),
 
     /**
      * REFUSED: Open Funding said no (a frozen Wallet, a limit) before any card was charged. Not a
@@ -36,7 +50,7 @@ public enum TopUpState {
     REFUSED(Set.of()),
 
     /** CREATED: the request is recorded; the workflow has not opened the Funding yet. */
-    CREATED(Set.of(REFUSED, AWAITING_PAYMENT));
+    CREATED(Set.of(REFUSED, FAILED, AWAITING_PAYMENT));
 
     // Declared after the states they point to: an enum constant can't name a later one.
     private final Set<TopUpState> next;

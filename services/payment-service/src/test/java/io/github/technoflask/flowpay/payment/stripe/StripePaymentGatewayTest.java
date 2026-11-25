@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.payment.stripe;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -15,7 +16,9 @@ import com.stripe.StripeClient;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGatewayRejectedException;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -127,8 +130,61 @@ class StripePaymentGatewayTest {
         assertThat(stripe.getAllServeEvents()).isEmpty();
     }
 
+    /** A cancel Stripe accepts answers with the cancelled PaymentIntent (S-18.10). */
+    @Test
+    void aCancelStripeAcceptsIsCanceled() {
+        stripe.stubFor(
+                post("/v1/payment_intents/pi_3Test/cancel")
+                        .willReturn(json(200, intent("canceled"))));
+
+        assertThat(gateway.cancelPaymentIntent("pi_3Test")).isEqualTo(PaymentStatus.CANCELED);
+    }
+
+    /**
+     * Stripe refuses to cancel a PaymentIntent that succeeded or is processing. That refusal is an
+     * answer: the adapter reads the status it refers to, so a charged card is never cancelled.
+     */
+    @Test
+    void aRefusedCancelAnswersWithTheRealStatus() {
+        stripe.stubFor(
+                post("/v1/payment_intents/pi_3Test/cancel")
+                        .willReturn(
+                                json(
+                                        400,
+                                        """
+                                        {"error": {"type": "invalid_request_error",
+                                         "code": "payment_intent_unexpected_state",
+                                         "message": "This PaymentIntent's status is succeeded"}}
+                                        """)));
+        stripe.stubFor(
+                get("/v1/payment_intents/pi_3Test").willReturn(json(200, intent("succeeded"))));
+
+        assertThat(gateway.cancelPaymentIntent("pi_3Test")).isEqualTo(PaymentStatus.SUCCEEDED);
+    }
+
+    @Test
+    void readsStripesStatusesInOurWords() {
+        stripe.stubFor(
+                get("/v1/payment_intents/pi_3Test").willReturn(json(200, intent("processing"))));
+        assertThat(gateway.paymentStatus("pi_3Test")).isEqualTo(PaymentStatus.PROCESSING);
+
+        stripe.stubFor(
+                get("/v1/payment_intents/pi_3Test")
+                        .willReturn(json(200, intent("requires_action"))));
+        assertThat(gateway.paymentStatus("pi_3Test")).isEqualTo(PaymentStatus.AWAITING_CUSTOMER);
+    }
+
+    private static String intent(String status) {
+        return """
+               {"id": "pi_3Test", "object": "payment_intent", "amount": 50000,
+                "currency": "inr", "status": "%s"}
+               """
+                .formatted(status);
+    }
+
     private StripePaymentGateway gatewayWith(String key) {
-        StripeProperties properties = new StripeProperties(key, stripe.baseUrl());
+        StripeProperties properties =
+                new StripeProperties(key, "", Duration.ofMinutes(5), stripe.baseUrl());
         StripeClient client = new StripeConfiguration().stripeClient(properties);
         return new StripePaymentGateway(client, properties);
     }

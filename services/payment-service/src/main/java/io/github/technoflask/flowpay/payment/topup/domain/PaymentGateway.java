@@ -21,6 +21,34 @@ public interface PaymentGateway {
     PaymentIntent createPaymentIntent(UUID topUpId, Money amount);
 
     /**
+     * Asks the provider to cancel the payment, and answers with its status afterwards (S-18.10).
+     * The provider decides: a payment that already succeeded, or is processing, can't be cancelled,
+     * and the answer says so. Cancelling one that is already cancelled answers {@code CANCELED}.
+     *
+     * @throws PaymentGatewayRejectedException if the provider refused the request itself
+     */
+    PaymentStatus cancelPaymentIntent(String paymentIntentId);
+
+    /**
+     * The payment's status now, from the provider: the truth when a webhook may be lost (S-20.4).
+     *
+     * @throws PaymentGatewayRejectedException if the provider refused the request itself
+     */
+    PaymentStatus paymentStatus(String paymentIntentId);
+
+    /** Where a payment is at the provider, in the words the workflow branches on. */
+    enum PaymentStatus {
+        /** The Customer hasn't paid yet: no card, a declined card, or 3-D Secure pending. */
+        AWAITING_CUSTOMER,
+        /** The provider has the payment but doesn't know the outcome yet. */
+        PROCESSING,
+        /** The card was charged. */
+        SUCCEEDED,
+        /** Cancelled: no card will ever be charged for it. */
+        CANCELED
+    }
+
+    /**
      * @param id the provider's id, {@code pi_…}
      * @param clientSecret what the browser needs to confirm this payment; only for the owning
      *     Customer, and never stored (S-19.8)

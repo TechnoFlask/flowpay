@@ -13,11 +13,14 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivitie
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.AwaitingPayment;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.Failed;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.Refused;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.StartAnswer;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.StillWorking;
+import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentCanceled;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowFailedException;
@@ -27,19 +30,29 @@ import io.temporal.worker.Worker;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * The top-up workflow on Temporal's in-process test server (S-19), driven through {@link
+ * The top-up workflow on Temporal's in-process test server (S-19, S-20), driven through {@link
  * TemporalTopUpSaga} as the request handler drives it. wallet-service, Stripe and the Top-up row
- * are fakes that record what reached them; the workflow, its signal, Update and Query are real.
+ * are fakes that record what reached them; the workflow, its signals, Update, Query and timers are
+ * real. Waiting for the result lets the test server skip time, so the 5-minute window and hours of
+ * polling take milliseconds, and the fakes record the skipped clock to check the schedule.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class TopUpWorkflowTest {
 
     private static final Duration WAIT = Duration.ofSeconds(10);
@@ -55,7 +68,7 @@ class TopUpWorkflowTest {
     void startTemporal() {
         temporal = TestWorkflowEnvironment.newInstance();
         wallet = new FakeWallet();
-        payments = new FakePayments();
+        payments = new FakePayments(temporal::currentTimeMillis);
         topUps = new RecordingTopUps();
         Worker payment = temporal.newWorker(TopUpWorkflow.TASK_QUEUE);
         payment.registerWorkflowImplementationTypes(TopUpWorkflowImpl.class);
@@ -97,6 +110,8 @@ class TopUpWorkflowTest {
 
         assertThat(wallet.fundWallets).containsExactly(new FundWalletRequest(topUp.id()));
         assertThat(topUps.moves).containsExactly("awaitPayment " + pi, "paid", "funded");
+        // Stripe's news is enough: no call back to Stripe.
+        assertThat(payments.cancels).isEmpty();
         // Paid: there is nothing left to confirm.
         assertThat(saga.clientSecret(topUp.id())).isNull();
     }
@@ -164,6 +179,7 @@ class TopUpWorkflowTest {
         TopUpWorkflow workflow = workflow(topUp);
 
         workflow.paymentSucceeded(new PaymentSucceeded("pi_someoneElses"));
+        workflow.paymentCanceled(new PaymentCanceled("pi_someoneElses"));
         assertThat(saga.clientSecret(topUp.id())).isNotNull();
 
         workflow.paymentSucceeded(new PaymentSucceeded(pi));
@@ -196,6 +212,122 @@ class TopUpWorkflowTest {
         assertThat(topUps.moves).doesNotContain("funded");
     }
 
+    /**
+     * Nobody paid: after 5 minutes Stripe is asked to cancel, says cancelled, and only then is the
+     * Funding released (S-18.10). The Top-up ends CANCELLED.
+     */
+    @Test
+    void anUnpaidTopUpIsCancelledAtStripeThenItsFundingReleased() {
+        TopUp topUp = topUp("500.00");
+        long started = temporal.currentTimeMillis();
+        saga.startOrAttach(topUp, WAIT);
+        String pi = FakePayments.paymentIntentId(topUp.id());
+
+        awaitClose(topUp);
+
+        assertThat(payments.cancels).hasSize(1);
+        assertThat(payments.cancels.getFirst().paymentIntentId()).isEqualTo(pi);
+        assertThat(payments.cancels.getFirst().at() - started)
+                .isGreaterThanOrEqualTo(TopUpWorkflowImpl.PAYMENT_WINDOW.toMillis());
+        assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUp.id()));
+        assertThat(topUps.moves).containsExactly("awaitPayment " + pi, "cancel");
+        assertThat(wallet.fundWallets).isEmpty();
+        assertThat(saga.clientSecret(topUp.id())).isNull();
+    }
+
+    /** The webhook never came, but the card was charged: Stripe's answer to the cancel says so. */
+    @Test
+    void aLostSucceededWebhookIsCaughtByTheTimeout() {
+        payments.cancelAnswers.add(PaymentStatus.SUCCEEDED);
+        TopUp topUp = topUp("500.00");
+        saga.startOrAttach(topUp, WAIT);
+        String pi = FakePayments.paymentIntentId(topUp.id());
+
+        awaitClose(topUp);
+
+        assertThat(wallet.fundWallets).containsExactly(new FundWalletRequest(topUp.id()));
+        assertThat(wallet.cancelFundings).isEmpty();
+        assertThat(topUps.moves).containsExactly("awaitPayment " + pi, "paid", "funded");
+    }
+
+    /** Stripe's cancel webhook before the timer is the confirmation: no call to Stripe. */
+    @Test
+    void aCanceledSignalCancelsWithoutAskingStripe() {
+        TopUp topUp = topUp("500.00");
+        saga.startOrAttach(topUp, WAIT);
+        String pi = FakePayments.paymentIntentId(topUp.id());
+
+        workflow(topUp).paymentCanceled(new PaymentCanceled(pi));
+        awaitClose(topUp);
+
+        assertThat(payments.cancels).isEmpty();
+        assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUp.id()));
+        assertThat(topUps.moves).containsExactly("awaitPayment " + pi, "cancel");
+    }
+
+    /**
+     * Stripe refuses the cancel because the payment is processing: ask again after 1, 2, 4 …
+     * minutes, at most an hour apart, alert after the 10th check, and keep going (S-20.4).
+     */
+    @Test
+    void aProcessingPaymentIsPolledWithBackoffAndAlertsAfterTenChecks(CapturedOutput output) {
+        payments.cancelAnswers.add(PaymentStatus.PROCESSING);
+        for (int i = 0; i < 11; i++) {
+            payments.statusAnswers.add(PaymentStatus.PROCESSING);
+        }
+        payments.statusAnswers.add(PaymentStatus.SUCCEEDED);
+        TopUp topUp = topUp("500.00");
+        saga.startOrAttach(topUp, WAIT);
+
+        awaitClose(topUp);
+
+        long cancelledAt = payments.cancels.getFirst().at();
+        List<Long> minutesAfterCancel =
+                payments.statusChecks.stream()
+                        .map(at -> TimeUnit.MILLISECONDS.toMinutes(at - cancelledAt))
+                        .toList();
+        // Waits of 1, 2, 4, 8, 16, 32, then 60 each time.
+        assertThat(minutesAfterCancel)
+                .containsExactly(1L, 3L, 7L, 15L, 31L, 63L, 123L, 183L, 243L, 303L, 363L, 423L);
+        assertThat(output.getAll()).containsOnlyOnce("still processing after 10 checks");
+        assertThat(wallet.fundWallets).hasSize(1);
+        assertThat(topUps.moves).endsWith("paid", "funded");
+    }
+
+    /** A processing payment that fails opens the PaymentIntent again: back to the cancel path. */
+    @Test
+    void aProcessingPaymentThatFailsIsCancelled() {
+        payments.cancelAnswers.add(PaymentStatus.PROCESSING);
+        payments.cancelAnswers.add(PaymentStatus.CANCELED);
+        payments.statusAnswers.add(PaymentStatus.AWAITING_CUSTOMER);
+        TopUp topUp = topUp("500.00");
+        saga.startOrAttach(topUp, WAIT);
+
+        awaitClose(topUp);
+
+        assertThat(payments.cancels).hasSize(2);
+        assertThat(wallet.cancelFundings).hasSize(1);
+        assertThat(topUps.moves).endsWith("cancel");
+    }
+
+    /**
+     * Stripe refuses our request to create the PaymentIntent: release Open Funding's reservation,
+     * then FAILED, and the request handler hears "failed" (S-20.5).
+     */
+    @Test
+    void aPaymentIntentStripeRefusesFailsTheTopUpAndReleasesItsFunding(CapturedOutput output) {
+        payments.refuseToCreate = true;
+        TopUp topUp = topUp("500.00");
+
+        StartAnswer answer = saga.startOrAttach(topUp, WAIT);
+        awaitClose(topUp);
+
+        assertThat(answer).isEqualTo(new Failed());
+        assertThat(wallet.cancelFundings).containsExactly(new CancelFundingRequest(topUp.id()));
+        assertThat(topUps.moves).containsExactly("fail");
+        assertThat(output.getAll()).contains("Stripe refused to create its PaymentIntent");
+    }
+
     private TopUpWorkflow workflow(TopUp topUp) {
         return client.newWorkflowStub(TopUpWorkflow.class, topUp.id().toString());
     }
@@ -218,6 +350,7 @@ class TopUpWorkflowTest {
 
         final List<OpenFundingRequest> openFundings = new CopyOnWriteArrayList<>();
         final List<FundWalletRequest> fundWallets = new CopyOnWriteArrayList<>();
+        final List<CancelFundingRequest> cancelFundings = new CopyOnWriteArrayList<>();
         volatile OpenFundingResult openFundingResult = OpenFundingResult.opened();
         volatile FundWalletResult fundWalletResult = FundWalletResult.completed();
         volatile CountDownLatch openFundingGate = new CountDownLatch(0);
@@ -243,14 +376,28 @@ class TopUpWorkflowTest {
 
         @Override
         public CancelFundingResult cancelFunding(CancelFundingRequest request) {
-            throw new UnsupportedOperationException("not in #51");
+            cancelFundings.add(request);
+            return new CancelFundingResult(CancelFundingResult.Outcome.CANCELLED);
         }
     }
 
-    /** Stripe: one PaymentIntent per top-up id, like Stripe's idempotency key. */
+    /**
+     * Stripe: one PaymentIntent per top-up id, like Stripe's idempotency key. Cancel and status
+     * answer from scripts (cancel defaults to cancelled), and each call records the test server's
+     * clock.
+     */
+    @RequiredArgsConstructor
     static class FakePayments implements PaymentActivities {
 
+        record Cancel(String paymentIntentId, long at) {}
+
         final List<UUID> created = new CopyOnWriteArrayList<>();
+        final List<Cancel> cancels = new CopyOnWriteArrayList<>();
+        final List<Long> statusChecks = new CopyOnWriteArrayList<>();
+        final Queue<PaymentStatus> cancelAnswers = new ConcurrentLinkedQueue<>();
+        final Queue<PaymentStatus> statusAnswers = new ConcurrentLinkedQueue<>();
+        volatile boolean refuseToCreate;
+        private final LongSupplier clock;
 
         static String paymentIntentId(UUID topUpId) {
             return "pi_" + topUpId.toString().replace("-", "");
@@ -262,9 +409,30 @@ class TopUpWorkflowTest {
 
         @Override
         public PaymentIntent createPaymentIntent(UUID topUpId, String amount, String currency) {
+            if (refuseToCreate) {
+                throw ApplicationFailure.newNonRetryableFailure(
+                        "Invalid API Key provided", PaymentActivitiesImpl.PAYMENT_GATEWAY_REJECTED);
+            }
             created.add(topUpId);
             String id = paymentIntentId(topUpId);
             return new PaymentIntent(id, secretOf(id));
+        }
+
+        @Override
+        public PaymentStatus cancelPaymentIntent(String paymentIntentId) {
+            cancels.add(new Cancel(paymentIntentId, clock.getAsLong()));
+            PaymentStatus scripted = cancelAnswers.poll();
+            return scripted != null ? scripted : PaymentStatus.CANCELED;
+        }
+
+        @Override
+        public PaymentStatus paymentStatus(String paymentIntentId) {
+            statusChecks.add(clock.getAsLong());
+            PaymentStatus scripted = statusAnswers.poll();
+            if (scripted == null) {
+                throw new IllegalStateException("No status scripted for check " + statusChecks);
+            }
+            return scripted;
         }
     }
 
@@ -281,6 +449,16 @@ class TopUpWorkflowTest {
         @Override
         public void awaitPayment(UUID topUpId, String paymentIntentId) {
             moves.add("awaitPayment " + paymentIntentId);
+        }
+
+        @Override
+        public void fail(UUID topUpId) {
+            moves.add("fail");
+        }
+
+        @Override
+        public void cancel(UUID topUpId) {
+            moves.add("cancel");
         }
 
         @Override

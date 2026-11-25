@@ -9,11 +9,19 @@ A Customer's payment by card that funds their Wallet. Run as a saga by a Tempora
 _Avoid_: deposit, load, recharge
 
 **Top-up state**:
-Where a Top-up is in its story with the card: Created → Refused, or Awaiting Payment → Paid → Funded. Its Funding's status (Pending, Completed, Declined, Cancelled) is the separate ledger side of the story.
+Where a Top-up is in its story with the card: Created → Refused, Failed, or Awaiting Payment → Paid → Funded, or Awaiting Payment → Cancelled. Its Funding's status (Pending, Completed, Declined, Cancelled) is the separate ledger side of the story.
 
 **Refused (Top-up)**:
 Wallet said no when the Top-up asked to open its Funding (a frozen Wallet, a limit, the Balance Cap), before any card was charged. The reason is Wallet's decline code.
 _Avoid_: Declined (reads as "the card was declined", which leaves a Top-up Awaiting Payment so the Customer can try another card)
+
+**Failed (Top-up)**:
+We couldn't start the payment, for a reason that is ours (Stripe refused our request or our key). No card was charged and the Funding's reservation is released. The Customer sees one code, `PAYMENT_TOP_UP_FAILED`, whatever the cause.
+_Avoid_: Refused (that is Wallet's rules saying no), Cancelled
+
+**Cancelled (Top-up)**:
+Nobody paid within the payment window (5 minutes), or the PaymentIntent was cancelled at Stripe. Stripe confirmed the cancel before the Funding was released, so no card was charged.
+_Avoid_: Expired, Abandoned
 
 **Paid**:
 Stripe charged the card; the Wallet is not credited yet.

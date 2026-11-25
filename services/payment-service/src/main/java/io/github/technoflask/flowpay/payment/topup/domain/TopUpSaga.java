@@ -13,7 +13,7 @@ public interface TopUpSaga {
 
     /**
      * Starts the Top-up's workflow, or attaches to the one already running with its id, and waits
-     * up to {@code wait} for it to have a {@code client_secret} or a refusal.
+     * up to {@code wait} for it to have a {@code client_secret}, a refusal or a failure.
      */
     StartAnswer startOrAttach(TopUp topUp, Duration wait);
 
@@ -23,6 +23,22 @@ public interface TopUpSaga {
      */
     @Nullable String clientSecret(UUID topUpId);
 
+    /**
+     * Gives the Top-up's workflow the provider's news (S-20.1). Safe to repeat: the workflow
+     * ignores a second outcome and a {@code pi_} that isn't its own.
+     *
+     * @return false if no workflow is running for it any more (finished, or past retention)
+     * @throws UnavailableException if the workflow engine can't be reached; worth retrying
+     */
+    boolean tell(UUID topUpId, PaymentEvents.Change change, String paymentIntentId);
+
+    /** The workflow engine can't be reached right now. */
+    class UnavailableException extends RuntimeException {
+        public UnavailableException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     /** What the workflow answered within the wait. */
     sealed interface StartAnswer {}
 
@@ -31,6 +47,9 @@ public interface TopUpSaga {
 
     /** Open Funding refused it, before any PaymentIntent. */
     record Refused(String reason) implements StartAnswer {}
+
+    /** The PaymentIntent couldn't be created; the workflow released the Funding (S-20.5). */
+    record Failed() implements StartAnswer {}
 
     /** No answer within the wait; the workflow carries on. */
     record StillWorking() implements StartAnswer {}

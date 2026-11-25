@@ -37,6 +37,9 @@ flowpay:
     # A test-mode key (sk_test_...) from your own Stripe account, exported in the shell that runs
     # bootRun. Never committed. Unset, the service starts but every top-up fails at the PaymentIntent.
     secret-key: ${STRIPE_SECRET_KEY:}
+    # The signing secret (whsec_...) that `stripe listen --forward-to` prints. Never committed.
+    # Unset, every webhook is answered 500, so Stripe keeps retrying until it is set.
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
 
 ---
 # Service running as a container on the compose network.
@@ -54,3 +57,4 @@ spring:
 flowpay:
   stripe:
     secret-key: ${STRIPE_SECRET_KEY:}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:}

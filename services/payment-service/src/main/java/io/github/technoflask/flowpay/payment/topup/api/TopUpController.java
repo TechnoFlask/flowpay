@@ -38,9 +38,10 @@ class TopUpController {
 
     /**
      * 201 with the Top-up and its {@code client_secret}; 422 when refused, 409 when refused for
-     * having no Wallet (committed, the same on every repeat); 202 with the Top-up when the workflow
-     * hasn't answered in time, to be polled at its {@code Location}. A repeat with the same key
-     * gets the same Top-up and no second payment.
+     * having no Wallet (committed, the same on every repeat); 500 {@code PAYMENT_TOP_UP_FAILED}
+     * when we couldn't create the payment (also the same on every repeat); 202 with the Top-up when
+     * the workflow hasn't answered in time, to be polled at its {@code Location}. A repeat with the
+     * same key gets the same Top-up and no second payment.
      */
     @PostMapping
     ResponseEntity<?> start(
@@ -58,6 +59,10 @@ class TopUpController {
                     TopUpRefusedProblem.status(refused)
                             .location(location)
                             .body(TopUpRefusedProblem.of(refused));
+            case StartTopUp.Failed failed ->
+                    ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                            .location(location)
+                            .body(TopUpFailedProblem.of(failed));
             case StartTopUp.InProgress inProgress ->
                     ResponseEntity.accepted()
                             .location(location)

@@ -17,6 +17,12 @@ public interface TopUpActivities {
     @ActivityMethod(name = "AwaitTopUpPayment")
     void awaitPayment(UUID topUpId, String paymentIntentId);
 
+    @ActivityMethod(name = "MarkTopUpFailed")
+    void fail(UUID topUpId);
+
+    @ActivityMethod(name = "MarkTopUpCancelled")
+    void cancel(UUID topUpId);
+
     @ActivityMethod(name = "MarkTopUpPaid")
     void paid(UUID topUpId);
 

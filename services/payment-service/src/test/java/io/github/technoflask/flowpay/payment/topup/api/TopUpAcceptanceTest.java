@@ -11,6 +11,7 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingResu
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGatewayRejectedException;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
@@ -269,6 +270,48 @@ class TopUpAcceptanceTest {
         assertThat(ashas.get("code")).isNotEqualTo(ravis.get("code"));
     }
 
+    /**
+     * AC: Stripe refuses our request → 500 {@code PAYMENT_TOP_UP_FAILED}, the same on a repeat; the
+     * Funding is released; GET shows FAILED with the code (S-20.5, S-20.6).
+     */
+    @Test
+    void aPaymentWeCantCreateFailsTheTopUpAndReleasesItsFunding() {
+        String key = newKey();
+
+        Response failed = post(asha, key, FakeGateway.REFUSED_AMOUNT);
+
+        assertThat(failed.status()).isEqualTo(500);
+        JsonNode problem = json(failed);
+        assertThat(problem.get("code").asString()).isEqualTo("PAYMENT_TOP_UP_FAILED");
+        assertThat(problem.get("detail").asString()).contains("no card was charged");
+        String id = problem.get("topUpId").asString();
+        assertThat(failed.headers().getLocation()).hasToString("/v1/top-ups/" + id);
+        // contains, not exactly: the test server is shared, and another test skipping time
+        // cancels the unpaid Top-ups earlier tests left behind.
+        assertThat(wallet.cancelFundings).contains(new CancelFundingRequest(UUID.fromString(id)));
+
+        JsonNode read = json(get(asha, id));
+        assertThat(read.get("state").asString()).isEqualTo("FAILED");
+        assertThat(read.get("failureCode").asString()).isEqualTo("PAYMENT_TOP_UP_FAILED");
+
+        Response again = post(asha, key, FakeGateway.REFUSED_AMOUNT);
+        assertThat(again.status()).isEqualTo(500);
+        assertThat(json(again).get("topUpId").asString()).isEqualTo(id);
+    }
+
+    /** AC: nobody pays → after the window the Top-up is CANCELLED and its Funding released. */
+    @Test
+    void anUnpaidTopUpEndsCancelledWithItsFundingReleased() {
+        String id = json(post(asha, newKey(), "500")).get("id").asString();
+
+        // Waiting on the result lets the test server skip the 5 minutes.
+        temporal.newUntypedWorkflowStub(id).getResult(Void.class);
+
+        assertThat(json(get(asha, id)).get("state").asString()).isEqualTo("CANCELLED");
+        assertThat(json(get(asha, id)).get("clientSecret").isNull()).isTrue();
+        assertThat(wallet.cancelFundings).contains(new CancelFundingRequest(UUID.fromString(id)));
+    }
+
     private JsonNode poll(UUID caller, String id, String state, Duration within)
             throws InterruptedException {
         long deadline = System.nanoTime() + within.toNanos();
@@ -347,6 +390,7 @@ class TopUpAcceptanceTest {
         private final ConcurrentHashMap<UUID, CountDownLatch> holds = new ConcurrentHashMap<>();
         private final List<OpenFundingRequest> openFundings = new CopyOnWriteArrayList<>();
         final List<FundWalletRequest> fundWallets = new CopyOnWriteArrayList<>();
+        final List<CancelFundingRequest> cancelFundings = new CopyOnWriteArrayList<>();
 
         void refuse(UUID customerId, String code) {
             refusals.put(customerId, code);
@@ -390,12 +434,19 @@ class TopUpAcceptanceTest {
 
         @Override
         public CancelFundingResult cancelFunding(CancelFundingRequest request) {
-            throw new UnsupportedOperationException("not in #51");
+            cancelFundings.add(request);
+            return new CancelFundingResult(CancelFundingResult.Outcome.CANCELLED);
         }
     }
 
-    /** Stripe: one PaymentIntent per top-up id, counted. */
+    /**
+     * Stripe: one PaymentIntent per top-up id, counted. Refuses to create one for {@value
+     * #REFUSED_AMOUNT}, as Stripe refuses a request it can't accept; cancels whatever it is asked
+     * to.
+     */
     static class FakeGateway implements PaymentGateway {
+
+        static final String REFUSED_AMOUNT = "666.00";
 
         private final List<UUID> created = new CopyOnWriteArrayList<>();
 
@@ -413,9 +464,22 @@ class TopUpAcceptanceTest {
 
         @Override
         public PaymentIntent createPaymentIntent(UUID topUpId, Money amount) {
+            if (amount.toPlainString().equals(REFUSED_AMOUNT)) {
+                throw new PaymentGatewayRejectedException("Invalid API Key provided", null);
+            }
             created.add(topUpId);
             return new PaymentIntent(
                     paymentIntentId(topUpId.toString()), secretOf(topUpId.toString()));
+        }
+
+        @Override
+        public PaymentStatus cancelPaymentIntent(String paymentIntentId) {
+            return PaymentStatus.CANCELED;
+        }
+
+        @Override
+        public PaymentStatus paymentStatus(String paymentIntentId) {
+            return PaymentStatus.AWAITING_CUSTOMER;
         }
     }
 }

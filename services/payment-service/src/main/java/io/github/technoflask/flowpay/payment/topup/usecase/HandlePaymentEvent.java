@@ -1,0 +1,168 @@
+package io.github.technoflask.flowpay.payment.topup.usecase;
+
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.Change;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.OtherEvent;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.PaymentChanged;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.PaymentEvent;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
+import io.github.technoflask.flowpay.payment.topup.persistence.PaymentEventLog;
+import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
+import io.github.technoflask.flowpay.platform.Alerts;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
+import java.time.Clock;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+
+/**
+ * What a verified webhook means for its Top-up (S-16.10, S-16.11, S-20.1, S-20.2, S-20.8). The
+ * handler stays thin: check the event against our row, pass the news to the workflow, log it. Every
+ * outcome here is answered 200; only {@link TopUpSaga.UnavailableException} (Temporal can't be
+ * reached) escapes, so Stripe retries.
+ *
+ * <ol>
+ *   <li>Not a payment change (refunds, disputes until #53/#54) → logged, nothing else.
+ *   <li>No Top-up for it → logged; nothing to do.
+ *   <li>Doesn't match the Top-up ({@code pi_}, amount or currency) → not signalled; a human is
+ *       alerted with the references. Nothing automatic can fix it.
+ *   <li>Matches → signal the workflow. If it has closed already, the row must agree with the news;
+ *       if it contradicts it, alert.
+ * </ol>
+ *
+ * <p>The log is written after the signal: if writing it fails, Stripe retries, and the repeated
+ * signal is a no-op.
+ */
+@Service
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
+public class HandlePaymentEvent {
+
+    /** Final states that agree with each piece of news, for a workflow that has closed. */
+    private static final Set<TopUpState> AGREES_WITH_SUCCEEDED =
+            Set.of(TopUpState.PAID, TopUpState.FUNDED);
+
+    private static final Set<TopUpState> AGREES_WITH_CANCELED = Set.of(TopUpState.CANCELLED);
+
+    private final TopUpRepository topUps;
+    private final TopUpSaga saga;
+    private final PaymentEventLog eventLog;
+    private final Clock clock;
+
+    /** What was done with an event; also its {@code outcome} in the event log. */
+    public enum Outcome {
+        SIGNALLED,
+        IGNORED,
+        UNKNOWN_TOP_UP,
+        MISMATCH,
+        /** The workflow had closed; the row agrees with the news. */
+        LATE,
+        /** The workflow had closed; the row contradicts the news. */
+        CONTRADICTS
+    }
+
+    /**
+     * @throws TopUpSaga.UnavailableException if the workflow engine can't be reached
+     */
+    public Outcome handle(PaymentEvent event) {
+        return switch (event) {
+            case OtherEvent other -> {
+                log.info("Stripe event {} ({}) has no handler yet", other.eventId(), other.type());
+                yield logged(
+                        other.eventId(),
+                        other.type(),
+                        other.paymentIntentId(),
+                        null,
+                        Outcome.IGNORED);
+            }
+            case PaymentChanged changed ->
+                    logged(
+                            changed.eventId(),
+                            changed.type(),
+                            changed.paymentIntentId(),
+                            changed.topUpId(),
+                            handle(changed));
+        };
+    }
+
+    private Outcome handle(PaymentChanged event) {
+        UUID topUpId = event.topUpId();
+        Optional<TopUp> found = topUpId == null ? Optional.empty() : topUps.find(topUpId);
+        if (found.isEmpty()) {
+            log.warn(
+                    "Stripe event {} for {} names no Top-up of ours (top_up_id {})",
+                    event.eventId(),
+                    event.paymentIntentId(),
+                    topUpId);
+            return Outcome.UNKNOWN_TOP_UP;
+        }
+        TopUp topUp = found.get();
+        if (!matches(topUp, event)) {
+            log.error(
+                    Alerts.ALERT,
+                    "Stripe event {} ({}) contradicts Top-up {}: expected {} for {}, received"
+                            + " {} for {}. Not signalled; check the PaymentIntent in Stripe",
+                    event.eventId(),
+                    event.type(),
+                    topUp.id(),
+                    topUp.amount(),
+                    topUp.paymentIntentId(),
+                    event.amountAsSent(),
+                    event.paymentIntentId());
+            return Outcome.MISMATCH;
+        }
+        if (saga.tell(topUp.id(), event.change(), event.paymentIntentId())) {
+            return Outcome.SIGNALLED;
+        }
+        return afterTheWorkflow(topUp, event);
+    }
+
+    /** The PaymentIntent is the one we recorded, for exactly the Top-up's amount and currency. */
+    private static boolean matches(TopUp topUp, PaymentChanged event) {
+        return Objects.equals(topUp.paymentIntentId(), event.paymentIntentId())
+                && topUp.amount().equals(event.amount());
+    }
+
+    /** A late event: the workflow closed, so the row has the final word. Re-read it. */
+    private Outcome afterTheWorkflow(TopUp topUp, PaymentChanged event) {
+        TopUpState state = topUps.find(topUp.id()).map(TopUp::state).orElse(topUp.state());
+        Set<TopUpState> agreeing =
+                event.change() == Change.SUCCEEDED ? AGREES_WITH_SUCCEEDED : AGREES_WITH_CANCELED;
+        if (agreeing.contains(state)) {
+            log.info(
+                    "Stripe event {} arrived after Top-up {} closed {}; consistent",
+                    event.eventId(),
+                    topUp.id(),
+                    state);
+            return Outcome.LATE;
+        }
+        log.error(
+                Alerts.ALERT,
+                "Stripe event {} says {} {} but Top-up {} closed {}. Check the PaymentIntent in"
+                        + " Stripe against the Wallet",
+                event.eventId(),
+                event.paymentIntentId(),
+                event.change(),
+                topUp.id(),
+                state);
+        return Outcome.CONTRADICTS;
+    }
+
+    private Outcome logged(
+            String eventId,
+            String type,
+            @Nullable String paymentIntentId,
+            @Nullable UUID topUpId,
+            Outcome outcome) {
+        eventLog.record(
+                eventId, type, paymentIntentId, topUpId, outcome.name(), Timestamps.now(clock));
+        return outcome;
+    }
+}

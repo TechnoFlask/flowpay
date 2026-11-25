@@ -9,12 +9,14 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.impl.DSL;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
@@ -75,6 +77,23 @@ public class TopUpRepository {
         return dsl.selectFrom(TOP_UP)
                 .where(TOP_UP.PAYMENT_INTENT_ID.eq(paymentIntentId))
                 .fetchOptional(TopUpRepository::row);
+    }
+
+    /**
+     * A keyset page of the Top-ups created in {@code [from, to)}, ordered by id (the
+     * reconciliation, S-24.4). Filtered by time, paged by id: correct whatever order the ids have.
+     *
+     * @param after the last id of the previous page; null for the first
+     */
+    public List<TopUp> findCreatedBetween(
+            Instant from, Instant to, @Nullable UUID after, int limit) {
+        return dsl.selectFrom(TOP_UP)
+                .where(TOP_UP.CREATED_AT.ge(Timestamps.toColumn(from)))
+                .and(TOP_UP.CREATED_AT.lt(Timestamps.toColumn(to)))
+                .and(after == null ? DSL.noCondition() : TOP_UP.ID.gt(after))
+                .orderBy(TOP_UP.ID)
+                .limit(limit)
+                .fetch(TopUpRepository::row);
     }
 
     /**

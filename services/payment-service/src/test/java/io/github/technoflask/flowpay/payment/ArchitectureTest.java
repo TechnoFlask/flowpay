@@ -19,7 +19,8 @@ class ArchitectureTest {
     /**
      * A feature never reads another feature's tables (ADR-0005): only {@code topup} touches the
      * generated {@code top_up} and {@code payment_event} tables, only {@code dispute} the {@code
-     * dispute} one. Others go through the owner's repository or use cases.
+     * dispute} one, only {@code reconciliation} its {@code reconciliation_*} ones. Others go
+     * through the owner's repository, use cases or ports.
      */
     @ArchTest static final ArchRule onlyTopUpReadsTopUpTable = ownTableOnly("topup", "TopUp");
 
@@ -28,6 +29,10 @@ class ArchitectureTest {
 
     @ArchTest
     static final ArchRule onlyDisputeReadsDisputeTable = ownTableOnly("dispute", "Dispute");
+
+    @ArchTest
+    static final ArchRule onlyReconciliationReadsItsTables =
+            ownTableOnly("reconciliation", "Reconciliation(Run|Fee|Finding)");
 
     private static ArchRule ownTableOnly(String feature, String table) {
         return noClasses()

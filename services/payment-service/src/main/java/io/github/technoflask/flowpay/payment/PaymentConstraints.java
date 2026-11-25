@@ -52,7 +52,23 @@ public class PaymentConstraints {
                     entry("ck_dispute_status", INVARIANT_BREACH),
                     entry("ck_dispute_closed", INVARIANT_BREACH),
                     entry("ck_dispute_inquiry_shortfall", INVARIANT_BREACH),
-                    entry("uq_top_up_id_payment_intent_currency", INVARIANT_BREACH));
+                    entry("uq_top_up_id_payment_intent_currency", INVARIANT_BREACH),
+                    // M3 (V8): the reconciliation. Never raised: inserted ON CONFLICT DO
+                    // NOTHING, the finding ON CONFLICT DO UPDATE (S-24.6).
+                    entry("pk_reconciliation_run", EXPECTED),
+                    entry("pk_reconciliation_fee", EXPECTED),
+                    entry("pk_reconciliation_finding", EXPECTED),
+                    entry("ck_reconciliation_run_look", INVARIANT_BREACH),
+                    entry("ck_reconciliation_run_finished", INVARIANT_BREACH),
+                    entry("ck_reconciliation_run_counts", INVARIANT_BREACH),
+                    entry("fk_reconciliation_fee_run", INVARIANT_BREACH),
+                    entry("ck_reconciliation_fee_currency", INVARIANT_BREACH),
+                    entry("fk_reconciliation_finding_run", INVARIANT_BREACH),
+                    entry("ck_reconciliation_finding_reference", INVARIANT_BREACH),
+                    entry("ck_reconciliation_finding_kind", INVARIANT_BREACH),
+                    entry("ck_reconciliation_finding_status", INVARIANT_BREACH),
+                    entry("ck_reconciliation_finding_cleared", INVARIANT_BREACH),
+                    entry("ck_reconciliation_finding_resolved", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

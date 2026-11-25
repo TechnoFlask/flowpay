@@ -5,3 +5,8 @@ spring:
     # Each test context runs Temporal's in-process test server instead of reaching a real one.
     test-server:
       enabled: true
+
+flowpay:
+  reconciliation:
+    # The in-process test server has no Schedules; tests start the workflows themselves.
+    schedule-enabled: false

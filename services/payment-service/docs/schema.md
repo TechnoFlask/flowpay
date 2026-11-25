@@ -44,6 +44,20 @@ Designed in the #54 session (S-22). The migration is [V6__dispute.sql](../src/ma
 - Every write is guarded: the insert by `ON CONFLICT DO NOTHING`, a status change by `WHERE status = :from`, the shortfall by `WHERE shortfall IS NULL`.
 - Dispute events come on their own webhook endpoint (`/webhooks/stripe/disputes`, its own signing secret) and are logged in `payment_event` like the rest. [V7__dispute_webhook.sql](../src/main/resources/db/migration/V7__dispute_webhook.sql) adds two outcomes: `MISROUTED` (an event ticked on the wrong endpoint in Stripe's dashboard; each endpoint alerts on the other's types) and `UNKNOWN_STATUS` (a dispute status the mapping doesn't know; alerted, never guessed).
 
+## M3: Reconciliation (#55)
+
+Designed in the #55 session (S-24). The migration is [V8__reconciliation.sql](../src/main/resources/db/migration/V8__reconciliation.sql).
+
+| Table | Holds |
+|---|---|
+| `reconciliation_run` | One row per run of a day: the India calendar `day`, its `look` (FIRST or SECOND), when it started and finished, and its counts. Finished means the whole day was compared and its findings cleared; the newest finished day feeds the dead man's switch metric. |
+| `reconciliation_fee` | Stripe's fees on the lines a run read, per balance currency, in minor units. Information only (S-24.5). |
+| `reconciliation_finding` | One row per disagreement, keyed by `(day, reference, kind)`: what each side says, whether it is only `in_flight`, its `status`, and the run that last saw it. |
+
+- A run upserts each finding it sees (`ON CONFLICT DO UPDATE`): the detail and `last_run_id` are refreshed, a CLEARED one is OPEN again, a RESOLVED one stays RESOLVED. At the end, in one transaction, it marks CLEARED the day's OPEN findings with another `last_run_id`, then finishes the run. A run that dies before the end clears nothing.
+- RESOLVED (with `resolved_at` and `resolution`) is written by a human, by hand: `payment_app` has no grant for those columns.
+- `ix_top_up_created_at` and `ix_dispute_opened_at` serve the us → Stripe pass, which walks a day's Top-ups and Disputes in keyset pages by id.
+
 ## Constraint registry (ADR-0007)
 
 Registered in `PaymentConstraints`.
@@ -77,6 +91,20 @@ Registered in `PaymentConstraints`.
 | `ck_dispute_closed` | Invariant breach | WON, LOST or DROPPED without a closing time, or one on an open dispute | 500, alert |
 | `ck_dispute_inquiry_shortfall` | Invariant breach | A shortfall on an inquiry, which is never held | 500, alert |
 | `uq_top_up_id_payment_intent_currency` | Invariant breach | Never: `id` alone is already unique | 500, alert |
+| `pk_reconciliation_run` | Expected | A retried start activity | `ON CONFLICT DO NOTHING` |
+| `pk_reconciliation_fee` | Expected | A retried finish activity | `ON CONFLICT DO NOTHING` |
+| `pk_reconciliation_finding` | Expected | The same disagreement found again | `ON CONFLICT DO UPDATE`: one row per disagreement (S-24.6) |
+| `ck_reconciliation_run_look` | Invariant breach | A look the schema doesn't know | Activity fails; Temporal retries, then the run alerts |
+| `ck_reconciliation_run_finished` | Invariant breach | Counts without a finish, or a finish without counts | Activity fails; the run alerts |
+| `ck_reconciliation_run_counts` | Invariant breach | A negative count | Activity fails; the run alerts |
+| `fk_reconciliation_fee_run` | Invariant breach | Fees for a run that doesn't exist | Activity fails; the run alerts |
+| `ck_reconciliation_fee_currency` | Invariant breach | A balance currency that isn't Stripe's 3 lowercase letters | Activity fails; the run alerts |
+| `fk_reconciliation_finding_run` | Invariant breach | A finding naming a run that doesn't exist | Activity fails; the run alerts |
+| `ck_reconciliation_finding_reference` | Invariant breach | An id that isn't 1–255 characters | Activity fails; the run alerts |
+| `ck_reconciliation_finding_kind` | Invariant breach | A kind the schema doesn't know | Activity fails; the run alerts |
+| `ck_reconciliation_finding_status` | Invariant breach | A status the schema doesn't know | Activity fails; the run alerts |
+| `ck_reconciliation_finding_cleared` | Invariant breach | CLEARED without a time, or a time on another status | Activity fails; the run alerts |
+| `ck_reconciliation_finding_resolved` | Invariant breach | RESOLVED without a time and a note, or one on another status | Refused, for the human writing it by hand |
 
 ## Grants
 
@@ -85,3 +113,6 @@ Registered in `PaymentConstraints`.
 | `top_up` | SELECT, INSERT; UPDATE (`state`, `wallet_decline_reason`, `payment_intent_id`, `refund_id`, `updated_at`) |
 | `payment_event` | SELECT, INSERT |
 | `dispute` | SELECT, INSERT; UPDATE (`status`, `shortfall`, `closed_at`, `updated_at`) |
+| `reconciliation_run` | SELECT, INSERT; UPDATE (`finished_at`, `stripe_lines`, `records_checked`, `open_findings`) |
+| `reconciliation_fee` | SELECT, INSERT |
+| `reconciliation_finding` | SELECT, INSERT; UPDATE (`in_flight`, `detail`, `status`, `last_run_id`, `cleared_at`, `updated_at`) |

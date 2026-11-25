@@ -23,9 +23,10 @@ import org.springframework.stereotype.Repository;
 /**
  * Reads and writes {@code ledger_account}. Saves are explicit (ADR-0008).
  *
- * <p>The insert has no {@code ON CONFLICT}: a second Main Balance for a Wallet ({@code
- * uq_ledger_account_main_balance}) is an Invariant breach, not an outcome. Provisioning only opens
- * one after inserting the Wallet itself, which is what guards against a second.
+ * <p>The insert has no {@code ON CONFLICT}: a second Main Balance or Disputed account for a Wallet
+ * ({@code uq_ledger_account_main_balance}, {@code uq_ledger_account_disputed}) is an Invariant
+ * breach, not an outcome. Provisioning only opens them after inserting the Wallet itself, which is
+ * what guards against a second.
  */
 @Repository
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -46,15 +47,24 @@ public class LedgerAccountRepository {
 
     /** The Wallet's Main Balance, unlocked; empty only if the Wallet does not exist. */
     public Optional<LedgerAccount> findMainBalance(UUID walletId) {
+        return findCustomerAccount(walletId, LedgerAccountKind.MAIN_BALANCE);
+    }
+
+    /** The Wallet's Disputed account, unlocked; empty only if the Wallet does not exist. */
+    public Optional<LedgerAccount> findDisputed(UUID walletId) {
+        return findCustomerAccount(walletId, LedgerAccountKind.DISPUTED);
+    }
+
+    private Optional<LedgerAccount> findCustomerAccount(UUID walletId, LedgerAccountKind kind) {
         return dsl.selectFrom(LEDGER_ACCOUNT)
                 .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
-                .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.MAIN_BALANCE.name()))
+                .and(LEDGER_ACCOUNT.KIND.eq(kind.name()))
                 .fetchOptional(LedgerAccountRepository::account);
     }
 
     /**
-     * The ids of every Customer Ledger Account of the Wallet (its Main Balance, and M3's Pots),
-     * unlocked: to pass all of them to one lock.
+     * The ids of every Customer Ledger Account of the Wallet (its Main Balance and Disputed
+     * account), unlocked: to pass all of them to one lock.
      */
     public List<UUID> findCustomerAccountIds(UUID walletId) {
         return dsl.select(LEDGER_ACCOUNT.ID)

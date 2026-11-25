@@ -66,6 +66,50 @@ class ActivityItemTest {
         assertThatNullPointerException().isThrownBy(() -> ActivityItem.received(ID, TEN, null, AT));
     }
 
+    /** A hold goes OUT and follows its dispute; the money coming back on a win goes IN. */
+    @Test
+    void aDisputeHoldNamesItsTopUpAndFollowsItsDispute() {
+        UUID funding = UUID.randomUUID();
+        ActivityItem hold =
+                ActivityItem.disputeHold(ID, TEN, ActivityItem.Status.LOST, funding, AT);
+        ActivityItem back = ActivityItem.disputeRelease(ID, TEN, funding, AT);
+
+        assertThat(hold.kind()).isEqualTo(ActivityItem.Kind.DISPUTE_HOLD);
+        assertThat(hold.direction()).isEqualTo(ActivityItem.Direction.OUT);
+        assertThat(hold.fundingId()).isEqualTo(funding);
+        assertThat(back.direction()).isEqualTo(ActivityItem.Direction.IN);
+        assertThat(back.status()).isEqualTo(ActivityItem.Status.COMPLETED);
+        assertThat(back.fundingId()).isEqualTo(funding);
+    }
+
+    /** HELD, RELEASED and LOST are a hold's own, and only a hold names a Funding. */
+    @Test
+    void holdStatusesAndTheFundingIdBelongToAHold() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(
+                        () ->
+                                ActivityItem.disputeHold(
+                                        ID, TEN, ActivityItem.Status.COMPLETED, ID, AT));
+        assertThatIllegalArgumentException()
+                .isThrownBy(
+                        () -> ActivityItem.funding(ID, TEN, ActivityItem.Status.HELD, null, AT));
+        assertThatIllegalArgumentException()
+                .isThrownBy(
+                        () ->
+                                new ActivityItem(
+                                        ID,
+                                        ActivityItem.Kind.FUNDING,
+                                        ActivityItem.Direction.IN,
+                                        TEN,
+                                        ActivityItem.Status.COMPLETED,
+                                        null,
+                                        null,
+                                        AT,
+                                        ID));
+        assertThatNullPointerException()
+                .isThrownBy(() -> ActivityItem.disputeRelease(ID, TEN, null, AT));
+    }
+
     @Test
     void theAmountIsPositive() {
         assertThatIllegalArgumentException()

@@ -138,7 +138,24 @@ class ProvisionWalletTest {
         assertThat(main.currency()).isEqualTo(Currency.INR);
         assertThat(main.balance()).isEqualTo(Money.zero(Currency.INR));
         assertThat(main.createdAt()).isEqualTo(wallet.provisionedAt());
-        assertThat(ledgerAccountCount(wallet.id())).isEqualTo(1);
+    }
+
+    /** Beside the Main Balance, an empty Disputed account; those two and nothing else. */
+    @Test
+    void opensTheWalletsEmptyDisputedAccount() {
+        UUID customer = UUID.randomUUID();
+
+        Wallet wallet = ((ProvisionWallet.Provisioned) provision(customer)).wallet();
+
+        var disputed =
+                dsl.selectFrom(LEDGER_ACCOUNT)
+                        .where(LEDGER_ACCOUNT.WALLET_ID.eq(wallet.id()))
+                        .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.DISPUTED.name()))
+                        .fetchSingle();
+        assertThat(disputed.getCurrency()).isEqualTo(Currency.INR.name());
+        assertThat(disputed.getBalance()).isEqualByComparingTo("0");
+        assertThat(disputed.getCreatedAt().toInstant()).isEqualTo(wallet.provisionedAt());
+        assertThat(ledgerAccountCount(wallet.id())).isEqualTo(2);
     }
 
     /**
@@ -176,7 +193,7 @@ class ProvisionWalletTest {
         UUID walletId = wallets.findByCustomer(customer).orElseThrow().id();
         assertThat(events(walletId)).hasSize(1);
         assertThat(handleCount(walletId)).isEqualTo(1);
-        assertThat(ledgerAccountCount(walletId)).isEqualTo(1);
+        assertThat(ledgerAccountCount(walletId)).isEqualTo(2);
     }
 
     @Test
@@ -243,7 +260,7 @@ class ProvisionWalletTest {
         assertThat(walletCount(customer)).isEqualTo(1);
         UUID walletId = wallets.findByCustomer(customer).orElseThrow().id();
         assertThat(events(walletId)).hasSize(1);
-        assertThat(ledgerAccountCount(walletId)).isEqualTo(1);
+        assertThat(ledgerAccountCount(walletId)).isEqualTo(2);
     }
 
     /** Handles outlive a test, so a scripted one must be new. */

@@ -2,6 +2,8 @@ package io.github.technoflask.flowpay.platform;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
+import io.github.technoflask.flowpay.platform.authz.Ops;
+import io.github.technoflask.flowpay.platform.authz.OpsGate;
 import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
 import io.micrometer.tracing.Tracer;
 import io.opentelemetry.api.OpenTelemetry;
@@ -41,6 +43,8 @@ import org.springframework.security.oauth2.server.resource.web.access.BearerToke
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
@@ -68,7 +72,8 @@ public class PlatformAutoConfiguration {
     @Bean
     SecurityFilterChain platformSecurityFilterChain(
             HttpSecurity http,
-            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver)
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver,
+            ObjectProvider<OpsGate> opsGate)
             throws Exception {
         // The bearer handlers set the status and the RFC 6750 WWW-Authenticate header but write no
         // body. The MVC exception resolver then writes it through PlatformExceptionHandler, so
@@ -80,10 +85,22 @@ public class PlatformAutoConfiguration {
                     bearerEntryPoint.commence(request, response, exception);
                     exceptionResolver.resolveException(request, response, null, exception);
                 };
+        // ADR-0010's outer layer: one rule gates every ops endpoint before a controller runs, so
+        // an ops use case that forgot its policy check is still guarded. Its refusal is audited
+        // and answered with the service's code, like the policy's own.
+        RequestMatcher opsPaths =
+                PathPatternRequestMatcher.withDefaults().matcher(Ops.PATH_PREFIX + "/**");
+        String opsDeniedCode =
+                opsGate.getIfAvailable(() -> new OpsGate(PlatformProblems.ACCESS_DENIED))
+                        .deniedCode();
         AccessDeniedHandler accessDenied =
                 (request, response, exception) -> {
                     bearerAccessDenied.handle(request, response, exception);
-                    exceptionResolver.resolveException(request, response, null, exception);
+                    Exception answered =
+                            opsPaths.matches(request)
+                                    ? Authorizer.denyOpsPath(opsDeniedCode)
+                                    : exception;
+                    exceptionResolver.resolveException(request, response, null, answered);
                 };
 
         return http.authorizeHttpRequests(
@@ -91,6 +108,8 @@ public class PlatformAutoConfiguration {
                                 requests.requestMatchers(
                                                 "/actuator/health", "/actuator/health/**", "/error")
                                         .permitAll()
+                                        .requestMatchers(opsPaths)
+                                        .hasRole(Ops.ROLE)
                                         .anyRequest()
                                         .authenticated())
                 .oauth2ResourceServer(

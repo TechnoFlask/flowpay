@@ -36,7 +36,8 @@ class ArchitectureTest {
                             "io.github.technoflask.flowpay.wallet.funding..",
                             "io.github.technoflask.flowpay.wallet.transfer..",
                             "io.github.technoflask.flowpay.wallet.limit..",
-                            "io.github.technoflask.flowpay.wallet.activity..")
+                            "io.github.technoflask.flowpay.wallet.activity..",
+                            "io.github.technoflask.flowpay.wallet.dispute..")
                     .because("the ledger is independent of the features that use it (ADR-0006)");
 
     /**
@@ -54,15 +55,16 @@ class ArchitectureTest {
                             "io.github.technoflask.flowpay.wallet.wallet..",
                             "io.github.technoflask.flowpay.wallet.funding..",
                             "io.github.technoflask.flowpay.wallet.transfer..",
-                            "io.github.technoflask.flowpay.wallet.activity..")
+                            "io.github.technoflask.flowpay.wallet.activity..",
+                            "io.github.technoflask.flowpay.wallet.dispute..")
                     .because("features depend on their Limits, not the other way round");
 
     /**
      * Activity reads money movements only through its {@code ActivitySource} port, which each
      * feature implements: it never sees their tables, statuses or decline rules. It may use {@code
      * wallet} (to find the caller's Wallet, and its {@code Handle}, {@code MoneyResponse} and
-     * not-provisioned problem), as every money feature does. A denylist: a new money feature (Pots
-     * in M3) is added here.
+     * not-provisioned problem), as every money feature does. A denylist: a new money feature is
+     * added here.
      */
     @ArchTest
     static final ArchRule activityKnowsNoMoneyFeature =
@@ -74,6 +76,7 @@ class ArchitectureTest {
                     .resideInAnyPackage(
                             "io.github.technoflask.flowpay.wallet.funding..",
                             "io.github.technoflask.flowpay.wallet.transfer..",
+                            "io.github.technoflask.flowpay.wallet.dispute..",
                             "io.github.technoflask.flowpay.wallet.ledger..",
                             "io.github.technoflask.flowpay.wallet.limit..",
                             "io.github.technoflask.flowpay.wallet.jooq..")
@@ -90,6 +93,9 @@ class ArchitectureTest {
 
     @ArchTest
     static final ArchRule onlyFundingReadsFundingTable = ownTableOnly("funding", "Funding");
+
+    @ArchTest
+    static final ArchRule onlyDisputeReadsDisputeHoldTable = ownTableOnly("dispute", "DisputeHold");
 
     private static ArchRule ownTableOnly(String feature, String table) {
         return noClasses()

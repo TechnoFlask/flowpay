@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.MutableClock;
+import io.github.technoflask.flowpay.wallet.TestDisputes;
 import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
@@ -48,6 +49,7 @@ class SendTransferLimitsTest {
 
     @Autowired private SendTransfer sendTransfer;
     @Autowired private TestFundings testFundings;
+    @Autowired private TestDisputes disputes;
     @Autowired private FundingRepository fundings;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
@@ -172,6 +174,23 @@ class SendTransferLimitsTest {
 
         fundings.settle(pending.cancel(Timestamps.now(clock)));
         completed(send(sender, recipient, "1.01"));
+    }
+
+    /**
+     * Money a dispute holds back is still the Customer's, so it fills the Balance Cap like the Main
+     * Balance does: moving it out of the Main Balance makes no new room.
+     */
+    @Test
+    void theRecipientsDisputedMoneyCountsTowardsTheirBalanceCap() {
+        Wallet recipient = funded("199999");
+        disputes.hold(recipient.id(), inr("150000"));
+        Wallet sender = funded("10");
+
+        Transfer over = declined(send(sender, recipient, "1.01"));
+        assertThat(over.declineReason()).isEqualTo(WALLET_BALANCE_CAP_EXCEEDED);
+        assertThat(over.limitValue()).isEqualTo(inr("200000.00"));
+
+        completed(send(sender, recipient, "1"));
     }
 
     private static void assertRecipientSideIsHidden(Transfer declined) {

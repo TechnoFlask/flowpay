@@ -75,8 +75,18 @@ public interface PaymentEvents {
     }
 
     /**
-     * Any other event: a pending refund (no outcome yet), disputes until #54 gives them a meaning,
-     * or a type we never subscribed to. Logged and answered 200.
+     * An event the dispute endpoint handles, sent here because the provider's dashboard ticks it on
+     * the wrong endpoint. Not handled here; a human fixes the subscription, or the dispute would
+     * never start its workflow.
+     *
+     * @param paymentIntentId the {@code pi_} it refers to, if it names one
+     */
+    record MisroutedEvent(String eventId, String type, @Nullable String paymentIntentId)
+            implements PaymentEvent {}
+
+    /**
+     * Any other event: a pending refund (no outcome yet), or a type we don't handle. Logged and
+     * answered 200.
      *
      * @param paymentIntentId the {@code pi_} it refers to, if it names one
      */

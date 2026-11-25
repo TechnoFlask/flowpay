@@ -40,6 +40,9 @@ flowpay:
     # The signing secret (whsec_...) that `stripe listen --forward-to` prints. Never committed.
     # Unset, every webhook is answered 500, so Stripe keeps retrying until it is set.
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    # The dispute endpoint's (/webhooks/stripe/disputes) signing secret. `stripe listen` signs every
+    # forward with the one secret it prints, so locally it is the same value as the one above.
+    dispute-webhook-secret: ${STRIPE_DISPUTE_WEBHOOK_SECRET:}
 
 ---
 # Service running as a container on the compose network.
@@ -58,3 +61,4 @@ flowpay:
   stripe:
     secret-key: ${STRIPE_SECRET_KEY:}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    dispute-webhook-secret: ${STRIPE_DISPUTE_WEBHOOK_SECRET:}

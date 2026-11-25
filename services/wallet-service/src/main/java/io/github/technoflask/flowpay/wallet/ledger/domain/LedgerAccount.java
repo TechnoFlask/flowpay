@@ -38,9 +38,19 @@ public record LedgerAccount(
 
     /** A Wallet's new, empty Main Balance; it has its identity before it is saved (ADR-0005). */
     public static LedgerAccount openMainBalance(UUID walletId, Currency currency, Instant now) {
+        return openEmpty(LedgerAccountKind.MAIN_BALANCE, walletId, currency, now);
+    }
+
+    /** A Wallet's new, empty Disputed account, opened beside its Main Balance. */
+    public static LedgerAccount openDisputed(UUID walletId, Currency currency, Instant now) {
+        return openEmpty(LedgerAccountKind.DISPUTED, walletId, currency, now);
+    }
+
+    private static LedgerAccount openEmpty(
+            LedgerAccountKind kind, UUID walletId, Currency currency, Instant now) {
         return new LedgerAccount(
                 UuidV7.generate(),
-                LedgerAccountKind.MAIN_BALANCE,
+                kind,
                 Objects.requireNonNull(walletId, "walletId"),
                 Money.zero(currency),
                 now);

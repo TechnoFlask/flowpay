@@ -24,5 +24,21 @@ public final class WalletActivityFailures {
     /** The request can't describe a Funding: an amount or currency that doesn't parse or fit. */
     public static final String INVALID_FUNDING_REQUEST = "InvalidFundingRequest";
 
+    /**
+     * HoldForDispute contradicts what wallet-service knows: the top-up's Funding isn't Completed,
+     * the amount is in another currency or more than was funded, or the dispute id already holds
+     * for another top-up or amount. No money moved.
+     */
+    public static final String DISPUTE_HOLD_MISMATCH = "DisputeHoldMismatch";
+
+    /** Release or forfeit of a dispute that has no hold: the hold always runs first. */
+    public static final String DISPUTE_HOLD_NOT_FOUND = "DisputeHoldNotFound";
+
+    /** Release of a forfeited hold, or forfeit of a released one. No money moved. */
+    public static final String DISPUTE_HOLD_CONFLICT = "DisputeHoldConflict";
+
+    /** The request can't describe a hold: a dispute id, amount or currency that doesn't fit. */
+    public static final String INVALID_DISPUTE_HOLD_REQUEST = "InvalidDisputeHoldRequest";
+
     private WalletActivityFailures() {}
 }

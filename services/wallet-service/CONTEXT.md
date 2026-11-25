@@ -65,8 +65,12 @@ _Avoid_: Top-up (Payment's card payment that causes a Funding), deposit, injecti
 A Funding whose Top-up is in flight. It already counts towards the Funding Limit and reserves its room under the Balance Cap, so nothing else can take that room before its money arrives; settling releases the reservation.
 _Avoid_: Hold (reserved for money set aside inside a balance)
 
+**Dispute hold**:
+Money a dispute on one of the Customer's top-ups holds back: moved from the Main Balance to the Wallet's Disputed account when the dispute opens, as much of the disputed amount as the Main Balance still has. Released back to the Main Balance if the dispute is won; forfeited (it went back to the card) if it is lost. It never grows, and it never takes money that arrived after it. The Customer sees the total as `disputedBalance`, apart from the Main Balance, and is told when it is placed and how it ended, without being told who disputed.
+_Avoid_: Chargeback (the money movement at the card's bank), freeze (a Wallet status)
+
 **Activity**:
-A Customer's chronological history of money movements in their Wallet (Transfers sent and received, Pot Deposits and Withdrawals, Funding), including their own Declined Transfers and Declined Fundings. A Pending Funding is listed at once, at the moment it was opened, and keeps that place when it settles. A Cancelled Funding is listed only when the Customer asks for it, since no money moved. A recipient never sees a Transfer that was Declined, and a sender sees a decline only as the sender may be told it (never the recipient's precise reason).
+A Customer's chronological history of money movements in their Wallet (Transfers sent and received, Pot Deposits and Withdrawals, Funding, dispute holds), including their own Declined Transfers and Declined Fundings. A Pending Funding is listed at once, at the moment it was opened, and keeps that place when it settles. A Cancelled Funding is listed only when the Customer asks for it, since no money moved. A dispute hold is listed when its money left the Main Balance and keeps that place, its status following the dispute (Held, then Released or Lost); a won dispute adds a second item when the money comes back, and a lost one adds none, since the Main Balance doesn't move again. A hold of nothing is not listed. A recipient never sees a Transfer that was Declined, and a sender sees a decline only as the sender may be told it (never the recipient's precise reason).
 _Avoid_: Statement (reserved for a periodic document), transaction history, passbook
 
 ### Limits

@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.payment.topup.api;
 import io.github.technoflask.flowpay.payment.topup.api.dto.TopUpResponse;
 import io.github.technoflask.flowpay.payment.topup.usecase.RetryTopUpRefund;
 import io.github.technoflask.flowpay.platform.Problems;
+import io.github.technoflask.flowpay.platform.authz.Ops;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,7 +31,7 @@ class RefundRetryController {
      * for no such Top-up; 409 {@value #NOT_NEEDING_ATTENTION} if no refund is held; 403 {@code
      * PAYMENT_OPS_ONLY} without the role; 503 if the workflow can't be reached.
      */
-    @PostMapping("/v1/top-ups/{id}/refund-retry")
+    @PostMapping(Ops.PATH_PREFIX + "/top-ups/{id}/refund-retry")
     ResponseEntity<?> retry(@PathVariable UUID id) {
         return switch (retry.retry(id)) {
             case RetryTopUpRefund.Retried retried ->

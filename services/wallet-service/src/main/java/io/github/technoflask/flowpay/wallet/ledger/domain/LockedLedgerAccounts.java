@@ -99,14 +99,27 @@ public final class LockedLedgerAccounts {
      * @throws IllegalArgumentException if it was not locked
      */
     public LedgerAccount mainBalanceOf(UUID walletId) {
+        return customerAccountOf(walletId, LedgerAccountKind.MAIN_BALANCE);
+    }
+
+    /**
+     * The Wallet's locked Disputed account.
+     *
+     * @throws IllegalArgumentException if it was not locked
+     */
+    public LedgerAccount disputedOf(UUID walletId) {
+        return customerAccountOf(walletId, LedgerAccountKind.DISPUTED);
+    }
+
+    /** A Wallet has one Customer Ledger Account of each kind. */
+    private LedgerAccount customerAccountOf(UUID walletId, LedgerAccountKind kind) {
         Objects.requireNonNull(walletId, "walletId");
         for (LedgerAccount account : accounts.values()) {
-            if (walletId.equals(account.walletId())
-                    && account.kind() == LedgerAccountKind.MAIN_BALANCE) {
+            if (walletId.equals(account.walletId()) && account.kind() == kind) {
                 return account;
             }
         }
-        throw new IllegalArgumentException("Wallet " + walletId + "'s Main Balance is not locked");
+        throw new IllegalArgumentException("Wallet " + walletId + "'s " + kind + " is not locked");
     }
 
     /**

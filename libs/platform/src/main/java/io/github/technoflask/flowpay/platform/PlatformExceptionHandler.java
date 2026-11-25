@@ -66,7 +66,7 @@ public class PlatformExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     @Nullable ResponseEntity<Object> handleAccessDenied(
             AccessDeniedException ex, WebRequest request) {
-        return respond(ex, PlatformProblems.forbidden("ACCESS_DENIED"), request);
+        return respond(ex, PlatformProblems.forbidden(PlatformProblems.ACCESS_DENIED), request);
     }
 
     /**

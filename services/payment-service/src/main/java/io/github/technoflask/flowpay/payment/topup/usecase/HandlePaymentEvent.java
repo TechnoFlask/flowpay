@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.payment.topup.usecase;
 
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.Change;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.MisroutedEvent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.OtherEvent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.PaymentChanged;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.PaymentEvent;
@@ -32,7 +33,8 @@ import org.springframework.stereotype.Service;
  * reached) escapes, so Stripe retries.
  *
  * <ol>
- *   <li>Neither a payment nor a refund outcome (disputes until #54) → logged, nothing else.
+ *   <li>A dispute event, which belongs on the dispute endpoint → logged, and a human is alerted.
+ *   <li>Neither a payment nor a refund outcome → logged, nothing else.
  *   <li>No Top-up for it → logged; nothing to do.
  *   <li>Doesn't match the Top-up ({@code pi_}, amount or currency) → not signalled; a human is
  *       alerted with the references. Nothing automatic can fix it.
@@ -72,6 +74,8 @@ public class HandlePaymentEvent {
     public enum Outcome {
         SIGNALLED,
         IGNORED,
+        /** A dispute event sent to this endpoint; see {@link MisroutedEvent}. */
+        MISROUTED,
         UNKNOWN_TOP_UP,
         MISMATCH,
         /** The workflow had closed; the row agrees with the news. */
@@ -87,8 +91,24 @@ public class HandlePaymentEvent {
      */
     public Outcome handle(PaymentEvent event) {
         return switch (event) {
+            case MisroutedEvent misrouted -> {
+                log.error(
+                        Alerts.ALERT,
+                        "Stripe event {} ({}, payment {}) reached the top-up endpoint, but it"
+                                + " belongs on the dispute endpoint: nothing done. Tick it on the"
+                                + " dispute endpoint in Stripe's dashboard, then resend it there",
+                        misrouted.eventId(),
+                        misrouted.type(),
+                        misrouted.paymentIntentId());
+                yield logged(
+                        misrouted.eventId(),
+                        misrouted.type(),
+                        misrouted.paymentIntentId(),
+                        null,
+                        Outcome.MISROUTED);
+            }
             case OtherEvent other -> {
-                log.info("Stripe event {} ({}) has no handler yet", other.eventId(), other.type());
+                log.info("Stripe event {} ({}) has no handler", other.eventId(), other.type());
                 yield logged(
                         other.eventId(),
                         other.type(),

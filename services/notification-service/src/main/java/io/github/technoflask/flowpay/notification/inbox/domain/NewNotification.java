@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.notification.inbox.domain;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -134,5 +135,77 @@ public record NewNotification(
                 NotificationType.TRANSFER_DECLINED,
                 NotificationTemplates.transferDeclined(amount, recipientHandle, reason),
                 occurredAt);
+    }
+
+    /**
+     * @param held what the dispute held back from the Main Balance
+     * @param topUp what the disputed top-up brought in
+     * @param topUpOpenedAt when the top-up started
+     */
+    public static NewNotification disputeHoldPlaced(
+            UUID sourceEventId,
+            OffsetDateTime occurredAt,
+            UUID customerId,
+            Amount held,
+            Amount topUp,
+            Instant topUpOpenedAt) {
+        return disputeHold(
+                sourceEventId,
+                occurredAt,
+                customerId,
+                NotificationType.DISPUTE_HOLD_PLACED,
+                NotificationTemplates.disputeHoldPlaced(
+                        requireAmount(held), requireAmount(topUp), requireTime(topUpOpenedAt)));
+    }
+
+    /** Parameters as {@link #disputeHoldPlaced}. */
+    public static NewNotification disputeHoldReleased(
+            UUID sourceEventId,
+            OffsetDateTime occurredAt,
+            UUID customerId,
+            Amount held,
+            Amount topUp,
+            Instant topUpOpenedAt) {
+        return disputeHold(
+                sourceEventId,
+                occurredAt,
+                customerId,
+                NotificationType.DISPUTE_HOLD_RELEASED,
+                NotificationTemplates.disputeHoldReleased(
+                        requireAmount(held), requireAmount(topUp), requireTime(topUpOpenedAt)));
+    }
+
+    /** Parameters as {@link #disputeHoldPlaced}. */
+    public static NewNotification disputeHoldForfeited(
+            UUID sourceEventId,
+            OffsetDateTime occurredAt,
+            UUID customerId,
+            Amount held,
+            Amount topUp,
+            Instant topUpOpenedAt) {
+        return disputeHold(
+                sourceEventId,
+                occurredAt,
+                customerId,
+                NotificationType.DISPUTE_HOLD_FORFEITED,
+                NotificationTemplates.disputeHoldForfeited(
+                        requireAmount(held), requireAmount(topUp), requireTime(topUpOpenedAt)));
+    }
+
+    private static NewNotification disputeHold(
+            UUID sourceEventId,
+            OffsetDateTime occurredAt,
+            UUID customerId,
+            NotificationType type,
+            String body) {
+        return new NewNotification(customerId, sourceEventId, type, body, occurredAt);
+    }
+
+    private static Amount requireAmount(Amount amount) {
+        return Objects.requireNonNull(amount, "amount");
+    }
+
+    private static Instant requireTime(Instant topUpOpenedAt) {
+        return Objects.requireNonNull(topUpOpenedAt, "topUpOpenedAt");
     }
 }

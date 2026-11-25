@@ -30,9 +30,23 @@ Designed in the #52 session (S-20). The migration is [V3__payment_event.sql](../
 |---|---|
 | `payment_event` | One row per Stripe webhook answered 200: Stripe's `evt_` id, its type, the `pi_` and Top-up it names, and what we did with it (`outcome`). Written after the event is handled; an audit trail, never a deduplication gate (S-16.11, S-20.8). |
 
+## M3: Disputes (#54)
+
+Designed in the #54 session (S-22). The migration is [V6__dispute.sql](../src/main/resources/db/migration/V6__dispute.sql).
+
+| Table | Holds |
+|---|---|
+| `dispute` | One row per Stripe dispute on a Top-up's charge, keyed by Stripe's dispute id (opaque, never checked by prefix): its `pi_` and Top-up, the disputed `amount`, Stripe's `reason` and `evidence_due_by`, the `shortfall`, our `status`, and when it opened and closed. A dispute that names no Top-up of ours has no row. |
+
+- Statuses: INQUIRY → OPEN | DROPPED; OPEN → WON | LOST; LOST → WON (a late win, which moves no money). Our own set, mapped from Stripe's ten by the Stripe adapter.
+- The row says how far the money has got, so a run that starts fresh knows what is left: `shortfall` is null until the hold has run, then disputed minus held (zero when everything was held); WON and LOST are written after their release or forfeit, so a row is never inserted LOST.
+- `fk_dispute_top_up` points at `(id, payment_intent_id, currency)` on `top_up`, so a dispute can't name one Top-up and another's PaymentIntent or currency. `uq_top_up_id_payment_intent_currency` exists only to be that key's target.
+- Every write is guarded: the insert by `ON CONFLICT DO NOTHING`, a status change by `WHERE status = :from`, the shortfall by `WHERE shortfall IS NULL`.
+- Dispute events come on their own webhook endpoint (`/webhooks/stripe/disputes`, its own signing secret) and are logged in `payment_event` like the rest. [V7__dispute_webhook.sql](../src/main/resources/db/migration/V7__dispute_webhook.sql) adds two outcomes: `MISROUTED` (an event ticked on the wrong endpoint in Stripe's dashboard; each endpoint alerts on the other's types) and `UNKNOWN_STATUS` (a dispute status the mapping doesn't know; alerted, never guessed).
+
 ## Constraint registry (ADR-0007)
 
-Registered in `TopUpConstraints`.
+Registered in `PaymentConstraints`.
 
 | Constraint | Category | Fires when | Handling |
 |---|---|---|---|
@@ -52,6 +66,17 @@ Registered in `TopUpConstraints`.
 | `pk_payment_event` | Expected | Stripe delivers the same event again | `ON CONFLICT DO NOTHING`: the first row stays |
 | `ck_payment_event_id` | Invariant breach | An id that isn't `evt_…` (only verified events are written) | 500; Stripe retries |
 | `ck_payment_event_outcome` | Invariant breach | An outcome the schema doesn't know | 500; Stripe retries |
+| `pk_dispute` | Expected | A dispute recorded again (a retried activity, a second run) | `ON CONFLICT DO NOTHING`: the first row stays |
+| `ck_dispute_id` | Validation gap | An id that isn't 1–255 characters | The Dispute refuses it first |
+| `ck_dispute_reason` | Validation gap | A reason that isn't 1–255 characters | The Dispute refuses it first |
+| `ck_dispute_amount` | Validation gap | Not positive, or more than 2 decimals | The Dispute refuses a non-positive amount first; Stripe's minor units give 2 decimals |
+| `ck_dispute_currency` | Validation gap | A currency FlowPay doesn't hold | The Stripe adapter reads only currencies FlowPay holds |
+| `fk_dispute_top_up` | Invariant breach | A Top-up that doesn't exist, or another Top-up's PaymentIntent or currency | 500, alert: the Top-up was found by its PaymentIntent |
+| `ck_dispute_shortfall` | Invariant breach | Negative, or more than the disputed amount | 500, alert |
+| `ck_dispute_status` | Invariant breach | A status the schema doesn't know | 500, alert |
+| `ck_dispute_closed` | Invariant breach | WON, LOST or DROPPED without a closing time, or one on an open dispute | 500, alert |
+| `ck_dispute_inquiry_shortfall` | Invariant breach | A shortfall on an inquiry, which is never held | 500, alert |
+| `uq_top_up_id_payment_intent_currency` | Invariant breach | Never: `id` alone is already unique | 500, alert |
 
 ## Grants
 
@@ -59,3 +84,4 @@ Registered in `TopUpConstraints`.
 |---|---|
 | `top_up` | SELECT, INSERT; UPDATE (`state`, `wallet_decline_reason`, `payment_intent_id`, `refund_id`, `updated_at`) |
 | `payment_event` | SELECT, INSERT |
+| `dispute` | SELECT, INSERT; UPDATE (`status`, `shortfall`, `closed_at`, `updated_at`) |

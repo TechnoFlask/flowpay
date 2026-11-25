@@ -69,6 +69,7 @@ public class WalletConstraints {
                     entry("uq_ledger_account_id_currency", INVARIANT_BREACH),
                     entry("fk_ledger_account_wallet", INVARIANT_BREACH),
                     entry("uq_ledger_account_main_balance", INVARIANT_BREACH),
+                    entry("uq_ledger_account_disputed", INVARIANT_BREACH),
                     entry("uq_ledger_account_system", INVARIANT_BREACH),
                     entry("pk_journal_entry", INVARIANT_BREACH),
                     entry("pk_posting", INVARIANT_BREACH),
@@ -110,7 +111,24 @@ public class WalletConstraints {
                     entry("ck_limit_tier_funding_positive", INVARIANT_BREACH),
                     entry("ck_limit_tier_funding_scale", INVARIANT_BREACH),
                     entry("ck_limit_tier_funding_order", INVARIANT_BREACH),
-                    entry("ck_funding_settled_at", INVARIANT_BREACH));
+                    entry("ck_funding_settled_at", INVARIANT_BREACH),
+                    // M3 (V6)
+                    entry("ck_dispute_hold_dispute_id", VALIDATION_GAP),
+                    entry("ck_dispute_hold_currency", VALIDATION_GAP),
+                    entry("ck_dispute_hold_amount_scale", VALIDATION_GAP),
+                    entry("ck_dispute_hold_disputed_positive", VALIDATION_GAP),
+                    entry("pk_dispute_hold", INVARIANT_BREACH),
+                    entry("ck_dispute_hold_held_range", INVARIANT_BREACH),
+                    entry("ck_dispute_hold_status", INVARIANT_BREACH),
+                    entry("ck_dispute_hold_hold_entry", INVARIANT_BREACH),
+                    entry("ck_dispute_hold_resolution", INVARIANT_BREACH),
+                    entry("uq_dispute_hold_hold_entry", INVARIANT_BREACH),
+                    entry("uq_dispute_hold_resolution_entry", INVARIANT_BREACH),
+                    entry("uq_funding_id_wallet_currency", INVARIANT_BREACH),
+                    entry("fk_dispute_hold_funding", INVARIANT_BREACH),
+                    entry("fk_dispute_hold_wallet", INVARIANT_BREACH),
+                    entry("fk_dispute_hold_hold_entry", INVARIANT_BREACH),
+                    entry("fk_dispute_hold_resolution_entry", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

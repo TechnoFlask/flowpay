@@ -57,6 +57,16 @@ One listener, consumer group `notification-service.notify-customer`, on `flowpay
 | `FundingCompleted` v1 | `customerId` | `FUNDING_COMPLETED` | ₹… added to your Wallet |
 | `FundingDeclined` v1 | `customerId` | `FUNDING_DECLINED` | ₹… could not be added, with the reason |
 
+### M3 (added by [V3](../src/main/resources/db/migration/V3__dispute_hold_notification_types.sql), #54)
+
+The dispute hold events come on `flowpay.wallet.wallet`, keyed by the Wallet, only when money was held. Each names the top-up by its amount and the date it was opened, in India's time zone (`3 Nov 2026`), and never says who disputed it or why: the Wallet's owner isn't always the one who did. One tolerant reader serves all three.
+
+| Event | Recipient (`customerId` field) | `type` | Body |
+|---|---|---|---|
+| `DisputeHoldPlaced` v1 | `customerId` | `DISPUTE_HOLD_PLACED` | The ₹… top-up of {date} was disputed with the card's bank; ₹… is held until it's resolved |
+| `DisputeHoldReleased` v1 | `customerId` | `DISPUTE_HOLD_RELEASED` | The dispute is resolved; ₹… is back in the Main Balance |
+| `DisputeHoldForfeited` v1 | `customerId` | `DISPUTE_HOLD_FORFEITED` | The dispute is closed; the ₹… held has gone back to the card |
+
 ## Deferred
 
 - **Unread count**, if the client needs a badge: a partial index `(recipient_customer_id) WHERE read_at IS NULL`.

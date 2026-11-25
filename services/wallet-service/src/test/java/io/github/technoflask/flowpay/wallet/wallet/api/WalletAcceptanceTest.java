@@ -95,6 +95,8 @@ class WalletAcceptanceTest {
         assertThat(body.get("limitTier").asString()).isEqualTo("REGULAR");
         assertThat(body.get("mainBalance").get("amount").asString()).isEqualTo("0.00");
         assertThat(body.get("mainBalance").get("currency").asString()).isEqualTo("INR");
+        assertThat(body.get("disputedBalance").get("amount").asString()).isEqualTo("0.00");
+        assertThat(body.get("disputedBalance").get("currency").asString()).isEqualTo("INR");
         JsonNode limits = body.get("limits");
         assertThat(limits.get("window").asString()).isEqualTo("PT24H");
         assertThat(limits.get("transferMaximum").get("amount").asString()).isEqualTo("50000.00");
@@ -115,6 +117,14 @@ class WalletAcceptanceTest {
                                         .WALLET_ID
                                         .eq(walletId)
                                         .and(LEDGER_ACCOUNT.KIND.eq("MAIN_BALANCE"))))
+                .isEqualTo(1);
+        assertThat(
+                        dsl.fetchCount(
+                                LEDGER_ACCOUNT,
+                                LEDGER_ACCOUNT
+                                        .WALLET_ID
+                                        .eq(walletId)
+                                        .and(LEDGER_ACCOUNT.KIND.eq("DISPUTED"))))
                 .isEqualTo(1);
 
         assertThat(

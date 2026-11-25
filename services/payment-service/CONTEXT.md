@@ -43,7 +43,7 @@ Stripe says the refund succeeded. Not quite final: a card's bank can still retur
 The refund came back to our Stripe balance (a closed or lost card, the bank declining it), was cancelled from Stripe's dashboard, or Stripe wouldn't make it. We owe the Customer; they see `PAYMENT_REFUND_FAILED`, "contact support". Stripe's own reason is for the operator only.
 
 **Refund Needs Attention**:
-The refund broke in a way nobody planned for (a bug, a broken invariant), so the workflow holds the Top-up for an operator instead of closing on it, alerting every day. The Customer sees `PAYMENT_REFUND_FAILED`, "contact support", as for a Refund Failed. `ops` either retries the refund once the cause is fixed (`POST /v1/top-ups/{id}/refund-retry`; back to Refunding) or pays the Customer by hand (`POST /v1/top-ups/{id}/manual-settlement`; Refunded Manually).
+The refund broke in a way nobody planned for (a bug, a broken invariant), so the workflow holds the Top-up for an operator instead of closing on it, alerting every day. The Customer sees `PAYMENT_REFUND_FAILED`, "contact support", as for a Refund Failed. `ops` either retries the refund once the cause is fixed (`POST /v1/ops/top-ups/{id}/refund-retry`; back to Refunding) or pays the Customer by hand (`POST /v1/ops/top-ups/{id}/manual-settlement`; Refunded Manually).
 _Avoid_: Stuck, Errored
 
 **Refunded Manually**:
@@ -52,9 +52,23 @@ An operator (`ops`) recorded that a Customer whose refund failed, or was held fo
 **Disputed (Top-up)**:
 The Customer disputed the charge with their bank before we could refund it, so no refund was made: the dispute is already bringing the money back. Nobody pays the Customer by hand.
 
+**Dispute**:
+The Customer's bank challenging a Top-up's charge. Stripe takes the disputed amount from our balance the day it opens; the issuer then decides for us (Won, the money comes back) or for the Customer (Lost). Payment records it and runs its workflow; Wallet holds what the Customer still has of the money meanwhile. A dispute whose charge is no Top-up of ours is not recorded: a human handles it.
+_Avoid_: Chargeback (that is the money movement a dispute causes), Disputed (that is a Top-up state)
+
+**Dispute status**:
+Our words for Stripe's ten: Inquiry (the issuer only asked; no money moved, nothing is held) → Open (a chargeback) → Won or Lost; Inquiry → Dropped (ended with no chargeback). Lost can still become Won, a late win, which only alerts a human. Won and Lost are recorded after their money has moved.
+
+**Shortfall**:
+The part of a disputed amount the hold couldn't cover: what the Customer had already spent, and anything disputed beyond what the Top-up brought in, which is never taken from the Customer's other money without asking them. Exposure, not debt, while the dispute is open; on a loss a human handles it. Unknown until the hold has run.
+
+**Money step held for an operator (Dispute)**:
+Wallet refused a dispute's hold, release or forfeit for good: Payment and Wallet disagree about the money, a bug, never business. The workflow waits for `ops`, alerting every day. Once the data is fixed they retry the step (`POST /v1/ops/disputes/{id}/money-step-retry`); if they settled the money by hand they skip it (`POST /v1/ops/disputes/{id}/money-step-skip`), and the dispute carries on without it.
+
 **Client secret**:
 Stripe's key for confirming one PaymentIntent in the browser. Shown only to the Top-up's owner while it awaits payment; FlowPay never stores it.
 
 ## Relationships
 
 - **Payment → Wallet**: the Top-up workflow calls Wallet's activities (`contracts.activities.wallet`) on Wallet's task queue. No HTTP between them.
+- **Dispute → Top-up**: a Dispute belongs to exactly one Top-up, found by the charge's PaymentIntent. A Top-up may have several.

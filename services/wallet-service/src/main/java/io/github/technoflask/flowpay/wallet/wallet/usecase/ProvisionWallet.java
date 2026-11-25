@@ -64,8 +64,8 @@ public class ProvisionWallet implements EventHandler<KycVerified> {
     }
 
     /**
-     * Must run in a transaction: the Wallet, its Handle, its Main Balance and {@code
-     * WalletProvisioned} commit together or not at all.
+     * Must run in a transaction: the Wallet, its Handle, its Main Balance and Disputed account, and
+     * {@code WalletProvisioned} commit together or not at all.
      *
      * @throws HandlesExhaustedException if every generated Handle was taken; the transaction rolls
      *     back and the event is retried
@@ -83,6 +83,9 @@ public class ProvisionWallet implements EventHandler<KycVerified> {
         }
         wallet = claimAHandle(wallet);
         ledgerAccounts.insert(LedgerAccount.openMainBalance(wallet.id(), tier.currency(), now));
+        // Opened now, not at the first dispute: lockWithWholeWallet refuses a Wallet that gains an
+        // account while it is being locked.
+        ledgerAccounts.insert(LedgerAccount.openDisputed(wallet.id(), tier.currency(), now));
         outbox.append(provisionedEvent(wallet));
         log.info("Provisioned Wallet {} for Customer {}", wallet.id(), customerId);
         return new Provisioned(wallet);

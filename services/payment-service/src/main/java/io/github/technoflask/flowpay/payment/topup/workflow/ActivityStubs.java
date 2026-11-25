@@ -6,7 +6,7 @@ import io.temporal.workflow.Workflow;
 import java.time.Duration;
 
 /** How the top-up workflow calls its activities: one set of options for all of them. */
-final class ActivityStubs {
+public final class ActivityStubs {
 
     /**
      * Transient failures retry with backoff for as long as it takes (S-18.10): 1 s, doubling, at
@@ -22,7 +22,7 @@ final class ActivityStubs {
     private ActivityStubs() {}
 
     /** A stub for {@code type} on {@code taskQueue}; call only from workflow code. */
-    static <T> T of(Class<T> type, String taskQueue) {
+    public static <T> T of(Class<T> type, String taskQueue) {
         return Workflow.newActivityStub(
                 type,
                 ActivityOptions.newBuilder()

@@ -122,7 +122,7 @@ class StripePaymentGatewayTest {
                                         """)));
 
         assertThatThrownBy(() -> gateway.createPaymentIntent(UUID.randomUUID(), inr("500.00")))
-                .isInstanceOf(StripePaymentGateway.StripeUnavailableException.class);
+                .isInstanceOf(StripeCalls.StripeUnavailableException.class);
     }
 
     @Test
@@ -275,7 +275,7 @@ class StripePaymentGatewayTest {
 
     private StripePaymentGateway gatewayWith(String key) {
         StripeProperties properties =
-                new StripeProperties(key, "", Duration.ofMinutes(5), stripe.baseUrl());
+                new StripeProperties(key, "", "", Duration.ofMinutes(5), stripe.baseUrl());
         StripeClient client = new StripeConfiguration().stripeClient(properties);
         return new StripePaymentGateway(client, properties);
     }

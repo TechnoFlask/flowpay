@@ -39,7 +39,7 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * A refund held for an operator (S-21.14), over HTTP, with the real database and the real workflow
  * on Temporal's test server: the Customer sees "contact support", and {@code ops} retries the
- * refund ({@code POST /v1/top-ups/{id}/refund-retry}) or settles it by hand ({@code
+ * refund ({@code POST /v1/ops/top-ups/{id}/refund-retry}) or settles it by hand ({@code
  * .../manual-settlement}), which the workflow applies to the row.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -189,11 +189,11 @@ class HeldRefundAcceptanceTest {
     }
 
     private Response retry(String token, UUID id) {
-        return post(token, "/v1/top-ups/" + id + "/refund-retry");
+        return post(token, "/v1/ops/top-ups/" + id + "/refund-retry");
     }
 
     private Response settle(String token, UUID id) {
-        return post(token, "/v1/top-ups/" + id + "/manual-settlement");
+        return post(token, "/v1/ops/top-ups/" + id + "/manual-settlement");
     }
 
     private Response post(String token, String path) {

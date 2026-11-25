@@ -12,6 +12,9 @@ import io.github.technoflask.flowpay.wallet.activity.domain.ActivityFilter;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.HoldForDispute;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.ResolveDisputeHold;
+import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
@@ -49,6 +52,8 @@ class ActivitySourceContractTest {
     @Autowired private ProvisionWallet provision;
     @Autowired private TestFundings testFundings;
     @Autowired private SendTransfer sendTransfer;
+    @Autowired private HoldForDispute holdForDispute;
+    @Autowired private ResolveDisputeHold resolveDisputeHold;
     @Autowired private TransactionTemplate tx;
     @Autowired private MutableClock clock;
 
@@ -62,6 +67,17 @@ class ActivitySourceContractTest {
         testFundings.fund(asha, "1000");
         testFundings.fund(ravi, "1000");
         testFundings.declined(asha, "200000"); // over the Funding Maximum: Declined
+        // Dispute holds at one instant: held, won (two items), lost; the release shares it too.
+        for (String outcome : List.of("held", "won", "lost", "won2")) {
+            Funding topUp = testFundings.topUp(asha, "100");
+            String disputeId = "du_" + outcome + "_" + topUp.id();
+            holdForDispute.hold(disputeId, topUp.id(), TestMoney.inr("50"));
+            if (outcome.startsWith("won")) {
+                resolveDisputeHold.release(disputeId);
+            } else if (outcome.equals("lost")) {
+                resolveDisputeHold.forfeit(disputeId);
+            }
+        }
         for (int i = 0; i < 3; i++) {
             send(asha, ravi, "10");
             send(ravi, asha, "5");
@@ -81,7 +97,7 @@ class ActivitySourceContractTest {
 
     @Test
     void everySourceReturnsItsItemsNewestFirst() {
-        assertThat(sources).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(sources).hasSizeGreaterThanOrEqualTo(4);
         for (ActivitySource source : sources) {
             List<ActivityItem> all = source.page(asha.id(), ActivityFilter.DEFAULT, null, 100);
 

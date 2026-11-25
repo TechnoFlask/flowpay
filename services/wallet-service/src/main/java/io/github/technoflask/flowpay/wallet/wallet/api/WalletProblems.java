@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.wallet.api;
 
+import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingResult;
 import io.github.technoflask.flowpay.platform.Problems;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -20,7 +21,7 @@ public final class WalletProblems {
                 .body(
                         Problems.of(
                                 status,
-                                "WALLET_NOT_PROVISIONED",
+                                OpenFundingResult.WALLET_NOT_PROVISIONED,
                                 "You don't have a Wallet yet. It is set up once your identity is"
                                         + " verified."));
     }

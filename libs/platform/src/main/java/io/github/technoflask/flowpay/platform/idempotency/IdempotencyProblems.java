@@ -2,11 +2,16 @@ package io.github.technoflask.flowpay.platform.idempotency;
 
 import io.github.technoflask.flowpay.platform.Problems;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.ErrorResponseException;
 
-/** The client errors of an idempotent endpoint, as ADR-0012 problems. */
-final class IdempotencyProblems {
+/**
+ * The client errors of an idempotent endpoint, as ADR-0012 problems. Public for an endpoint that
+ * deduplicates on its own resource instead of through {@link Idempotent} (top-ups, S-19.2), so its
+ * clients see the same codes.
+ */
+public final class IdempotencyProblems {
 
     /**
      * 1 to 255 printable ASCII characters without spaces: opaque to the server, as Stripe and the
@@ -20,7 +25,7 @@ final class IdempotencyProblems {
      * @return the key, valid
      * @throws ErrorResponseException 400 if it is missing or malformed
      */
-    static String requireValidKey(String key) {
+    public static String requireValidKey(@Nullable String key) {
         if (key == null || key.isEmpty()) {
             throw clientError(
                     HttpStatus.BAD_REQUEST,
@@ -38,7 +43,7 @@ final class IdempotencyProblems {
     }
 
     /** 422: the key was used for another request; the client must not reuse keys. */
-    static ErrorResponseException reused() {
+    public static ErrorResponseException reused() {
         return clientError(
                 HttpStatus.UNPROCESSABLE_CONTENT,
                 "IDEMPOTENCY_KEY_REUSED",

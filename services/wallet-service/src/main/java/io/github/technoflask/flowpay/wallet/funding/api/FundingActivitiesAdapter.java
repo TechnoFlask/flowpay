@@ -46,9 +46,6 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class FundingActivitiesAdapter implements WalletActivities {
 
-    /** I-20.8: a Customer with no Wallet is declined, so the card is never charged. */
-    static final String WALLET_NOT_PROVISIONED = "WALLET_NOT_PROVISIONED";
-
     private final OpenFunding openFunding;
     private final FundWallet fundWallet;
     private final CancelFunding cancelFunding;
@@ -64,7 +61,7 @@ public class FundingActivitiesAdapter implements WalletActivities {
                         OpenFundingResult.declined(declineCode(declined.funding()));
             };
         } catch (WalletNotProvisionedException e) {
-            return OpenFundingResult.declined(WALLET_NOT_PROVISIONED);
+            return OpenFundingResult.declined(OpenFundingResult.WALLET_NOT_PROVISIONED);
         } catch (FundingMismatchException e) {
             throw failure(e, WalletActivityFailures.FUNDING_MISMATCH);
         } catch (IllegalArgumentException e) {

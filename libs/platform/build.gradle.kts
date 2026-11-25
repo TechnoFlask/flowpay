@@ -10,6 +10,8 @@ dependencies {
     api("org.springframework.boot:spring-boot-starter-actuator")
     api("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
     api("org.springframework.boot:spring-boot-starter-opentelemetry")
+    // The starter brings it at runtime; TraceContexts needs OtelSpan to link an already-started span.
+    implementation("io.micrometer:micrometer-tracing-bridge-otel")
     // Event consumers: blocking retries, the DLT, and the inbox (ADR-0002, ADR-0011). Only for the
     // services that consume events, which bring the Kafka starter themselves; the event-consumer
     // auto-configuration backs off without it.

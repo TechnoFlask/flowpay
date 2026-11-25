@@ -37,9 +37,9 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * A top-up's traces (S-25.1–S-25.3): the request's trace runs through the workflow and its
  * activities, Temporal's interceptors carrying it in headers, including the activities on
- * wallet-service's task queue; Stripe's webhook has a trace of its own whose span links back; both
- * carry the Top-up's id. wallet-service's worker is faked here, but it runs on its own task queue
- * with the same interceptor, which is what continues the trace there.
+ * wallet-service's task queue; Stripe's webhook has a trace of its own whose root span links back;
+ * both carry the Top-up's id. wallet-service's worker is faked here, but it runs on its own task
+ * queue with the same interceptor, which is what continues the trace there.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -131,6 +131,12 @@ class TopUpTraceTest {
                                                 .findFirst()
                                                 .orElse(null),
                                 java.util.Objects::nonNull);
+        // On the request's root span, the one a person opens in Grafana, not Spring Security's
+        // child.
+        assertThat(webhook.getParentSpanContext().isValid())
+                .as("the webhook's root span")
+                .isFalse();
+        assertThat(webhook.getName()).isEqualTo("http post " + StripeWebhookController.PATH);
         assertThat(webhook.getLinks())
                 .extracting(LinkData::getSpanContext)
                 .anySatisfy(linked -> assertThat(linked.getTraceId()).isEqualTo(topUpTrace));

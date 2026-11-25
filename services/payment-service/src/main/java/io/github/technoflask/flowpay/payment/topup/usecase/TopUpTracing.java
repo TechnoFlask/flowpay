@@ -35,9 +35,12 @@ class TopUpTracing {
         }
     }
 
-    /** A webhook about the Top-up: tag its span and link it to the top-up's trace, if known. */
+    /**
+     * A webhook about the Top-up: tag its root span ({@code http post /webhooks/stripe}, the one a
+     * person opens) and link it to the top-up's trace, if known.
+     */
     void provider(UUID topUpId) {
-        spanAttributes.put(TOP_UP_ID_ATTRIBUTE, topUpId);
-        traces.find(topUpId).ifPresent(traceContexts::linkCurrentSpanTo);
+        spanAttributes.putOnRoot(TOP_UP_ID_ATTRIBUTE, topUpId);
+        traces.find(topUpId).ifPresent(traceContexts::linkRootSpanTo);
     }
 }

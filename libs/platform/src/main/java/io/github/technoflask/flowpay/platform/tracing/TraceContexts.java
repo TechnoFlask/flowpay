@@ -2,10 +2,12 @@ package io.github.technoflask.flowpay.platform.tracing;
 
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.otel.bridge.OtelSpan;
 import io.micrometer.tracing.propagation.Propagator;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.TraceFlags;
 import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.context.Context;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -21,9 +23,9 @@ import org.springframework.beans.factory.ObjectProvider;
  * <ul>
  *   <li>{@link #currentTraceparent()}: the current span's, to store (the outbox's column, a
  *       payment's trace row);
- *   <li>{@link #linkCurrentSpanTo(String)}: a span link from the current span to a stored one, for
- *       work that a trace caused but didn't run inside it, such as a provider's webhook arriving
- *       with a trace of its own.
+ *   <li>{@link #linkRootSpanTo(String)}: a span link from this service's root span to a stored one,
+ *       for work that a trace caused but didn't run inside it, such as a provider's webhook
+ *       arriving with a trace of its own.
  * </ul>
  *
  * <p>Both do nothing without tracing or an active span, so callers need not check.
@@ -38,6 +40,7 @@ public class TraceContexts {
 
     private final ObjectProvider<Tracer> tracer;
     private final ObjectProvider<Propagator> propagator;
+    private final RootSpans rootSpans;
 
     /** The current span's {@code traceparent}, or null without an active span. */
     public @Nullable String currentTraceparent() {
@@ -58,11 +61,11 @@ public class TraceContexts {
     }
 
     /**
-     * Links the current span to the span a stored {@code traceparent} names: "caused by", not
-     * "child of". An unreadable value is logged and skipped: a missing link must never fail the
-     * work it decorates.
+     * Links the root of this service's part of the trace (see {@link RootSpans}, the span a person
+     * opens first) to the span a stored {@code traceparent} names: "caused by", not "child of". An
+     * unreadable value is logged and skipped: a missing link must never fail the work it decorates.
      */
-    public void linkCurrentSpanTo(String traceparent) {
+    public void linkRootSpanTo(String traceparent) {
         Matcher parts = TRACEPARENT.matcher(traceparent);
         if (!parts.matches()) {
             log.warn("Not a traceparent, no span link: {}", traceparent);
@@ -74,9 +77,18 @@ public class TraceContexts {
                         parts.group(2),
                         TraceFlags.fromHex(parts.group(3), 0),
                         TraceState.getDefault());
-        io.opentelemetry.api.trace.Span current = io.opentelemetry.api.trace.Span.current();
-        if (linked.isValid() && current.getSpanContext().isValid()) {
-            current.addLink(linked);
+        Span root = rootSpans.current();
+        if (root == null) {
+            return;
+        }
+        // Micrometer's Span can't take a link once started; OpenTelemetry's can. The bridge may
+        // wrap the SDK span in one whose addLink is the API's no-op default, but storing it in a
+        // Context stores the SDK span itself, so read it back from there.
+        io.opentelemetry.api.trace.Span otelRoot =
+                io.opentelemetry.api.trace.Span.fromContext(
+                        OtelSpan.toOtel(root).storeInContext(Context.root()));
+        if (linked.isValid() && otelRoot.getSpanContext().isValid()) {
+            otelRoot.addLink(linked);
         }
     }
 }

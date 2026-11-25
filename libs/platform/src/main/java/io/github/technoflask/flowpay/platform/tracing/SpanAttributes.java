@@ -16,6 +16,7 @@ import org.springframework.beans.factory.ObjectProvider;
 public class SpanAttributes {
 
     private final ObjectProvider<Tracer> tracer;
+    private final RootSpans rootSpans;
 
     /**
      * Sets the attribute on the current span. Does nothing without tracing or an active span, so
@@ -31,6 +32,19 @@ public class SpanAttributes {
         Span span = current.currentSpan();
         if (span != null) {
             span.tag(key, String.valueOf(value));
+        }
+    }
+
+    /**
+     * Sets the attribute on the root of this service's part of the trace (see {@link RootSpans}),
+     * the span a person opens first. Does nothing without tracing or an active span.
+     *
+     * @param key namespaced and dotted, for example {@code flowpay.top_up.id}
+     */
+    public void putOnRoot(String key, Object value) {
+        Span root = rootSpans.current();
+        if (root != null) {
+            root.tag(key, String.valueOf(value));
         }
     }
 }

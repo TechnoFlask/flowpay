@@ -1,0 +1,32 @@
+meta {
+  name: Retry with a good card
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{stripeUrl}}/v1/payment_intents/{{retriedPaymentIntentId}}/confirm
+  body: formUrlEncoded
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{stripePublishableKey}}
+}
+
+body:form-urlencoded {
+  client_secret: {{retriedClientSecret}}
+  payment_method: pm_card_visa
+}
+
+docs {
+  The same PaymentIntent and `client_secret`: we never made a second one.
+}
+
+tests {
+  test("Stripe: the same PaymentIntent succeeded", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.id).to.equal(bru.getVar("retriedPaymentIntentId"));
+    expect(res.body.status).to.equal("succeeded");
+  });
+}

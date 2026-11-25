@@ -1,0 +1,39 @@
+meta {
+  name: Await CANCELLED
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{paymentUrl}}/v1/top-ups/{{unpaidTopUpId}}
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  // The window is 1 minute locally; allow 2 for the cancel round trip to Stripe.
+  const url = bru.interpolate("{{paymentUrl}}/v1/top-ups/{{unpaidTopUpId}}");
+  const token = bru.getOauth2CredentialVar("$oauth2.credentials.access_token");
+  const get = () =>
+    new Promise((resolve) =>
+      bru.sendRequest(
+        { method: "GET", url, headers: { Authorization: "Bearer " + token }, timeout: 5000 },
+        (err, res) => resolve(err ? null : res)
+      )
+    );
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const res = await get();
+    if (res && res.data && res.data.state === "CANCELLED") {
+      return;
+    }
+    await bru.sleep(2000);
+  }
+}
+
+tests {
+  test("CANCELLED, with no client_secret", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.state).to.equal("CANCELLED");
+    expect(res.body.clientSecret).to.equal(null);
+  });
+}

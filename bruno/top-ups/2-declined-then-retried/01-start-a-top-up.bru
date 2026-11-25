@@ -1,0 +1,54 @@
+meta {
+  name: Start a ₹100 top-up
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{paymentUrl}}/v1/top-ups
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "amount": "100.00",
+    "currency": "INR"
+  }
+}
+
+script:pre-request {
+  // The balance before, to prove the retry funds exactly once.
+  const token = bru.getOauth2CredentialVar("$oauth2.credentials.access_token");
+  const wallet = await new Promise((resolve) =>
+    bru.sendRequest(
+      {
+        method: "GET",
+        url: bru.interpolate("{{walletUrl}}/v1/wallets/me"),
+        headers: { Authorization: "Bearer " + token },
+        timeout: 5000,
+      },
+      (err, res) => resolve(err ? null : res)
+    )
+  );
+  bru.setVar("aBalanceBeforeRetry", wallet && wallet.data ? wallet.data.mainBalance.amount : "NaN");
+}
+
+script:post-response {
+  if (res.status === 201) {
+    bru.setVar("retriedTopUpId", res.body.id);
+    bru.setVar("retriedClientSecret", res.body.clientSecret);
+    bru.setVar("retriedPaymentIntentId", res.body.clientSecret.split("_secret_")[0]);
+  }
+}
+
+tests {
+  test("201 AWAITING_PAYMENT", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.state).to.equal("AWAITING_PAYMENT");
+  });
+}

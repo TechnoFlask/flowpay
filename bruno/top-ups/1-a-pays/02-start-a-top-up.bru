@@ -1,0 +1,44 @@
+meta {
+  name: Start a ₹100 top-up
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{paymentUrl}}/v1/top-ups
+  body: json
+  auth: inherit
+}
+
+headers {
+  Idempotency-Key: {{newKey}}
+}
+
+body:json {
+  {
+    "amount": "100.00",
+    "currency": "INR"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) {
+    bru.setVar("paidTopUpId", res.body.id);
+    bru.setVar("paidClientSecret", res.body.clientSecret);
+    // A client_secret is "<PaymentIntent id>_secret_<random>".
+    bru.setVar("paidPaymentIntentId", res.body.clientSecret.split("_secret_")[0]);
+  }
+}
+
+docs {
+  payment-service opens a PENDING Funding in A's Wallet, creates the PaymentIntent at Stripe, and
+  hands A its `client_secret`. No money has moved.
+}
+
+tests {
+  test("201 AWAITING_PAYMENT with a client_secret", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.state).to.equal("AWAITING_PAYMENT");
+    expect(res.body.clientSecret).to.match(/^pi_[A-Za-z0-9]+_secret_/);
+  });
+}

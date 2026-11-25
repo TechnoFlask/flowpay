@@ -1,0 +1,20 @@
+meta {
+  name: Activity (A)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/activity
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("the top-up is a COMPLETED Funding in Activity", function () {
+    const item = (res.body.items || []).find((i) => i.id === bru.getVar("paidTopUpId"));
+    expect(item, "Activity item").to.exist;
+    expect(item.kind).to.equal("FUNDING");
+    expect(item.status).to.equal("COMPLETED");
+  });
+}

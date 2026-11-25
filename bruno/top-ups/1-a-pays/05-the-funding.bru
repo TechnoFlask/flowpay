@@ -1,0 +1,23 @@
+meta {
+  name: The Funding (wallet-service)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{walletUrl}}/v1/fundings/{{paidTopUpId}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  The Wallet's side of the same top-up, under the same id: the ledger fact.
+}
+
+tests {
+  test("COMPLETED for ₹100", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.status).to.equal("COMPLETED");
+    expect(res.body.amount).to.deep.equal({ amount: "100.00", currency: "INR" });
+  });
+}

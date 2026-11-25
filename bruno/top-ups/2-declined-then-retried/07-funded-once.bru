@@ -1,0 +1,38 @@
+meta {
+  name: Funded exactly once
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  const token = bru.getOauth2CredentialVar("$oauth2.credentials.access_token");
+  const funding = await new Promise((resolve) =>
+    bru.sendRequest(
+      {
+        method: "GET",
+        url: bru.interpolate("{{walletUrl}}/v1/fundings/{{retriedTopUpId}}"),
+        headers: { Authorization: "Bearer " + token },
+        timeout: 5000,
+      },
+      (err, r) => resolve(err ? null : r)
+    )
+  );
+  bru.setVar("retriedFundingStatus", funding && funding.data ? funding.data.status : "unread");
+}
+
+tests {
+  test("the Funding is COMPLETED", function () {
+    expect(bru.getVar("retriedFundingStatus")).to.equal("COMPLETED");
+  });
+  test("Main Balance grew by exactly ₹100: one decline, one success, one credit", function () {
+    const before = Math.round(parseFloat(bru.getVar("aBalanceBeforeRetry")) * 100);
+    const after = Math.round(parseFloat(res.body.mainBalance.amount) * 100);
+    expect(after - before).to.equal(10000);
+  });
+}

@@ -1,0 +1,17 @@
+meta {
+  name: 3-D Secure check (by hand)
+  seq: 4
+}
+
+docs {
+  # 3-D Secure, by hand (#56)
+
+  Not for the Runner: step 2 needs a person in a browser. A challenge card can't be confirmed from
+  Bruno, so the payment goes through `services/payment-service/docs/3ds-check.html`, Stripe's
+  Payment Element in a tiny static page. Steps: `services/payment-service/docs/stripe-local.md`,
+  section 5. Run payment-service with `TOP_UP_PAYMENT_WINDOW=5m` to have time.
+
+  1. **Start a top-up**: copy `clientSecret` from the response.
+  2. In the page: card `4000 0000 0000 3220`, then **Complete** on Stripe's test page.
+  3. **Await FUNDED (3-D Secure)**.
+}

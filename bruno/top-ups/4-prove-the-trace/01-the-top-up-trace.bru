@@ -1,0 +1,79 @@
+meta {
+  name: The top-up's trace spans both services
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{grafanaUrl}}/api/datasources/proxy/uid/tempo/api/v2/traces/{{topUpTraceId}}
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  // Every trace tagged with the top-up's id: its own (the one with wallet-service's spans) and the
+  // webhook's. Polls until both are in Tempo.
+  const tempo = bru.interpolate("{{grafanaUrl}}") + "/api/datasources/proxy/uid/tempo";
+  const query = '{ span.flowpay.top_up.id = "' + bru.getVar("paidTopUpId") + '" }';
+  const get = (url) =>
+    new Promise((resolve) =>
+      bru.sendRequest({ method: "GET", url, timeout: 10000 }, (err, res) =>
+        resolve(err ? null : res)
+      )
+    );
+  const services = (trace) =>
+    ((trace && trace.trace && trace.trace.resourceSpans) || []).map(
+      (resource) =>
+        (resource.resource.attributes.find((a) => a.key === "service.name") || {}).value.stringValue
+    );
+
+  bru.setVar("topUpTraceId", "not-found");
+  bru.setVar("webhookTraceIds", "[]");
+  const end = Math.floor(Date.now() / 1000) + 60;
+  const start = end - 3600;
+  for (let attempt = 0; attempt < 45; attempt++) {
+    const search = await get(
+      tempo + "/api/search?limit=10&start=" + start + "&end=" + end +
+        "&q=" + encodeURIComponent(query)
+    );
+    const found = (search && search.data && search.data.traces) || [];
+    const others = [];
+    for (const t of found) {
+      const trace = await get(tempo + "/api/v2/traces/" + t.traceID);
+      if (services(trace && trace.data).includes("wallet-service")) {
+        bru.setVar("topUpTraceId", t.traceID);
+      } else {
+        others.push(t.traceID);
+      }
+    }
+    bru.setVar("webhookTraceIds", JSON.stringify(others));
+    if (bru.getVar("topUpTraceId") !== "not-found" && others.length > 0) {
+      return;
+    }
+    await bru.sleep(2000);
+  }
+}
+
+tests {
+  const resources = (res.body.trace && res.body.trace.resourceSpans) || [];
+  const service = (resource) =>
+    (resource.resource.attributes.find((a) => a.key === "service.name") || {}).value.stringValue;
+  const names = resources.flatMap((resource) =>
+    (resource.scopeSpans || []).flatMap((scope) =>
+      (scope.spans || []).map((span) => service(resource) + " " + span.name)
+    )
+  );
+
+  test("Tempo found the top-up's trace", function () {
+    expect(bru.getVar("topUpTraceId")).to.not.equal("not-found");
+    expect(res.status).to.equal(200);
+  });
+
+  test("it holds the request, the workflow's activities, and wallet-service's", function () {
+    expect(names).to.include("payment-service http post /v1/top-ups");
+    expect(names.some((n) => n.startsWith("payment-service RunActivity:CreatePaymentIntent"))).to.be
+      .true;
+    expect(names.some((n) => n.startsWith("wallet-service RunActivity:OpenFunding"))).to.be.true;
+    expect(names.some((n) => n.startsWith("wallet-service RunActivity:FundWallet"))).to.be.true;
+  });
+}

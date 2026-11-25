@@ -1,0 +1,11 @@
+meta {
+  name: 2. Declined, then retried
+  seq: 2
+}
+
+docs {
+  What a Customer does after a decline: try another card (S-25.6). A decline isn't news to
+  FlowPay: the Customer confirms with Stripe directly and we don't subscribe to
+  `payment_intent.payment_failed`, so after it nothing on our side may change. The retry uses the
+  same PaymentIntent and `client_secret`; the Wallet is funded exactly once.
+}

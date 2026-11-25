@@ -1,0 +1,37 @@
+meta {
+  name: Await FUNDED (3-D Secure)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{paymentUrl}}/v1/top-ups/{{threeDsTopUpId}}
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  const url = bru.interpolate("{{paymentUrl}}/v1/top-ups/{{threeDsTopUpId}}");
+  const token = bru.getOauth2CredentialVar("$oauth2.credentials.access_token");
+  const get = () =>
+    new Promise((resolve) =>
+      bru.sendRequest(
+        { method: "GET", url, headers: { Authorization: "Bearer " + token }, timeout: 5000 },
+        (err, res) => resolve(err ? null : res)
+      )
+    );
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const res = await get();
+    if (res && res.data && res.data.state === "FUNDED") {
+      return;
+    }
+    await bru.sleep(1000);
+  }
+}
+
+tests {
+  test("FUNDED after the challenge", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.state).to.equal("FUNDED");
+  });
+}

@@ -1,0 +1,24 @@
+meta {
+  name: My Wallet (A, before)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me
+  body: none
+  auth: inherit
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setVar("aBalanceBeforeTopUp", res.body.mainBalance.amount);
+  }
+}
+
+tests {
+  test("200: A has an OPEN Wallet", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.status).to.equal("OPEN");
+  });
+}

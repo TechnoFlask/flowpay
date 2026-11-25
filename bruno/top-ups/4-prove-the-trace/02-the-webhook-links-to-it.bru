@@ -1,0 +1,38 @@
+meta {
+  name: The webhook's trace links to it
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{grafanaUrl}}/api/datasources/proxy/uid/tempo/api/v2/traces/{{webhookTraceId}}
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  // The first of the other traces tagged with the top-up's id: Stripe's webhook.
+  const others = JSON.parse(bru.getVar("webhookTraceIds") || "[]");
+  bru.setVar("webhookTraceId", others[0] || "not-found");
+}
+
+tests {
+  // Tempo writes OTLP ids in hex or base64 depending on the endpoint; compare as hex.
+  const hex = (id) =>
+    /^[0-9a-f]{32}$/i.test(id) ? id.toLowerCase() : Buffer.from(id, "base64").toString("hex");
+  const spans = ((res.body.trace && res.body.trace.resourceSpans) || []).flatMap((resource) =>
+    (resource.scopeSpans || []).flatMap((scope) => scope.spans || [])
+  );
+  const linked = spans.flatMap((span) => (span.links || []).map((link) => hex(link.traceId)));
+
+  test("Tempo found the webhook's trace", function () {
+    expect(bru.getVar("webhookTraceId")).to.not.equal("not-found");
+    expect(res.status).to.equal(200);
+  });
+
+  test("it is another trace, linked to the top-up's", function () {
+    const topUpTrace = hex(bru.getVar("topUpTraceId"));
+    expect(hex(bru.getVar("webhookTraceId"))).to.not.equal(topUpTrace);
+    expect(linked).to.include(topUpTrace);
+  });
+}

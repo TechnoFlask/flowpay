@@ -1,0 +1,85 @@
+meta {
+  name: Fill C to the Balance Cap
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  // Real card top-ups until C's Balance Cap has less room than the ₹100 top-up minimum. Each one:
+  // start it, confirm it at Stripe with pm_card_visa, wait for FUNDED. Already full: nothing to do.
+  const token = bru.getOauth2CredentialVar("$oauth2.customer-c.access_token");
+  const auth = { Authorization: "Bearer " + token };
+  const send = (options) =>
+    new Promise((resolve) =>
+      bru.sendRequest({ timeout: 10000, ...options }, (err, res) =>
+        resolve(err ? (err.response || null) : res)
+      )
+    );
+  // As the collection's {{newKey}}: the script sandbox may not expose crypto.randomUUID.
+  const newKey = () =>
+    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = Math.floor(Math.random() * 16);
+      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+  const paise = (money) => Math.round(parseFloat(money.amount) * 100);
+  const room = async () => {
+    const wallet = await send({ method: "GET", url: bru.interpolate("{{walletUrl}}/v1/wallets/me"), headers: auth });
+    const limits = wallet.data.limits;
+    return Math.min(paise(limits.balanceCap.remaining), paise(limits.fundingMaximum), paise(limits.funding.remaining));
+  };
+
+  for (let round = 0; round < 10; round++) {
+    const amount = await room();
+    if (amount < 10000) {
+      return;
+    }
+    const started = await send({
+      method: "POST",
+      url: bru.interpolate("{{paymentUrl}}/v1/top-ups"),
+      headers: { ...auth, "Content-Type": "application/json", "Idempotency-Key": newKey() },
+      data: { amount: (amount / 100).toFixed(2), currency: "INR" },
+    });
+    if (!started || started.status !== 201) {
+      return;
+    }
+    const secret = started.data.clientSecret;
+    await send({
+      method: "POST",
+      url: bru.interpolate("{{stripeUrl}}/v1/payment_intents/") + secret.split("_secret_")[0] + "/confirm",
+      headers: {
+        Authorization: "Bearer " + bru.interpolate("{{stripePublishableKey}}"),
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      data: "client_secret=" + encodeURIComponent(secret) + "&payment_method=pm_card_visa",
+    });
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const topUp = await send({ method: "GET", url: bru.interpolate("{{paymentUrl}}/v1/top-ups/") + started.data.id, headers: auth });
+      if (topUp && topUp.data && topUp.data.state === "FUNDED") {
+        break;
+      }
+      await bru.sleep(1000);
+    }
+  }
+}
+
+docs {
+  Fills C by card, as a Customer would: top-ups of up to the Funding Maximum until the Balance Cap
+  has less room than the ₹100 minimum. With the local Limit Tier (cap ₹10,000, ₹5,000 a top-up)
+  that is two top-ups, once; later runs find C full and add nothing. Production's numbers (cap
+  ₹2,00,000, Funding Limit ₹1,00,000 a day) can't be filled in one run, which is why local runs use
+  smaller ones (services/wallet-service/db/local).
+}
+
+tests {
+  test("C is full: less room than a top-up's minimum", function () {
+    expect(res.status).to.equal(200);
+    const remaining = parseFloat(res.body.limits.balanceCap.remaining.amount);
+    expect(remaining).to.be.below(100);
+  });
+}

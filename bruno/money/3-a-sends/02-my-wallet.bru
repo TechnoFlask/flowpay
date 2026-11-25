@@ -14,6 +14,8 @@ script:post-response {
   if (res.status === 200) {
     bru.setVar("aHandle", res.body.handle);
     bru.setVar("aBalanceBefore", res.body.mainBalance.amount);
+    // Folder 4 reads A's own Limits, so it holds for local and production numbers alike.
+    bru.setVar("aTransferMaximum", res.body.limits.transferMaximum.amount);
   }
 }
 

@@ -23,9 +23,9 @@ body:json {
 }
 
 script:pre-request {
-  // A paisa more than A holds. Above ₹50,000 the Transfer Maximum would answer first, so skip.
+  // A paisa more than A holds. Above A's Transfer Maximum that check would answer first, so skip.
   const paise = Math.round(parseFloat(bru.getVar("aBalanceAfter")) * 100) + 1;
-  if (paise > 50000 * 100) {
+  if (paise > Math.round(parseFloat(bru.getVar("aTransferMaximum")) * 100)) {
     bru.runner.skipRequest();
     return;
   }

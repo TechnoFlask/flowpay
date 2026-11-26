@@ -1,0 +1,32 @@
+meta {
+  name: A pays with the disputed card
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{stripeUrl}}/v1/payment_intents/{{disputedPaymentIntentId}}/confirm
+  body: formUrlEncoded
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{stripePublishableKey}}
+}
+
+body:form-urlencoded {
+  client_secret: {{disputedClientSecret}}
+  payment_method: pm_card_createDispute
+}
+
+docs {
+  The payment succeeds, then Stripe disputes it as fraudulent (`charge.dispute.created`, status
+  `needs_response`), which `stripe listen` forwards to the dispute endpoint.
+}
+
+tests {
+  test("Stripe: succeeded", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.status).to.equal("succeeded");
+  });
+}

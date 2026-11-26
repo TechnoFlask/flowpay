@@ -1,0 +1,50 @@
+meta {
+  name: The dispute is open
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary?days=2
+  body: none
+  auth: inherit
+}
+
+params:query {
+  days: 2
+}
+
+script:pre-request {
+  // Stripe opens the dispute moments after the charge; up to a minute, then the tests fail.
+  const summary = require("./lib/summary.js");
+  const before = JSON.parse(bru.getVar("disputesBefore"));
+  await summary.until(
+    bru,
+    bru.getOauth2CredentialVar("$oauth2.admin.access_token"),
+    (now) => summary.disputesGrown(before, now, "open", "INR").count >= 1,
+    60
+  );
+}
+
+tests {
+  const summary = require("./lib/summary.js");
+  const before = JSON.parse(bru.getVar("disputesBefore"));
+  const after = summary.snapshot(res.body);
+
+  test("open grew by A's ₹100, once", function () {
+    expect(res.status).to.equal(200);
+    expect(summary.disputesGrown(before, after, "open", "INR")).to.deep.equal({
+      paise: 10000,
+      count: 1,
+    });
+  });
+
+  test("won and lost untouched", function () {
+    expect(summary.disputesGrown(before, after, "won", "INR")).to.deep.equal({ paise: 0, count: 0 });
+    expect(summary.disputesGrown(before, after, "lost", "INR")).to.deep.equal({ paise: 0, count: 0 });
+  });
+
+  test("the pay-in counts too: a disputed payment still arrived", function () {
+    expect(summary.grown(before, after, "payIns", "INR")).to.deep.equal({ paise: 10000, count: 1 });
+  });
+}

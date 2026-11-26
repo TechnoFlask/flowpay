@@ -1,0 +1,30 @@
+meta {
+  name: 4. A dispute reaches the counts
+  seq: 4
+}
+
+docs {
+  # A dispute reaches the counts
+
+  A pays ₹100 with Stripe's test card that is always disputed (`pm_card_createDispute`, a
+  fraudulent chargeback); the admin sees it OPEN, then A's evidence wins it and it moves to WON.
+  Before the first run, on top of **3. Money reaches the summary**'s setup
+  (services/payment-service/docs/stripe-local.md):
+
+  - the second `stripe listen`, forwarding the dispute events to
+    `localhost:8084/webhooks/stripe/disputes`, and payment-service's
+    `STRIPE_DISPUTE_WEBHOOK_SECRET` set;
+  - this environment's secret `stripeSecretKey` holds your `sk_test_…` key: answering a dispute
+    is the merchant's call, not the browser's, so it takes the secret key, never the publishable
+    one.
+
+  1. **The summary before**: once nothing is still arriving.
+  2. **A starts a ₹100 top-up**, 3. **pays with the disputed card**, 4. **awaits FUNDED**.
+  5. **The dispute is open**: Stripe opens it moments after the charge; open grew by ₹100, once.
+  6. **Find the dispute** at Stripe, by its PaymentIntent.
+  7. **Submit winning evidence**: Stripe test mode's `winning_evidence` closes it as won.
+  8. **The dispute is won**: open is back where it was, won grew by ₹100, once; lost untouched.
+
+  While it is open, payment-service holds A's ₹100; the win releases it, so each run leaves A
+  ₹100 better off and uses ₹100 of A's Funding Limit. The checks are on growth, so it reruns.
+}

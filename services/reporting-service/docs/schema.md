@@ -63,4 +63,6 @@ Every table here is written idempotently (a key that does nothing on conflict, o
 1. **Never truncate its table first.** The topics keep 7 days, so a replay brings back only the last week; every older row would be lost for good, since the table is the only durable copy.
 2. **Delete its consumer group's rows from `inbox`, then reset that group's offsets.** The inbox keeps 14 days, longer than the topics, so every event still on the topic still has an inbox row: with the offsets reset alone, the dispatcher skips each as a duplicate and the replay changes nothing.
 
+The end-to-end tests (`e2e`, `ReportingRebuildTest`) do both kinds of replay and check that the summary is the same afterwards. The first deletes the inbox and offsets as above and keeps the rows. The second also empties every table, which is safe there only because every event in that stack is minutes old.
+
 A replay can't undo a row moved too far: a dispute a bug marked WON stays WON whatever events come again. That takes a repair migration.

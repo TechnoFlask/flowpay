@@ -1,0 +1,21 @@
+meta {
+  name: No token
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary
+  body: none
+  auth: none
+}
+
+docs {
+  No `Authorization` header: 401, the resource server's own answer.
+}
+
+tests {
+  test("401", function () {
+    expect(res.status).to.equal(401);
+  });
+}

@@ -1,0 +1,34 @@
+meta {
+  name: The summary before
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary?days=2
+  body: none
+  auth: inherit
+}
+
+params:query {
+  days: 2
+}
+
+script:pre-request {
+  // An earlier run's events may still be on their way: wait until two reads agree.
+  const summary = require("./lib/summary.js");
+  await summary.quiet(bru, bru.getOauth2CredentialVar("$oauth2.admin.access_token"));
+}
+
+script:post-response {
+  if (res.status === 200) {
+    const summary = require("./lib/summary.js");
+    bru.setVar("disputesBefore", JSON.stringify(summary.snapshot(res.body)));
+  }
+}
+
+tests {
+  test("200, kept for the steps after", function () {
+    expect(res.status).to.equal(200);
+  });
+}

@@ -1,13 +1,16 @@
 package io.github.technoflask.flowpay.e2e;
 
+import static io.github.technoflask.flowpay.e2e.TopUps.awaitState;
+import static io.github.technoflask.flowpay.e2e.TopUps.funding;
+import static io.github.technoflask.flowpay.e2e.TopUps.paidEvent;
+import static io.github.technoflask.flowpay.e2e.TopUps.read;
+import static io.github.technoflask.flowpay.e2e.TopUps.start;
+import static io.github.technoflask.flowpay.e2e.Wallets.mainBalance;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.e2e.Customers.Customer;
+import io.github.technoflask.flowpay.e2e.TopUps.TopUp;
 import java.math.BigDecimal;
-import java.time.Duration;
-import java.util.Map;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import tools.jackson.databind.JsonNode;
@@ -22,8 +25,6 @@ import tools.jackson.databind.JsonNode;
 @ExtendWith(Stack.class)
 class TopUpEndToEndTest {
 
-    private static final Duration FUNDING = Duration.ofSeconds(30);
-
     @Test
     void aPaidTopUpFundsTheWalletExactlyOnce() {
         Customer asha = Customers.withOpenWallet();
@@ -32,9 +33,9 @@ class TopUpEndToEndTest {
         TopUp topUp = start(asha, "100.00");
         assertThat(StripeFake.paymentIntentsCreatedFor(topUp.id())).isEqualTo(1);
 
-        String event = webhookFor(topUp);
+        String event = paidEvent(topUp);
         assertThat(StripeFake.deliver(event)).isEqualTo(200);
-        awaitState(asha, topUp, "FUNDED", FUNDING);
+        awaitState(asha, topUp, "FUNDED", TopUps.FUNDING);
         // Stripe resends: the same event again moves nothing.
         assertThat(StripeFake.deliver(event)).isEqualTo(200);
 
@@ -59,8 +60,8 @@ class TopUpEndToEndTest {
         assertThat(funding(ravi, topUp).get("status").asString()).isEqualTo("PENDING");
         assertThat(mainBalance(ravi)).isEqualByComparingTo(before);
 
-        assertThat(StripeFake.deliver(webhookFor(topUp))).isEqualTo(200);
-        awaitState(ravi, topUp, "FUNDED", FUNDING);
+        assertThat(StripeFake.deliver(paidEvent(topUp))).isEqualTo(200);
+        awaitState(ravi, topUp, "FUNDED", TopUps.FUNDING);
 
         assertThat(StripeFake.paymentIntentsCreatedFor(topUp.id())).isEqualTo(1);
         assertThat(mainBalance(ravi)).isEqualByComparingTo(before.add(new BigDecimal("100.00")));
@@ -81,62 +82,5 @@ class TopUpEndToEndTest {
                                 "/v1/payment_intents/" + topUp.paymentIntentId() + "/cancel"))
                 .isEqualTo(1);
         assertThat(read(meera, topUp).get("clientSecret").isNull()).isTrue();
-    }
-
-    record TopUp(UUID id, String clientSecret) {
-
-        String paymentIntentId() {
-            return clientSecret.substring(0, clientSecret.indexOf("_secret_"));
-        }
-    }
-
-    private static TopUp start(Customer customer, String amount) {
-        Http.Response response =
-                Http.postJson(
-                        Stack.PAYMENT + "/v1/top-ups",
-                        customer.token(),
-                        """
-                        {"amount": "%s", "currency": "INR"}
-                        """
-                                .formatted(amount),
-                        Map.of("Idempotency-Key", UUID.randomUUID().toString()));
-        assertThat(response.status()).as("POST /v1/top-ups: %s", response.body()).isEqualTo(201);
-        assertThat(response.body().get("state").asString()).isEqualTo("AWAITING_PAYMENT");
-        return new TopUp(
-                UUID.fromString(response.body().get("id").asString()),
-                response.body().get("clientSecret").asString());
-    }
-
-    /** The paid event for this top-up's PaymentIntent: ₹100 in paise. */
-    private static String webhookFor(TopUp topUp) {
-        return StripeFake.paymentSucceeded(topUp.paymentIntentId(), topUp.id(), 10_000);
-    }
-
-    private static JsonNode read(Customer customer, TopUp topUp) {
-        Http.Response response =
-                Http.get(Stack.PAYMENT + "/v1/top-ups/" + topUp.id(), customer.token());
-        assertThat(response.status()).isEqualTo(200);
-        return response.body();
-    }
-
-    private static void awaitState(Customer customer, TopUp topUp, String state, Duration within) {
-        await().atMost(within)
-                .pollInterval(Duration.ofSeconds(1))
-                .untilAsserted(
-                        () ->
-                                assertThat(read(customer, topUp).get("state").asString())
-                                        .isEqualTo(state));
-    }
-
-    private static JsonNode funding(Customer customer, TopUp topUp) {
-        Http.Response response =
-                Http.get(Stack.WALLET + "/v1/fundings/" + topUp.id(), customer.token());
-        assertThat(response.status()).isEqualTo(200);
-        return response.body();
-    }
-
-    private static BigDecimal mainBalance(Customer customer) {
-        Http.Response wallet = Http.get(Stack.WALLET + "/v1/wallets/me", customer.token());
-        return new BigDecimal(wallet.body().get("mainBalance").get("amount").asString());
     }
 }

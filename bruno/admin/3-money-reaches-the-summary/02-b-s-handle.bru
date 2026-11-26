@@ -1,0 +1,48 @@
+meta {
+  name: B's Handle
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me
+  body: none
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: authorization_code
+  callback_url: https://oauth.usebruno.com/callback
+  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth?prompt=login
+  access_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  refresh_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  client_id: flowpay-bruno
+  client_secret:
+  scope: openid
+  state:
+  pkce: true
+  credentials_placement: body
+  credentials_id: customer-b
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setVar("bHandle", res.body.handle);
+  }
+}
+
+docs {
+  B's token, shared with **Money**'s B folders (`credentials_id: customer-b`).
+}
+
+tests {
+  test("200: B has an OPEN Wallet", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.status).to.equal("OPEN");
+    expect(res.body.handle).to.match(/@flowpay$/);
+  });
+}

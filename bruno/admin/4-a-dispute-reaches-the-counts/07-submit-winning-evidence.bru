@@ -1,0 +1,32 @@
+meta {
+  name: Submit winning evidence
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{stripeUrl}}/v1/disputes/{{disputeId}}
+  body: formUrlEncoded
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{stripeSecretKey}}
+}
+
+body:form-urlencoded {
+  evidence[uncategorized_text]: winning_evidence
+  submit: true
+}
+
+docs {
+  In test mode, `winning_evidence` as the evidence text closes the dispute as won
+  (`losing_evidence` would lose it). Stripe then sends `charge.dispute.closed`, status `won`.
+}
+
+tests {
+  test("Stripe took the evidence", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.id).to.equal(bru.getVar("disputeId"));
+  });
+}

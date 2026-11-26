@@ -28,6 +28,11 @@ final class Http {
         return send(builder(url, token).GET());
     }
 
+    /** A GET with no Authorization header at all. */
+    static Response getAnonymous(String url) {
+        return send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(15)).GET());
+    }
+
     static Response postJson(String url, String token, String body, Map<String, String> headers) {
         HttpRequest.Builder request =
                 builder(url, token)

@@ -1,0 +1,43 @@
+meta {
+  name: Customer A
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary
+  body: none
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: authorization_code
+  callback_url: https://oauth.usebruno.com/callback
+  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth?prompt=login
+  access_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  refresh_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  client_id: flowpay-bruno
+  client_secret:
+  scope: openid
+  state:
+  pkce: true
+  credentials_placement: body
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+docs {
+  A's token, the collection's (`credentials_id: credentials`). A Customer reads their own Wallet,
+  never the dashboard.
+}
+
+tests {
+  test("403 REPORTING_ADMIN_ONLY", function () {
+    expect(res.status).to.equal(403);
+    expect(res.headers["content-type"]).to.include("application/problem+json");
+    expect(res.body.code).to.equal("REPORTING_ADMIN_ONLY");
+  });
+}

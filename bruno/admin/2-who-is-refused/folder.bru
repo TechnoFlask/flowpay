@@ -1,0 +1,18 @@
+meta {
+  name: 2. Who is refused
+  seq: 2
+}
+
+docs {
+  # Who is refused
+
+  Only the `admin` role reads the summary. Each request here signs in as someone else, with its own
+  auth (`credentials_id`), so none touches the admin's token:
+
+  1. **Customer A**: the collection's Customer (`credentials_id: credentials`, A's usual token).
+     403 `REPORTING_ADMIN_ONLY`.
+  2. **Ops**: `ops` sits beside `admin`, not above it, so it is refused the same way. The first
+     time, open this request's Auth tab, click **Get Access Token** and sign in as
+     `ops@flowpay.local` / `ops` (`credentials_id: ops`).
+  3. **No token**: 401, before any role is looked at.
+}

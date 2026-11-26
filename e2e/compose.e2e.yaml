@@ -1,5 +1,5 @@
-# The end-to-end test's additions to infra/compose.yaml (#56, S-25.4): the four services, built
-# from the repo's Dockerfile, and WireMock standing in for Stripe. Started by the e2e module:
+# The end-to-end test's additions to infra/compose.yaml (#56, S-25.4, #70): the five services,
+# built from the repo's Dockerfile, and WireMock standing in for Stripe. Started by the e2e module:
 #   docker compose -p flowpay-e2e --env-file infra/.env.example \
 #     -f infra/compose.yaml -f e2e/compose.e2e.yaml up -d --build --wait
 # Paths are relative to infra/, the first file's directory.
@@ -91,6 +91,22 @@ services:
         condition: service_started
     ports:
       - "8084:8084"
+
+  reporting-service:
+    <<: *service
+    build:
+      context: ..
+      args:
+        SERVICE: reporting-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,e2e
+      REPORTING_APP_PASSWORD: ${REPORTING_APP_PASSWORD:?}
+    depends_on:
+      <<: *service-depends
+      migrate-reporting:
+        condition: service_completed_successfully
+    ports:
+      - "8085:8085"
 
   # Stripe's API, faked: stubs in e2e/wiremock/mappings, in the shapes Stripe's API reference
   # documents. Its admin API (/__admin) lets the test count what payment-service sent.

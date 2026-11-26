@@ -1,0 +1,40 @@
+meta {
+  name: Find the dispute
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{stripeUrl}}/v1/disputes?payment_intent={{disputedPaymentIntentId}}
+  body: none
+  auth: bearer
+}
+
+params:query {
+  payment_intent: {{disputedPaymentIntentId}}
+}
+
+auth:bearer {
+  token: {{stripeSecretKey}}
+}
+
+script:post-response {
+  if (res.status === 200 && res.body.data.length === 1) {
+    bru.setVar("disputeId", res.body.data[0].id);
+  }
+}
+
+docs {
+  Stripe's list of disputes, filtered to A's PaymentIntent: the merchant's view, with the secret
+  key.
+}
+
+tests {
+  test("one dispute, needing a response", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.data).to.have.length(1);
+    expect(res.body.data[0].id).to.match(/^dp_/);
+    expect(res.body.data[0].status).to.equal("needs_response");
+    expect(res.body.data[0].amount).to.equal(10000);
+  });
+}

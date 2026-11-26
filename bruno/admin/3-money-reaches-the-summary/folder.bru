@@ -1,0 +1,27 @@
+meta {
+  name: 3. Money reaches the summary
+  seq: 3
+}
+
+docs {
+  # Money reaches the summary
+
+  A pays in ₹100 by card and sends ₹50 to B; the admin sees both on today's totals. Before the
+  first run: everything **Top-ups** needs (Stripe test mode, `stripe listen` for the top-up
+  endpoint, `stripePublishableKey`), and B signed up once (**Money → 1. Customer B signs up**).
+
+  1. **The summary before**: waits until nothing from an earlier run is still arriving, then keeps
+     this read to compare against.
+  2. **B's Handle**: B's token (`credentials_id: customer-b`), for A's Transfer.
+  3. **A starts a ₹100 top-up**, 4. **pays at Stripe**, 5. **awaits FUNDED**: as in **Top-ups**.
+  6. **A sends ₹50 to B**.
+  7. **The summary after**: waits until the pay-in and the Transfer show (a second or two through
+     Debezium and Kafka), then checks each grew by exactly one: ₹100 in pay-ins, ₹50 in
+     Transfers, no new Wallet.
+
+  The checks are on growth, never on a total (bruno/lib/summary.js), and count across IST midnight
+  correctly, so the folder reruns. Each run adds ₹50 to A's Main Balance and uses ₹100 of A's
+  Funding Limit and ₹50 of A's Outflow Limit.
+
+  Steps 2–6 sign in per request as A or B; 1 and 7 inherit the admin's token.
+}

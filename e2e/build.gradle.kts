@@ -9,9 +9,18 @@ plugins {
 dependencies {
     testImplementation("tools.jackson.core:jackson-databind")
     testImplementation("org.awaitility:awaitility")
+    // The rebuild test deletes reporting-service's consumer groups, as an operator would (#70).
+    testImplementation("org.apache.kafka:kafka-clients")
 }
 
-val services = listOf("kyc-service", "wallet-service", "notification-service", "payment-service")
+val services =
+    listOf(
+        "kyc-service",
+        "wallet-service",
+        "notification-service",
+        "payment-service",
+        "reporting-service",
+    )
 
 tasks.named<Test>("test") {
     // The default test task would run with `build`; e2eTest is the only way in.

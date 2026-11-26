@@ -1,0 +1,17 @@
+meta {
+  name: 1. Reads
+  seq: 1
+}
+
+docs {
+  # Reads
+
+  The summary's shape and its `days` parameter, as the admin. Nothing here depends on what the
+  stack has done, so these pass on an empty stack and on the hundredth run alike.
+
+  1. **Summary**: today and the 6 days before it, then the counts now.
+  2. **Too many days**: `days=32` is a validation problem; 31 is the most.
+  3. **Zero days**: `days=0` too; 1 is the least.
+  4. **Days not a number**: `days=seven` is a 400 problem, not a validation one.
+  5. **A month**: `days=31`, the most, oldest first and only today partial.
+}

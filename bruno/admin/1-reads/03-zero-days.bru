@@ -1,0 +1,27 @@
+meta {
+  name: Zero days
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary?days=0
+  body: none
+  auth: inherit
+}
+
+params:query {
+  days: 0
+}
+
+docs {
+  1 is the least: today alone.
+}
+
+tests {
+  test("422 VALIDATION_FAILED", function () {
+    expect(res.status).to.equal(422);
+    expect(res.headers["content-type"]).to.include("application/problem+json");
+    expect(res.body.code).to.equal("VALIDATION_FAILED");
+  });
+}

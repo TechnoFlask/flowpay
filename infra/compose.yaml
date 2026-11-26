@@ -38,6 +38,7 @@ services:
       NOTIFICATION_DEBEZIUM_PASSWORD: ${NOTIFICATION_DEBEZIUM_PASSWORD:?}
       PAYMENT_MIGRATOR_PASSWORD: ${PAYMENT_MIGRATOR_PASSWORD:?}
       PAYMENT_APP_PASSWORD: ${PAYMENT_APP_PASSWORD:?}
+      PAYMENT_DEBEZIUM_PASSWORD: ${PAYMENT_DEBEZIUM_PASSWORD:?}
       TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
@@ -127,6 +128,7 @@ services:
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
       KYC_DEBEZIUM_PASSWORD: ${KYC_DEBEZIUM_PASSWORD:?}
       WALLET_DEBEZIUM_PASSWORD: ${WALLET_DEBEZIUM_PASSWORD:?}
+      PAYMENT_DEBEZIUM_PASSWORD: ${PAYMENT_DEBEZIUM_PASSWORD:?}
       HEAP_OPTS: -Xms128m -Xmx384m
     ports:
       - "${KAFKA_CONNECT_PORT:-9083}:8083"
@@ -197,6 +199,8 @@ services:
       migrate-kyc:
         condition: service_completed_successfully
       migrate-wallet:
+        condition: service_completed_successfully
+      migrate-payment:
         condition: service_completed_successfully
     restart: "no"
 

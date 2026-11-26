@@ -80,3 +80,4 @@ Stripe's key for confirming one PaymentIntent in the browser. Shown only to the 
 - **Payment → Wallet**: the Top-up workflow calls Wallet's activities (`contracts.activities.wallet`) on Wallet's task queue. No HTTP between them.
 - **Dispute → Top-up**: a Dispute belongs to exactly one Top-up, found by the charge's PaymentIntent. A Top-up may have several.
 - **Reconciliation → Top-up, Dispute**: reads them through ports each feature implements (`TopUpRecords`, `DisputeRecords`), never their tables.
+- **Dispute → other services**: a Dispute reaching OPEN, WON or LOST publishes `DisputeOpened`, `DisputeWon` or `DisputeLost` (`contracts.events.payment`) through the outbox, on `flowpay.payment.dispute`, keyed by its Top-up. Inquiries and dropped disputes publish nothing.

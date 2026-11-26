@@ -1525,6 +1525,30 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 **S-29.24 Wallet and dispute listeners get their own consumer groups, `reporting-service.wallets` on `flowpay.wallet.wallet` and `reporting-service.disputes` on `flowpay.payment.dispute`, following S-29.15. A dispute event with a blank id or a non-positive amount is a poison event, sent to the DLT; `flowpay.payment.dispute.DLT` is added to `topics.txt`.**
 - Who: Claude, following S-29.15 and S-29.16.
 
+**S-29.25 Every sum in the summary is a list with one `{currency, sum, count}` per currency, `sum` as ADR-0004's string. A day, or a dispute status, with nothing in it has an empty list. Used for `payIns`, `transfers` and each of `disputes.open`, `won` and `lost`.**
+- Why: you: FlowPay isn't building multi-currency, but if it did, the dashboard would have a currency dropdown and one graph per currency, so the API gives one entry per currency; a quiet day has "just nothing". Claude: each graph needs its own count, so the count is per currency too (accepted); and an empty list is the honest zero, since a `0.00` would need a currency nothing reported.
+- Rejected: one `{amount, currency}` per metric assuming INR (wrong the day a second currency arrives, and every row stores one); a zero in INR on a quiet day (a made-up currency); one count across currencies.
+- Amends #69: "zero sums and counts when nothing happened" became "empty lists"; the issue was updated.
+- Who: you (per currency, nothing on a quiet day, the dropdown), Claude (count per currency).
+
+**S-29.26 `days=N` is today and the N − 1 days before it, 1 to 31, default 7; outside that a 422 validation problem, not a number a 400. An empty `days=` is the default (Spring reads it as missing).**
+- Who: you (the meaning of N); Claude (the codes, following the platform's handler, and the empty case, found by a test).
+
+**S-29.27 Today comes from the service's `Clock`, not the database's `now()`. Java works out the range's days, the query sums the facts from the first day's start up to tomorrow's start grouped by India day, and Java fills in a day the query returned nothing for. `partial` is `day == today`, worked out in Java.**
+- Why: you: the service's clock. Claude's reason: a test can stop it (at 23:55 IST, say) to prove `partial` and the day edge; a database clock can't be pinned. Claude also untangled a mix-up: you asked whether missing days go to the DLT, but the DLT holds poison events (received, unreadable); a missing day is one with no events, so no rows, and `GROUP BY` returns nothing for it. The upper bound at tomorrow's start leaves out an event dated in the future by a clock ahead of ours.
+- Rejected: `generate_series` in SQL to fill the days (needs the range from the same clock anyway; Java already has it); the database's clock.
+- Amends #69: "`partial` … computed in the query" became "computed in Java"; the issue was updated.
+- Who: you (service clock), Claude (fill in Java, the bound).
+
+**S-29.28 The summary's reads run in one read-only `REPEATABLE READ` transaction, so Postgres gives them one snapshot.**
+- Why: without it, a dispute moving OPEN → WON between the open and won reads could be counted twice or not at all. You judged that not critical; Claude pointed out the fix is one annotation and costs nothing (Postgres reads lock no rows, so no writer waits), and you took it.
+- Rejected: separate autocommit reads (the inconsistency, for no saving); a single SQL statement for everything (against #69's one small query per metric).
+- Who: you (accepted), Claude (proposed).
+
+**S-29.29 Each fact table gets an index on `slot` (`V4__fact_slot_index.sql`).**
+- Why: facts are kept for good and the summary reads at most 31 days, so without it every read scans every fact ever recorded. Cost: one more index write per fact. The stocks get none: the summary counts and sums all their rows.
+- Who: Claude (I-33.1 left it to #69).
+
 **Open after this session:** the pay-out metric (waits for pay-outs). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
 
 ---
@@ -2824,6 +2848,21 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 
 **I-34.4 Tests: `DisputeStatusTest` (8: the stored ranks, their order, rank round-trip, unknown ranks refused); `StockListenerTest` (12, real Kafka and Postgres: a Wallet counted, a redelivery counted once, no Wallet id, Customer ID or Handle in any table or the logs, other Wallet events count nothing and aren't dead-lettered; a dispute opened with its amount, opened then won, WON before OPEN stays WON, LOST then WON is one WON row, WON then LOST stays WON, many events are one row, a zero amount and a blank id dead-lettered). Test helpers `Events` (moved up a package, dispute events added) and `Rows` shared with #67's tests. Mutation: removing the upsert's `WHERE` fails 2 tests. Reporting: 52 tests.**
 
+## I-35. Admin summary endpoint (#69, branch `m4/summary`, stacked on `m4/stocks`)
+
+**I-35.1 Each read sits in the repository that owns its table: `FlowFactRepository.totalsPerDay(flow, from, until)` (`(slot AT TIME ZONE 'Asia/Kolkata')::date`, `GROUP BY day, currency`), `WalletRepository.count()`, `DisputeRepository.totalsPerStatus()` (`GROUP BY status, currency`). All return `reporting.CurrencyTotal(currency, sum, count)`, which sits in the root package because both `flow` and `stock` return it.**
+- Rejected: a `summary.persistence` reading the other packages' tables itself (two packages writing and reading one table's shape); `CurrencyTotal` in `summary.domain` (would make `flow` and `stock` depend on their reader).
+- Who: Claude.
+
+**I-35.2 Package `reporting.summary`: `domain` (`SummaryRange` with `endingAt(now, days)`, `dates()`, `from()`, `until()`; `DaySummary`; `Summary`), `usecase` (`ReadSummary`, transactional per S-29.28; the service's `Clock` bean, UTC), `api` (`SummaryController` at `Admin.PATH_PREFIX + "/summary"` with `@Min(1) @Max(31)`; `SummaryResponse` with `Day`, `Now`, `Disputes`, `Total`). No use-case policy: the admin edge gate is the only guard, as for `ops`.**
+- Who: Claude.
+
+**I-35.3 Tests: `SummaryApiTest` (16, real Postgres, rows put straight into the projections: 7 days by default, oldest first, only today partial; `days=1`; `days=31`; a quiet day's empty lists; sums per India day and currency across 23:45/00:00 IST; facts before the range and after today left out; disputes per status and currency; the Wallet count; no ids in the body; 0, 32, −1 → 422 `VALIDATION_FAILED`; `seven`, `1.5` → 400; empty `days=` → 7; a Customer → 403 `REPORTING_ADMIN_ONLY`). A `TestClock` replaces the clock in every `ServiceTest`, so the context stays shared. Isolation from other tests' rows: each test stops the clock on its own day in 2031 and gives its disputes a currency only it uses; the Wallet count is checked as a difference. Not tested: the snapshot itself (it needs two transactions racing). Reporting: 68 tests.**
+- Who: Claude.
+
+**I-35.4 Bruno: an `admin` folder with its own OAuth2 token (`credentials_id: admin`, `admin@flowpay.local`): Summary (shape only, never numbers, so it reruns) and Too many days (422). `reportingUrl` added to the local environment. The Customer-refused request is left to #70's end-to-end folder.**
+- Who: Claude (tooling).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2904,3 +2943,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-26: #66 built on `m4/reporting-skeleton`: I-32 added (`StaffRole`/`StaffGate`, staff permits audited, skeleton, dev admin), row 0.40; ADR-0010 amended, ADR-0014 added.
 - 2026-11-26: #67 design: S-29.15 to S-29.18 (a group per projection, no `ce_time` to the DLT, event-id key, 15-minute UTC slot); S-29.5 and S-29.6 point at S-29.18. Built on `m4/flow-facts`: I-33; ADR-0014 and issue #67 updated.
 - 2026-11-26: #68 design: S-29.19 to S-29.24 (Wallet keyed by event id, no Wallet status, disputed amounts summed per currency, explicit rank compared in the upsert, the rebuild procedure, groups and DLT); S-29.12, S-29.13 and S-29.17 amended. Built on `m4/stocks`: I-34; ADR-0014 and issues #68 and #69 updated.
+- 2026-11-26: #69 design: S-29.25 to S-29.29 (sums per currency with counts and empty lists, the meaning of `days`, the service clock with days filled in Java, one snapshot, an index on `slot`). Built on `m4/summary`: I-35; issue #69 updated.

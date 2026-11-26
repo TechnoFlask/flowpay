@@ -66,6 +66,8 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.36 | S-25.5: property `flowpay.payment.top-up.payment-window`; "about 15 s in the `local`/`e2e` profiles" | Named `flowpay.top-ups.payment-window`, under the existing `flowpay.top-ups` prefix; `local` is 1 minute (a human must click through Stripe's 3-D Secure test page in time), `e2e` is 15 s (I-27.2) | **Accepted** (you, 2026-11-25; proposed by Claude). |
 | 0.37 | Issue #51: PaymentIntent with "3-D Secure required"; its AC "a Stripe adapter test asserts … 3-D Secure" | `request_three_d_secure=automatic`, not `any` (S-26.1); the adapter test asserts `automatic` (I-28.1). Issue text not edited (the issue is the history) | **Accepted** (you, 2026-11-25: "just make it automatic"). |
 | 0.38 | S-29.8 and issue #65: dispute events "keyed by dispute id" | The outbox's key (`aggregate_id`, `OutboxEvent.aggregateId`) is a `uuid`, and Stripe's `dp_…` isn't one; keyed by the disputed Top-up instead | **Fixed**: S-29.8 amended (2026-11-26); issue #65's body updated. |
+| 0.39 | S-29.6: "the primary key is the dedup, so no separate inbox table" | `libs/platform`'s `EventDispatcher`, which reporting needs for skipping, the DLT and validation, records every event in the `inbox` table | **Fixed** (you, 2026-11-26): S-29.6 amended; reporting keeps the inbox, the PKs stay as a second guard. Issue #67's body updated. |
+| 0.40 | Issue #66 AC: "`docker compose up` starts reporting-service with its migrations applied" | `infra/compose.yaml` runs no service, only infrastructure and the `migrate-*` jobs; services run with `bootRun` (local) or in `e2e/compose.e2e.yaml`. `up` applies reporting's migrations (`migrate-reporting`) and the service starts with `bootRun`; its e2e container comes with #70 | **Accepted** (Claude, 2026-11-26): same as every other service. Issue text not edited. |
 
 ---
 
@@ -1414,6 +1416,11 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Cost: with the broker's default retention (no override in `infra/`, probably 7 days), a rebuild by replay only reaches back that far; the fact table is the durable copy.
 - Interview: *"Did you build Kafka Streams?"* → the same job (filter, keep state, answer queries), but Streams aggregates as events arrive in RocksDB stores with exactly-once; we land minimal facts in Postgres and aggregate at query time (ELT-style). Streams is the answer for continuous low-latency results or volumes too big for query-time aggregation.
 - Who: you (fact table), Claude (stocks, event time, the comparison).
+- Amended 2026-11-26 (you, building #66): **reporting-service keeps the platform `inbox` table after all.** "No separate inbox table" missed that `libs/platform`'s `EventDispatcher` always records each event in the `Inbox`, in the handler's transaction, and that the same class also skips unhandled types (ADR-0011), sends bad headers or payloads straight to the DLT, routes by type and version, and validates. Reporting uses the dispatcher as every consumer does; the fact tables' `event_id` PK and the stocks' idempotent writes stay, as the natural key and a second guard, not as the dedup.
+  - Why: repeating the dispatcher's logic in one service is worse than one extra table, which the platform already migrates the shape of, purges (`flowpay.inbox.retention`) and tests.
+  - Rejected: a plain `@KafkaListener` relying on the fact PKs (rewrites skipping, DLT and validation); an opt-out of the inbox in the dispatcher (a mode in the shared library where a handler's idempotency is on trust, for every service, to save one table in one).
+  - Cost: two dedups for the facts, one insert more per event.
+  - Interview: *"Isn't the inbox redundant when the PK already dedups?"* → for these tables, yes; it's the price of using the shared consumer as it is, and it guarantees the stock handlers' idempotency instead of trusting each one.
 
 **S-29.7 No permission layer, no policy engine, no ReBAC. FlowPay keeps coarse realm roles plus ownership and status policies in `platform.authz`. Each `Action` already is a permission, and its policy holds the "own" logic.**
 - Why: when a role owns its endpoints exclusively, "is admin?" is the permission check; the fine-grained part of this milestone lives in the data's shape (S-29.3 to S-29.6), not in the policy.
@@ -1459,6 +1466,11 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - `dispute`: one row per `dp_…`, with its status upserted forward-only on the rank OPEN < LOST < WON (a late win moves LOST to WON). Reapplying a status changes nothing, so redelivery is harmless.
 - Disputes are current counts only (open, won, lost), with no "opened per day" flow.
 - Who: you (name, dispute counts, layout), Claude (the idempotency per table, the status rank).
+
+**S-29.14 `admin` is guarded twice, like `ops`: the platform's filter chain refuses `/v1/admin/**` without the role in every service, and each admin use case's policy checks the role again.** reporting-service answers a non-admin `REPORTING_ADMIN_ONLY` (403); a role gate reveals nothing, so never 404.
+- Why: the same defence in depth as ADR-0010's ops gate. The edge rule catches a use case that forgot its policy; the policy catches an endpoint mounted outside the prefix. In the shared chain, so no service can mount an admin path unguarded.
+- Rejected: the path rule alone; a rule only in reporting-service.
+- Who: you ("double layer protection, just like other places"); Claude (the code, the gate in every service).
 
 **Open after this session:** the pay-out metric (waits for pay-outs). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
 
@@ -2718,6 +2730,27 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 **I-31.4 Tests: `AdvanceDisputeEventsTest` (10, real Postgres: every path's outbox rows, payload shape, key) and payment's own `OutboxRelayTest` (the connector from `payment.json` delivers to `flowpay.payment.dispute` with key = Top-up id and every `ce_*` header; slot lag gauge).** The relay's platform behaviour (snapshot, rollback, heartbeat) stays tested once, in kyc. Full build green except one run where `apache/kafka-native` segfaulted on start under the parallel build; payment-service's suite then passed whole (249).
 - Who: Claude.
 
+## I-32. Admin role and reporting-service skeleton (#66, branch `m4/reporting-skeleton`)
+
+**I-32.1 The staff roles are one list: `StaffRole { OPS, ADMIN }` in `platform.authz`, each with its role and path prefix; `StaffGate(role, deniedCode)` replaces `OpsGate`.** The filter chain walks `StaffRole.values()`, one `hasRole` rule per prefix, and answers a refusal with the service's gate for that role (`PAYMENT_OPS_ONLY`, `REPORTING_ADMIN_ONLY`) or the generic `ACCESS_DENIED`; two gates for one role fail startup. Policies use `StaffRole.X.only(context, code)`. `Ops` and the new `Admin` keep only constants, because mapping annotations need compile-time constants and enum fields aren't. The edge audit's action is `<ROLE>_PATH` (`OPS_PATH` unchanged).
+- Why: a second copy of `Ops`/`OpsGate`/the matcher for admin would be a copied shape; with the list, a third staff role is one enum constant and every service gates it.
+- Rejected: an `AdminGate` beside `OpsGate`; an admin rule only in reporting's own config (S-29.14 wants it in every service).
+- Who: Claude.
+
+**I-32.2 Every Permit to a staff principal is audited, `admin` included, not just `ops`'s.** Message "Authorization permitted for staff". ADR-0010 amended.
+- Why: what staff looked at is worth a record as much as what they did; reads are rare, so the volume is nothing.
+- Who: Claude.
+
+**I-32.3 The skeleton: port 8085; `V1__inbox.sql` (platform inbox, grants to `reporting_app`); `ReportingConstraints` with `pk_inbox` Expected and its schema test; `ReportingAdmin` declares the admin gate; no `@KafkaListener` yet (each projection issue adds its own, consumer group `reporting-service.<projection>`); inbox retention 14d like notification.** No `reporting_debezium` role: no outbox (the init script gets three arguments). `ServicePostgres` knows `reporting`.
+- Who: Claude.
+
+**I-32.4 Dev admin `admin@flowpay.local` / `admin`, inline in the realm export like the customer and ops users (not from `.env`).** Realm role `admin` added beside `ops`.
+- Cost: an existing local Keycloak keeps its old realm until `up -d --force-recreate keycloak`; an existing Postgres volume has no `reporting` database until `down -v`.
+- Who: Claude (said "from `.env`" when proposing; the existing users are inline, so followed them).
+
+**I-32.5 Tests: platform `StaffRoleTest` (8), `PlatformStarterTest$AdminGate` (4: customer refused with the default code and audited `ADMIN_PATH`, ops refused, admin through, no token 401) and an admin row in `OpsGate` and `DisputePoliciesTest`; reporting's `AdminGateTest` on stand-in endpoints from a `@TestConfiguration` (admin through, Customer and ops 403 `REPORTING_ADMIN_ONLY`, no token 401, admin 403 on `/v1/ops`); payment's `DisputeOpsAcceptanceTest.anAdminMayNotDecide` against the real ops endpoint.**
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2794,3 +2827,5 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-26: authz design session. Added S-29 (admin beside ops, staff only via realm config, daily aggregates only, reporting service from Kafka with fact tables, no permission layer, payment-service dispute events, no support tickets); S-28.1 amended.
 - 2026-11-26: settled S-29's open items: added S-29.10 to S-29.13 (no suppression and daily buckets only, today partial, one summary endpoint with current stocks, `reporting-service` and its schema).
 - 2026-11-26: #65 built on `m4/dispute-events`: S-29.8 amended (key = Top-up id; first-seen WON publishes Won only), I-31 added, row 0.38.
+- 2026-11-26: #66 design: S-29.6 amended (reporting keeps the platform inbox), S-29.14 added (admin guarded twice, `REPORTING_ADMIN_ONLY`), row 0.39.
+- 2026-11-26: #66 built on `m4/reporting-skeleton`: I-32 added (`StaffRole`/`StaffGate`, staff permits audited, skeleton, dev admin), row 0.40; ADR-0010 amended, ADR-0014 added.

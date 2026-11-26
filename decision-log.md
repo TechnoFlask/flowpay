@@ -1380,6 +1380,57 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Rejected for now: Pots (still shelved, S-16.1); the small features (Handle change, payment links, recurring payments, Customer reports) stay after these.
 - Who: you (order, AML doubt), Claude (dependencies: authz blocks admin and pay-out approvals).
 - Src: scope discussion 2026-11-26.
+- Amended 2026-11-26: the authz design session (S-29) found no need for a permission layer; "needs real permissions" became a separate admin role plus a reporting service (S-29.7).
+
+## S-29. Admin role and the reporting service (authz design session, 2026-11-26)
+
+**S-29.1 `admin` is a realm role beside `ops`, not above it: their work doesn't overlap and neither inherits from the other. `ops` does money operations (manual settlement, refund retries, dispute money steps); `admin` only reads dashboards.**
+- Why: least privilege and separation of duties. The person reading metrics shouldn't be able to move money.
+- Rejected: `admin` as the parent of `ops`, which would inherit the money actions; `admin` managing `ops`/`admin` users through Keycloak's Admin REST API. That second one is privilege escalation: an admin could create more admins or give itself `ops`, and the service would need a Keycloak `manage-users` credential worth stealing. Keycloak 26.2's fine-grained admin permissions (V2) could scope it, but nothing needs it.
+- Who: you (Claude raised the escalation problem).
+
+**S-29.2 Staff accounts (`admin`, `ops`) exist only through the Keycloak realm config. No API creates them or grants their roles.**
+- Who: you ("by DB migration or Keycloak config"; Claude: users live in Keycloak, so it's the realm config).
+
+**S-29.3 Admins see only daily totals (pay-ins, pay-outs once built, Transfer volume) and counts (Wallets; disputes opened, open, resolved). No rows, no personal data, no Notifications.**
+- Why: an aggregate fine enough to cover a single item *is* that item (re-identification). Daily granularity blocks the casual cases. A live total leaks each event as its delta, so the dashboard is not real-time.
+- Interview: *"Isn't an aggregate always safe?"* → no: a small bucket is one row, and a live counter's delta is one event; the usual defences are fixed granularity, minimum bucket sizes, and no free-form filters.
+- Who: you (daily only), Claude (re-identification, real-time leak).
+
+**S-29.4 Admin data comes from a new reporting service. It consumes Kafka events continuously into its own projections and serves JSON under `/v1/admin/…`, tested in Bruno; no UI.**
+- Why: dashboards never touch production tables; this is the OLTP/OLAP split, with a CQRS read model built from the outbox events we already publish. The response's shape is the access control: a field that isn't stored can't be shown.
+- Rejected: (A) per-service admin endpoints over production tables; (C) Grafana over a read replica, which moves authz into DB grants and Grafana, outside `platform.authz`; a stored allowlist of tables and fields (it can't express "sum, never rows", it would span every service's database against ADR-0005, and it grows into a query engine with column filtering); replaying Kafka on each page load (retention would quietly shrink "all-time" totals, and every load would rescan all history).
+- Interview: *"Why not just query the main database?"* → production schema and load stay private to their services, the reporting store holds no personal data, and its contract is the events.
+- Who: you (B, JSON in Bruno), Claude (the three shapes, consume continuously, replay only to rebuild).
+
+**S-29.5 Minimise at ingestion: the consumer's DTOs list only the fields used (event id, amount, currency, event time); `@JsonIgnoreProperties(ignoreUnknown = true)` makes the drop explicit; payloads are never logged.**
+- Why: the bigger risk isn't the admin, it's the reporting service's own database and logs. Transfer events carry both Customer IDs, Handles and the note; none of that is stored.
+- Who: you (drop fields at deserialization), Claude (store a day, not a timestamp; the annotation, since a bare `ObjectMapper` fails on unknown fields).
+
+**S-29.6 Flows are fact tables: one row per event (`event_id` PK, IST `day`, amount, currency), aggregated with `GROUP BY day` when queried. Stocks are one row per entity whose status only moves forward. `day` comes from the event's `occurred_at` (`ce_time`), not from when it was consumed.**
+- Why: the primary key is the dedup, so no separate inbox table; late or replayed events land on the right day; a bug in a metric is fixed by changing a query, not by rebuilding. At our volume `GROUP BY` costs nothing.
+- Rejected: pre-aggregated daily rows plus an `event_id` inbox (two tables to keep in step, past days updated by late events, and the inbox grows with events anyway). Your first idea, an `event_id` on the aggregate row, doesn't work: a daily row sums many events.
+- Cost: with the broker's default retention (no override in `infra/`, probably 7 days), a rebuild by replay only reaches back that far; the fact table is the durable copy.
+- Interview: *"Did you build Kafka Streams?"* → the same job (filter, keep state, answer queries), but Streams aggregates as events arrive in RocksDB stores with exactly-once; we land minimal facts in Postgres and aggregate at query time (ELT-style). Streams is the answer for continuous low-latency results or volumes too big for query-time aggregation.
+- Who: you (fact table), Claude (stocks, event time, the comparison).
+
+**S-29.7 No permission layer, no policy engine, no ReBAC. FlowPay keeps coarse realm roles plus ownership and status policies in `platform.authz`. Each `Action` already is a permission, and its policy holds the "own" logic.**
+- Why: when a role owns its endpoints exclusively, "is admin?" is the permission check; the fine-grained part of this milestone lives in the data's shape (S-29.3 to S-29.6), not in the policy.
+- When to revisit: a role→permission mapping (`Map<Role, Set<Action>>`, no endpoint changes, so cheap to add later) once roles reach the *same* resource at different scope (`transfer:view:own` vs `:any`, e.g. support opening any Customer's Transfer), roles overlap, or roles must change without a deploy. ReBAC (OpenFGA, SpiceDB) is a separate axis, for access that follows relationships: joint wallets, a business account's employees.
+- Interview: *"Where's the fine-grained authz?"* → we looked for it and didn't need it; say which triggers would change that and why deferring is cheap here.
+- Who: agreed (your rule of thumb, Claude's refinements).
+- Src: Zanzibar (USENIX ATC 2019), OpenFGA conditions and contextual tuples docs, Cedar (arXiv 2403.04651).
+
+**S-29.8 payment-service gets an outbox (the `libs/platform` one) and its own Debezium connector, and publishes disputes only: `DisputeOpened`, `DisputeWon`, `DisputeLost`, one event per meaning, payload `{disputeId, amount, currency}`, on `flowpay.payment.dispute` keyed by dispute id. Each is written in the transaction that records that status.**
+- Why: dispute counts can't come from wallet-service's `DisputeHold*` events, which fire only for a hold that moved money (`holdsMoney()`), so a dispute on a Funding already spent (₹0 hold) would be missing. One event per meaning, as in S-20: consumers switch on the type and never read a `from → to` pair.
+- Decided with it: no inquiry or dropped events (inquiries aren't disputes for the dashboard). `DisputeOpened` fires when a record becomes OPEN, either new or from INQUIRY. A late win (LOST → WON) is a second `DisputeWon` that moves the stock row forward: still one resolved dispute. Counts are per dispute, never per event. `disputeId` is Stripe's `dp_…`, the record's only id, opaque to consumers. The mapper needs a name other than `DisputeEvents`, which is already the webhook port.
+- Rejected: refund and Top-up events (in FlowPay a refund compensates a Top-up whose Funding never completed, so `FundingCompleted` already is net pay-ins; a refund total is an `ops` signal and broken refunds already alert); Funding, Top-up or Customer ids in the payload (no consumer, and less to expose).
+- Who: you (events, payload, scope), Claude (the plumbing, the ₹0-hold gap).
+
+**S-29.9 No support tickets.** It would be a whole new feature; scope stays on the dashboards. If it ever comes back: tickets are free text, so treat them as sensitive by default and redact on the way in, rather than trusting people not to paste card numbers.
+- Who: you.
+
+**Open after this session:** quiet days (hide buckets under *k* items, or accept with the trusted-insider argument); serve closed days only, or today too; the list of endpoints; the reporting service's name and schema; the pay-out metric (waits for pay-outs).
 
 ---
 
@@ -2693,3 +2744,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-25: e2e green with the `automatic` stub; WireMock vs test mode reconsidered, S-25.4 kept (S-27.3). Bruno run against Stripe test mode done; committed 0d1d800..215e54f on `m3/e2e`.
 - 2026-11-25: M3 PRs #57–#64 opened; first CI run: Linux-only nanosecond test failures and a Postgres healthcheck race. Added I-30.
 - 2026-11-26: scope after M3 decided: added S-28 (authz → gateway + resilience → pay-outs → maybe AML).
+- 2026-11-26: authz design session. Added S-29 (admin beside ops, staff only via realm config, daily aggregates only, reporting service from Kafka with fact tables, no permission layer, payment-service dispute events, no support tickets); S-28.1 amended.

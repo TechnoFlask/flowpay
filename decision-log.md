@@ -1369,6 +1369,18 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Deferred: a nightly or manual CI job against test mode (`stripe listen`, repo secrets); comparing the stubs to real test-mode responses (row 0.35). The frontend will exercise real Stripe.js too.
 - Who: you ("we would know better when we build frontend"), Claude (the split).
 
+## S-28. Roadmap after M3 (2026-11-26)
+
+**S-28.1 Next, in order: fine-grained authorization → API gateway with resilience → pay-outs → maybe AML / risk scoring. Tentative ("we will see"). Supersedes S-10.1's order after M3.**
+- Why authz first: the admin/ops surface (manual settlement, dispute holds, approving held pay-outs) needs real permissions before it grows. Today it is a coarse `hasRole(ops)` gate (S-23); permissions-into-roles was deferred (S-23.3). It also decides what the gateway checks at the edge versus what each service checks.
+- Gateway: needed whatever else is built. It brings resilience with it: rate limiting at the edge, plus timeouts/retries/circuit breakers chosen per synchronous call. Temporal activities already retry with backoff, so a breaker there has to be justified, not added by default (Claude's caution).
+- Pay-outs: the last big money-movement piece, and harder than pay-ins: reserve first, a pay-out can't be refunded, `payout.failed` can arrive after `paid`, Connect account lifecycle, fraud holds released by a human.
+- AML is "maybe": calling a model is weak engineering signal (you). Claude's reframe: the signal is the risk pipeline (live per-user features, rules plus a score in the money path with a latency budget and a fail-open/closed choice, shadow mode, a review queue), not the model. Undecided.
+- Process: before each milestone you research the topic first; Claude brings in sourced material through web search. Authz design starts in its own session.
+- Rejected for now: Pots (still shelved, S-16.1); the small features (Handle change, payment links, recurring payments, Customer reports) stay after these.
+- Who: you (order, AML doubt), Claude (dependencies: authz blocks admin and pay-out approvals).
+- Src: scope discussion 2026-11-26.
+
 ---
 
 
@@ -2680,3 +2692,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-25: Money folder 5 walkthrough: the Funding rules in its docs were unchecked and two docs were stale. Added S-27.2.
 - 2026-11-25: e2e green with the `automatic` stub; WireMock vs test mode reconsidered, S-25.4 kept (S-27.3). Bruno run against Stripe test mode done; committed 0d1d800..215e54f on `m3/e2e`.
 - 2026-11-25: M3 PRs #57–#64 opened; first CI run: Linux-only nanosecond test failures and a Postgres healthcheck race. Added I-30.
+- 2026-11-26: scope after M3 decided: added S-28 (authz → gateway + resilience → pay-outs → maybe AML).

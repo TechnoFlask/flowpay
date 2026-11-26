@@ -29,7 +29,16 @@ public class ReportingConstraints {
                     entry("ck_funding_fact_slot", INVARIANT_BREACH),
                     entry("ck_funding_fact_amount", INVARIANT_BREACH),
                     entry("ck_transfer_fact_slot", INVARIANT_BREACH),
-                    entry("ck_transfer_fact_amount", INVARIANT_BREACH));
+                    entry("ck_transfer_fact_amount", INVARIANT_BREACH),
+                    // Never raised: WalletRepository inserts ON CONFLICT DO NOTHING on it.
+                    entry("pk_wallet", EXPECTED),
+                    // Never raised: DisputeRepository upserts ON CONFLICT on it, moving forward.
+                    entry("pk_dispute", EXPECTED),
+                    // The payload refuses a blank id or a non-positive amount, and DisputeStatus
+                    // writes only its own ranks; either firing is a bug.
+                    entry("ck_dispute_id", INVARIANT_BREACH),
+                    entry("ck_dispute_status", INVARIANT_BREACH),
+                    entry("ck_dispute_amount", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

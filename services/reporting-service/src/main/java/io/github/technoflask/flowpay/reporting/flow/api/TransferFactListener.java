@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.reporting.flow.api;
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
+import io.github.technoflask.flowpay.reporting.ConsumedFormats;
 import io.github.technoflask.flowpay.reporting.flow.api.ConsumedPayloads.TransferCompleted;
 import io.github.technoflask.flowpay.reporting.flow.domain.Flow;
 import io.github.technoflask.flowpay.reporting.flow.usecase.RecordFlowFact;
@@ -33,7 +34,7 @@ public class TransferFactListener {
                         .builder()
                         .on(
                                 ConsumedPayloads.TRANSFER_COMPLETED,
-                                ConsumedPayloads.V1,
+                                ConsumedFormats.V1,
                                 TransferCompleted.class,
                                 this::onTransferCompleted)
                         .build();

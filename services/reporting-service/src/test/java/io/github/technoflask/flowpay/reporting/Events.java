@@ -1,7 +1,10 @@
-package io.github.technoflask.flowpay.reporting.flow;
+package io.github.technoflask.flowpay.reporting;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import io.github.technoflask.flowpay.contracts.events.payment.DisputeLost;
+import io.github.technoflask.flowpay.contracts.events.payment.DisputeOpened;
+import io.github.technoflask.flowpay.contracts.events.payment.DisputeWon;
 import io.github.technoflask.flowpay.contracts.events.wallet.FundingCompleted;
 import io.github.technoflask.flowpay.contracts.events.wallet.FundingDeclined;
 import io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted;
@@ -32,14 +35,18 @@ import org.springframework.util.function.SingletonSupplier;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Publishes Wallet events the way Debezium's Outbox Event Router does: a plain producer, the
- * aggregate ID as key and CloudEvents headers. Payloads are built from wallet's own contract
- * records, so a renamed field breaks these tests as it would break production.
+ * Publishes Wallet's and payment's events the way Debezium's Outbox Event Router does: a plain
+ * producer, the aggregate ID as key and CloudEvents headers. Payloads are built from the producers'
+ * own contract records, so a renamed field breaks these tests as it would break production.
  */
 public final class Events {
 
     public static final String WALLET_TOPIC = "flowpay.wallet.wallet";
     public static final String TRANSFER_TOPIC = "flowpay.wallet.transfer";
+    public static final String DISPUTE_TOPIC = "flowpay.payment.dispute";
+
+    /** The Handle every provisioned test Wallet has. */
+    public static final String HANDLE = "lucky.comet.04217@flowpay";
 
     private static final JsonMapper CONTRACTS = JsonMapper.builder().build();
 
@@ -100,13 +107,18 @@ public final class Events {
 
     public static ProducerRecord<String, String> walletProvisioned(
             UUID wallet, UUID id, OffsetDateTime time) {
+        return walletProvisioned(wallet, UUID.randomUUID(), id, time);
+    }
+
+    public static ProducerRecord<String, String> walletProvisioned(
+            UUID wallet, UUID customer, UUID id, OffsetDateTime time) {
         return event(
                 WALLET_TOPIC,
                 wallet,
                 id,
                 WalletProvisioned.TYPE,
                 time,
-                new WalletProvisioned(wallet, UUID.randomUUID(), "lucky.comet.04217@flowpay"));
+                new WalletProvisioned(wallet, customer, HANDLE));
     }
 
     public static ProducerRecord<String, String> transferCompleted(
@@ -145,6 +157,45 @@ public final class Events {
                         "300.00",
                         "INR",
                         "INSUFFICIENT_FUNDS"));
+    }
+
+    /** Keyed by the disputed Top-up, as payment-service publishes them. */
+    public static ProducerRecord<String, String> disputeOpened(
+            UUID topUp, String dispute, String amount) {
+        return event(
+                DISPUTE_TOPIC,
+                topUp,
+                UUID.randomUUID(),
+                DisputeOpened.TYPE,
+                now(),
+                new DisputeOpened(dispute, amount, "INR"));
+    }
+
+    public static ProducerRecord<String, String> disputeWon(
+            UUID topUp, String dispute, String amount) {
+        return event(
+                DISPUTE_TOPIC,
+                topUp,
+                UUID.randomUUID(),
+                DisputeWon.TYPE,
+                now(),
+                new DisputeWon(dispute, amount, "INR"));
+    }
+
+    public static ProducerRecord<String, String> disputeLost(
+            UUID topUp, String dispute, String amount) {
+        return event(
+                DISPUTE_TOPIC,
+                topUp,
+                UUID.randomUUID(),
+                DisputeLost.TYPE,
+                now(),
+                new DisputeLost(dispute, amount, "INR"));
+    }
+
+    /** A fresh Stripe-style dispute id. */
+    public static String disputeId() {
+        return "dp_" + UUID.randomUUID().toString().replace("-", "");
     }
 
     /** Now, at the database's precision. */

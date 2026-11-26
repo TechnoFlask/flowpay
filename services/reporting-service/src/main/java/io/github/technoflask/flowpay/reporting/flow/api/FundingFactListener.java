@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.reporting.flow.api;
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
+import io.github.technoflask.flowpay.reporting.ConsumedFormats;
 import io.github.technoflask.flowpay.reporting.flow.api.ConsumedPayloads.FundingCompleted;
 import io.github.technoflask.flowpay.reporting.flow.domain.Flow;
 import io.github.technoflask.flowpay.reporting.flow.usecase.RecordFlowFact;
@@ -34,7 +35,7 @@ public class FundingFactListener {
                         .builder()
                         .on(
                                 ConsumedPayloads.FUNDING_COMPLETED,
-                                ConsumedPayloads.V1,
+                                ConsumedFormats.V1,
                                 FundingCompleted.class,
                                 this::onFundingCompleted)
                         .build();

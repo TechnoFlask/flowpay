@@ -1,7 +1,7 @@
 package io.github.technoflask.flowpay.reporting.flow.api;
 
-import static io.github.technoflask.flowpay.reporting.flow.Events.TRANSFER_TOPIC;
-import static io.github.technoflask.flowpay.reporting.flow.Events.WALLET_TOPIC;
+import static io.github.technoflask.flowpay.reporting.Events.TRANSFER_TOPIC;
+import static io.github.technoflask.flowpay.reporting.Events.WALLET_TOPIC;
 import static io.github.technoflask.flowpay.reporting.jooq.Tables.FUNDING_FACT;
 import static io.github.technoflask.flowpay.reporting.jooq.Tables.TRANSFER_FACT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -9,8 +9,9 @@ import static org.awaitility.Awaitility.await;
 import static org.jooq.impl.DSL.field;
 
 import io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted;
+import io.github.technoflask.flowpay.reporting.Events;
+import io.github.technoflask.flowpay.reporting.Rows;
 import io.github.technoflask.flowpay.reporting.ServiceTest;
-import io.github.technoflask.flowpay.reporting.flow.Events;
 import io.github.technoflask.flowpay.reporting.jooq.tables.records.FundingFactRecord;
 import io.github.technoflask.flowpay.reporting.jooq.tables.records.TransferFactRecord;
 import java.math.BigDecimal;
@@ -119,7 +120,7 @@ class FlowFactListenerTest extends ServiceTest {
                         transfer.recipientCustomerId().toString(),
                         transfer.recipientHandle(),
                         transfer.note());
-        String everyRow = everyRowAsText();
+        String everyRow = Rows.everyRowAsText(dsl);
         String logs = output.getAll();
         for (String value : personal) {
             assertThat(everyRow).as("the database").doesNotContain(value);
@@ -204,23 +205,5 @@ class FlowFactListenerTest extends ServiceTest {
                         () -> dsl.fetchOptional(TRANSFER_FACT, TRANSFER_FACT.EVENT_ID.eq(event)),
                         Optional::isPresent)
                 .orElseThrow();
-    }
-
-    /** Every row of every table in the schema, as JSON text: whatever a later table adds. */
-    private String everyRowAsText() {
-        List<String> tables =
-                dsl.fetch(
-                                """
-                                SELECT tablename FROM pg_tables
-                                 WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history'
-                                """)
-                        .getValues(0, String.class);
-        StringBuilder rows = new StringBuilder();
-        for (String table : tables) {
-            dsl.fetch("SELECT row_to_json(t)::text FROM " + table + " t")
-                    .getValues(0, String.class)
-                    .forEach(rows::append);
-        }
-        return rows.toString();
     }
 }

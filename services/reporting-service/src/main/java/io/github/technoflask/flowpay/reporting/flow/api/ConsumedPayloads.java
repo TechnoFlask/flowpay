@@ -1,5 +1,8 @@
 package io.github.technoflask.flowpay.reporting.flow.api;
 
+import static io.github.technoflask.flowpay.reporting.ConsumedFormats.AMOUNT;
+import static io.github.technoflask.flowpay.reporting.ConsumedFormats.CURRENCY;
+
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -19,17 +22,6 @@ final class ConsumedPayloads {
             io.github.technoflask.flowpay.contracts.events.wallet.FundingCompleted.TYPE;
     static final String TRANSFER_COMPLETED =
             io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted.TYPE;
-
-    /** Every payload this service reads is at version 1. */
-    static final int V1 = 1;
-
-    /**
-     * A plain positive decimal with no exponent, at most 12 integer digits, as wallet-service
-     * writes amounts (ADR-0004). Zero is refused: a completed money movement moved some money.
-     */
-    static final String AMOUNT = "^(?!0+(\\.0+)?$)(0|[1-9][0-9]{0,11})(\\.[0-9]{1,4})?$";
-
-    static final String CURRENCY = "^[A-Z]{3}$";
 
     private ConsumedPayloads() {}
 

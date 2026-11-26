@@ -10,6 +10,6 @@ final class DisputePolicies {
      * settled by hand.
      */
     static Decision decideMoneyStep(AuthzContext context) {
-        return Ops.only(context, Ops.PAYMENT_DENIED);
+        return StaffRole.OPS.only(context, Ops.PAYMENT_DENIED);
     }
 }

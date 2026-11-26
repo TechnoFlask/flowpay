@@ -1,0 +1,27 @@
+package io.github.technoflask.flowpay.reporting;
+
+import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
+import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * The service against the reporting database and Kafka, both laid out like compose's, with tokens
+ * signed by {@link #tokens}. Every test class extends it, so they share one application context.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+public abstract class ServiceTest {
+
+    protected static final TestTokens tokens = new TestTokens();
+
+    @DynamicPropertySource
+    static void infrastructure(DynamicPropertyRegistry registry) {
+        ServicePostgres.register(registry, "reporting");
+        ServiceKafka.register(registry);
+        registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", tokens::issuer);
+    }
+}

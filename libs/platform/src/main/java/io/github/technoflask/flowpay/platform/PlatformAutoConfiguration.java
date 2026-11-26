@@ -2,14 +2,16 @@ package io.github.technoflask.flowpay.platform;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
-import io.github.technoflask.flowpay.platform.authz.Ops;
-import io.github.technoflask.flowpay.platform.authz.OpsGate;
+import io.github.technoflask.flowpay.platform.authz.StaffGate;
+import io.github.technoflask.flowpay.platform.authz.StaffRole;
 import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
 import io.micrometer.tracing.Tracer;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender;
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -73,7 +75,7 @@ public class PlatformAutoConfiguration {
     SecurityFilterChain platformSecurityFilterChain(
             HttpSecurity http,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver,
-            ObjectProvider<OpsGate> opsGate)
+            ObjectProvider<StaffGate> staffGates)
             throws Exception {
         // The bearer handlers set the status and the RFC 6750 WWW-Authenticate header but write no
         // body. The MVC exception resolver then writes it through PlatformExceptionHandler, so
@@ -85,33 +87,48 @@ public class PlatformAutoConfiguration {
                     bearerEntryPoint.commence(request, response, exception);
                     exceptionResolver.resolveException(request, response, null, exception);
                 };
-        // ADR-0010's outer layer: one rule gates every ops endpoint before a controller runs, so
-        // an ops use case that forgot its policy check is still guarded. Its refusal is audited
-        // and answered with the service's code, like the policy's own.
-        RequestMatcher opsPaths =
-                PathPatternRequestMatcher.withDefaults().matcher(Ops.PATH_PREFIX + "/**");
-        String opsDeniedCode =
-                opsGate.getIfAvailable(() -> new OpsGate(PlatformProblems.ACCESS_DENIED))
-                        .deniedCode();
+        // ADR-0010's outer layer: one rule per staff role gates every endpoint under its prefix
+        // before a controller runs, in every service, so a staff use case that forgot its policy
+        // check is still guarded. A refusal is audited and answered with the service's code for
+        // that role, like the policy's own.
+        Map<StaffRole, String> deniedCodes = deniedCodes(staffGates);
+        List<StaffPath> staffPaths =
+                Arrays.stream(StaffRole.values())
+                        .map(
+                                role ->
+                                        new StaffPath(
+                                                role,
+                                                PathPatternRequestMatcher.withDefaults()
+                                                        .matcher(role.pathPrefix() + "/**"),
+                                                deniedCodes.getOrDefault(
+                                                        role, PlatformProblems.ACCESS_DENIED)))
+                        .toList();
         AccessDeniedHandler accessDenied =
                 (request, response, exception) -> {
                     bearerAccessDenied.handle(request, response, exception);
                     Exception answered =
-                            opsPaths.matches(request)
-                                    ? Authorizer.denyOpsPath(opsDeniedCode)
-                                    : exception;
+                            staffPaths.stream()
+                                    .filter(path -> path.matcher().matches(request))
+                                    .findFirst()
+                                    .<Exception>map(
+                                            path ->
+                                                    Authorizer.denyStaffPath(
+                                                            path.role(), path.deniedCode()))
+                                    .orElse(exception);
                     exceptionResolver.resolveException(request, response, null, answered);
                 };
 
         return http.authorizeHttpRequests(
-                        requests ->
-                                requests.requestMatchers(
-                                                "/actuator/health", "/actuator/health/**", "/error")
-                                        .permitAll()
-                                        .requestMatchers(opsPaths)
-                                        .hasRole(Ops.ROLE)
-                                        .anyRequest()
-                                        .authenticated())
+                        requests -> {
+                            requests.requestMatchers(
+                                            "/actuator/health", "/actuator/health/**", "/error")
+                                    .permitAll();
+                            staffPaths.forEach(
+                                    path ->
+                                            requests.requestMatchers(path.matcher())
+                                                    .hasRole(path.role().role()));
+                            requests.anyRequest().authenticated();
+                        })
                 .oauth2ResourceServer(
                         resourceServer ->
                                 resourceServer
@@ -198,6 +215,24 @@ public class PlatformAutoConfiguration {
         };
     }
 
+    /**
+     * Each staff role's code for this service: its {@link StaffGate}'s, else the platform's generic
+     * one. Two gates for one role are a wiring bug, refused at startup.
+     */
+    private static Map<StaffRole, String> deniedCodes(ObjectProvider<StaffGate> staffGates) {
+        Map<StaffRole, String> codes = new EnumMap<>(StaffRole.class);
+        staffGates
+                .orderedStream()
+                .forEach(
+                        gate -> {
+                            if (codes.putIfAbsent(gate.role(), gate.deniedCode()) != null) {
+                                throw new IllegalStateException(
+                                        "More than one StaffGate for " + gate.role());
+                            }
+                        });
+        return codes;
+    }
+
     /** Keycloak realm roles ({@code realm_access.roles}) become {@code ROLE_<name>}. */
     private static Collection<GrantedAuthority> realmRoles(Jwt jwt) {
         Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
@@ -218,4 +253,7 @@ public class PlatformAutoConfiguration {
             return false;
         }
     }
+
+    /** One staff role's edge rule: its prefix, and the code this service refuses it with. */
+    private record StaffPath(StaffRole role, RequestMatcher matcher, String deniedCode) {}
 }

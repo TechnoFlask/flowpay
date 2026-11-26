@@ -5,11 +5,12 @@ import io.github.technoflask.flowpay.platform.authz.AuthzContext;
 import io.github.technoflask.flowpay.platform.authz.Decision;
 import io.github.technoflask.flowpay.platform.authz.Decision.Deny;
 import io.github.technoflask.flowpay.platform.authz.Environment;
-import io.github.technoflask.flowpay.platform.authz.Ops;
 import io.github.technoflask.flowpay.platform.authz.PolicyDeniedException;
 import io.github.technoflask.flowpay.platform.authz.Resource;
+import io.github.technoflask.flowpay.platform.authz.StaffRole;
 import io.github.technoflask.flowpay.platform.authz.Subject;
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -30,7 +31,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  *
  * <p>{@link #enforce} is for commands: a Deny is audited and thrown as {@link
  * PolicyDeniedException}. {@link #decide} is for queries that need the decision as a value, such as
- * leaving items out of a list, so it does not audit Denies. Both audit every {@code ops} Permit.
+ * leaving items out of a list, so it does not audit Denies. Both audit every Permit given to staff
+ * ({@link StaffRole}): what staff did, or looked at, is always on record.
  *
  * <p>Audit records go to their own logger, {@value #AUDIT_LOGGER}, as key-value pairs: never
  * request values (ADR-0010).
@@ -43,22 +45,19 @@ public class Authorizer {
 
     private static final String ROLE_PREFIX = "ROLE_";
 
-    /** The audited action name for the filter chain's ops gate, which runs before any use case. */
-    static final String OPS_PATH_ACTION = "OPS_PATH";
-
     private final Clock clock;
 
     public Decision decide(Action action, Resource resource) {
         AuthzContext context = context(action, resource);
         Decision decision = action.policy().evaluate(context);
-        auditOpsPermit(context, decision);
+        auditStaffPermit(context, decision);
         return decision;
     }
 
     public void enforce(Action action, Resource resource) {
         AuthzContext context = context(action, resource);
         switch (action.policy().evaluate(context)) {
-            case Decision.Allow allow -> auditOpsPermit(context, allow);
+            case Decision.Allow allow -> auditStaffPermit(context, allow);
             case Deny deny -> {
                 auditDeny(
                         action.name(),
@@ -71,12 +70,12 @@ public class Authorizer {
     }
 
     /**
-     * The filter chain refused a caller without the {@code ops} role on an ops path. Audited like a
+     * The filter chain refused a caller without {@code role} on that role's path. Audited like a
      * policy's Deny, and returned so it is answered the same way: 403 with {@code deniedCode}.
      */
-    static PolicyDeniedException denyOpsPath(String deniedCode) {
+    static PolicyDeniedException denyStaffPath(StaffRole role, String deniedCode) {
         Deny deny = Decision.forbid(deniedCode);
-        auditDeny(OPS_PATH_ACTION, null, deny, currentSubject().customerId());
+        auditDeny(role.pathAction(), null, deny, currentSubject().customerId());
         return new PolicyDeniedException(deny);
     }
 
@@ -96,10 +95,13 @@ public class Authorizer {
         return new AuthzContext(currentSubject(), action, resource, currentEnvironment());
     }
 
-    private static void auditOpsPermit(AuthzContext context, Decision decision) {
-        if (decision instanceof Decision.Allow && context.subject().hasRole(Ops.ROLE)) {
+    private static void auditStaffPermit(AuthzContext context, Decision decision) {
+        boolean staff =
+                Arrays.stream(StaffRole.values())
+                        .anyMatch(role -> context.subject().hasRole(role.role()));
+        if (decision instanceof Decision.Allow && staff) {
             log.atInfo()
-                    .setMessage("Authorization permitted for ops")
+                    .setMessage("Authorization permitted for staff")
                     .addKeyValue("authz.decision", "permit")
                     .addKeyValue("authz.action", context.action().name())
                     .addKeyValue(

@@ -38,6 +38,8 @@ services:
       NOTIFICATION_DEBEZIUM_PASSWORD: ${NOTIFICATION_DEBEZIUM_PASSWORD:?}
       PAYMENT_MIGRATOR_PASSWORD: ${PAYMENT_MIGRATOR_PASSWORD:?}
       PAYMENT_APP_PASSWORD: ${PAYMENT_APP_PASSWORD:?}
+      REPORTING_MIGRATOR_PASSWORD: ${REPORTING_MIGRATOR_PASSWORD:?}
+      REPORTING_APP_PASSWORD: ${REPORTING_APP_PASSWORD:?}
       TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
@@ -182,6 +184,15 @@ services:
       FLYWAY_PASSWORD: ${PAYMENT_MIGRATOR_PASSWORD:?}
     volumes:
       - ../services/payment-service/src/main/resources/db/migration:/flyway/sql:ro
+
+  migrate-reporting:
+    <<: *migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/reporting
+      FLYWAY_USER: reporting_migrator
+      FLYWAY_PASSWORD: ${REPORTING_MIGRATOR_PASSWORD:?}
+    volumes:
+      - ../services/reporting-service/src/main/resources/db/migration:/flyway/sql:ro
 
   connector-init:
     image: quay.io/debezium/connect:3.7.0.Final

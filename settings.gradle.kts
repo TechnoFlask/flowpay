@@ -24,6 +24,7 @@ include(
     "services:wallet-service",
     "services:notification-service",
     "services:payment-service",
+    "services:reporting-service",
     // The end-to-end test (#56): its own task, :e2e:e2eTest, not part of build.
     "e2e",
 )

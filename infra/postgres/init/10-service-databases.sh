@@ -5,7 +5,7 @@
 #   <svc>_migrator  owns the schema; used only by the migrate-* jobs, never by a running service.
 #   <svc>_app       DML only; table-level grants come with each migration.
 #   <svc>_debezium  REPLICATION; SELECT on outbox is granted by the migration that creates it. Only
-#                   for services with an outbox: payment-service has none.
+#                   for services with an outbox: payment-service and reporting-service have none.
 #
 # Every role can connect only to its own service's database.
 set -euo pipefail
@@ -63,6 +63,9 @@ create_service_database notification \
 # No outbox (nothing consumes payment-service's facts yet), so no Debezium role.
 create_service_database payment \
   "$PAYMENT_MIGRATOR_PASSWORD" "$PAYMENT_APP_PASSWORD"
+# Reads events, publishes none: no outbox, so no Debezium role.
+create_service_database reporting \
+  "$REPORTING_MIGRATOR_PASSWORD" "$REPORTING_APP_PASSWORD"
 
 # Temporal's persistence (ADR-0013): its own role owning its two databases. The temporal-schema job
 # creates the tables with Temporal's schema tool; the server then connects as the same role.

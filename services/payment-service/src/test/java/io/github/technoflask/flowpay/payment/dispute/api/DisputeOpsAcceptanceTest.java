@@ -113,6 +113,20 @@ class DisputeOpsAcceptanceTest {
         assertThat(denied.body()).contains("PAYMENT_OPS_ONLY");
     }
 
+    /** admin sits beside ops, not above it: it reads dashboards and moves no money. */
+    @Test
+    void anAdminMayNotDecide(CapturedOutput output) {
+        heldDispute(output);
+
+        Response denied =
+                post(
+                        tokens.token(UUID.randomUUID(), TestTokens.roles("admin")),
+                        "money-step-retry");
+
+        assertThat(denied.status()).isEqualTo(403);
+        assertThat(denied.body()).contains("PAYMENT_OPS_ONLY");
+    }
+
     /** Nothing held: 409; no such dispute: 404. */
     @Test
     void aDisputeHoldingNothingIsAConflict() {

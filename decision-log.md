@@ -1459,10 +1459,11 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Shape: the controller is the endpoint only, with one small query per metric behind it; they meet only in the response DTO (modular-code rule).
 - Rejected: one endpoint per metric or per area; stock history; customer count from `KycVerified`.
 - Who: you (one endpoint, current stocks, no customers), Claude (the `days` cap, the DTO shape).
+- **Amended (#68 design, 2026-11-26): each of `open`, `won` and `lost` also gives its disputed amount, summed per currency (S-29.21).**
 
 **S-29.13 The service is `reporting-service`.** Its schema:
 - `funding_fact` and `transfer_fact`: `event_id` PK (also the dedup), `day` (IST, from `ce_time`), `amount`, `currency`.
-- `wallet`: one row per wallet keyed by wallet id, `ON CONFLICT DO NOTHING`. A redelivery is harmless, so it needs no `event_id`.
+- `wallet`: one row per wallet keyed by wallet id, `ON CONFLICT DO NOTHING`. A redelivery is harmless, so it needs no `event_id`. **Amended (#68 design, 2026-11-26): keyed by the event id instead (S-29.19).**
 - `dispute`: one row per `dp_…`, with its status upserted forward-only on the rank OPEN < LOST < WON (a late win moves LOST to WON). Reapplying a status changes nothing, so redelivery is harmless.
 - Disputes are current counts only (open, won, lost), with no "opened per day" flow.
 - Who: you (name, dispute counts, layout), Claude (the idempotency per table, the status rank).
@@ -1487,7 +1488,7 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Why: your proposal was the business id, stored but not returned, since it also catches a buggy re-publication under a new event id. Two things decided against it. Wallet writes one outbox row per Transfer in the Transfer's transaction, and a redelivery re-sends that row with the same `ce_id`; a second event id needs a wallet bug that would also double-notify, so it is fixed in wallet. And "store it but don't return it" is what ADR-0014 rejects: the store's shape is the access control. A `transferId` points at wallet's Transfer row (and both Customer IDs) for as long as it exists, so it is pseudonymous personal data for good; an event id points at nothing once wallet's outbox (7 days) and the topic (7 days) drop it.
 - Rejected: the business id as key (stored, not returned).
 - Cost: a duplicate re-published under a new event id would be counted twice.
-- Not for stocks (#68): a Wallet's or a dispute's row must be found again to move its status forward, so stocks are keyed by the entity's id.
+- Not for stocks (#68): a Wallet's or a dispute's row must be found again to move its status forward, so stocks are keyed by the entity's id. **Amended (#68 design): true of disputes only; a Wallet row never moves, so it takes the event id too (S-29.19).**
 - Who: you chose option (b) after Claude's pushback (event id with a 15-minute slot, S-29.18).
 
 **S-29.18 A fact keeps a `slot`: the event's `ce_time` cut down to its 15-minute bucket in UTC. The IST day is derived when queried (`(slot AT TIME ZONE 'Asia/Kolkata')::date`), never stored. Supersedes S-29.6's stored `day`.**
@@ -1495,6 +1496,34 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Rejected: (a) day only, as the issue had (no re-bucketing ever); (c) the exact `ce_time` (your first proposal: re-identifies a transaction).
 - Cost: at FlowPay's volume a slot and an amount can still be unique; accepted like small buckets in S-29.10, since admins are trusted staff and no rows are served.
 - Who: you chose (b); Claude found the 15-minute option.
+
+**S-29.19 A `wallet` row is keyed by the `WalletProvisioned` event id and holds nothing else. Amends S-29.13 (wallet id) and S-29.17's note on stocks.** (#68 design, 2026-11-26)
+- Why: Claude pointed out that ADR-0014's reason for keying stocks by the entity's id ("a row must be found again to move it") doesn't hold for Wallets: a Wallet row is written once and never moves. So the #67 trade comes back: the wallet id would make a re-publish under a new event id harmless, but leaves a roster of every Wallet id, joinable to wallet's rows for good; the event id points at nothing once wallet's outbox and the topic drop it.
+- Rejected: the wallet id (as S-29.13 and the issue had).
+- Cost: a wallet bug re-publishing one Wallet under a new event id counts it twice. Plain redelivery keeps the `ce_id`, so the inbox and the PK catch it.
+- Who: you, after Claude laid out both keys (you first said you'd forgotten what stocks were for; Claude re-explained flows vs stocks).
+
+**S-29.20 No Wallet status column. The row is only its key.**
+- Why: your second idea was a status for open, closed and frozen counts. wallet-service has no such states and publishes no events for them, so the column would have no writer and always read "open". Added when those events exist.
+- Who: you proposed, Claude pushed back, you agreed.
+
+**S-29.21 A `dispute` row keeps the disputed amount and currency; the summary gives count and amount, summed per currency, for each of open, won and lost.**
+- Why: your proposal: admins want the money at risk, not only how many. Every dispute event carries the amount, so a `DisputeWon` seen first still writes a whole row. Only the status ever updates; payment-service never changes a disputed amount.
+- Weighed: ADR-0014's "a live counter leaks each event as its delta". A sum moves by one dispute's exact amount, which with the time matches one Top-up; you accepted it like S-29.10's quiet days, since admins are trusted staff and no rows are served. Per currency, since summing currencies is meaningless.
+- Who: you (amount, all three statuses, per currency); Claude raised the live-counter rule.
+
+**S-29.22 The dispute status is stored as an explicit rank, OPEN 1 < LOST 2 < WON 3, held by `DisputeStatus` by hand (never `ordinal()`), with `ck_dispute_status IN (1,2,3)`. It moves in one upsert, `ON CONFLICT ON CONSTRAINT pk_dispute DO UPDATE SET status = excluded.status WHERE dispute.status < excluded.status`.**
+- Why: your proposal was the enum's number, compared on arrival, so nothing but the status needs storing. Claude's two fixes, which you accepted: an ordinal changes meaning when a variant is added or reordered (an INQUIRY before OPEN would turn every stored OPEN into something else), so the rank is written out; and "read, compare in Java, write" races (two events for one dispute both read OPEN, WON writes, then LOST overwrites it; a rebalance can briefly give one partition to two consumers), so the comparison sits in the statement, under the row lock.
+- Rejected: `ordinal()`; comparing in Java; a Postgres enum type (ordered too, but adding a value mid-order is migration friction, and the rank lives in Java already).
+- Who: you (store the number), Claude (explicit rank, compare in SQL).
+
+**S-29.23 Rebuilding a projection: never truncate its table; delete its consumer group's `inbox` rows, then reset the group's offsets. Documented in reporting's `docs/schema.md`.**
+- Why: you saw that replaying onto existing rows is safe (every write is idempotent) but not what to avoid. Claude: truncating first keeps only the topic's 7 days, losing every older row for good; and since the inbox keeps 14 days, longer than the topics, a reset alone replays events whose inbox rows still exist, so the dispatcher skips them all and nothing is rebuilt.
+- Limit: forward-only replay can't undo a row a bug moved too far (a lost dispute marked WON); that takes a repair migration.
+- Who: Claude (both traps), you (the idempotency).
+
+**S-29.24 Wallet and dispute listeners get their own consumer groups, `reporting-service.wallets` on `flowpay.wallet.wallet` and `reporting-service.disputes` on `flowpay.payment.dispute`, following S-29.15. A dispute event with a blank id or a non-positive amount is a poison event, sent to the DLT; `flowpay.payment.dispute.DLT` is added to `topics.txt`.**
+- Who: Claude, following S-29.15 and S-29.16.
 
 **Open after this session:** the pay-out metric (waits for pay-outs). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
 
@@ -2786,6 +2815,15 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 
 **I-33.3 Tests: `SlotTest` (9: bucket edges, 23:59:30 IST is on its day, midnight starts the next, a slot never straddles midnight in Kolkata, Kathmandu, St John's or UTC, unaligned starts refused); `FlowFactListenerTest` (8, real Kafka and Postgres: a pay-in recorded with its slot, a redelivery adds no row, 23:59 IST lands on yesterday via the SQL the summary will use, a Transfer with a note leaves no ID, Handle or note in any table (every row as JSON) or the logs, FundingDeclined and WalletProvisioned skipped and not dead-lettered, TransferDeclined skipped, no `ce_time` and a zero amount dead-lettered).** Reporting: 32 tests.
 
+**I-34.1 Branch `m4/stocks`, cut from `m4/flow-facts` with `m4/dispute-events` (#65) merged in: #68 needs both #65's contracts and #66/#67's consumer code. The merge's conflicts (init script, compose, infra README) were resolved there, keeping both sides: payment gets its Debezium role, reporting gets none.**
+- Who: Claude (tooling).
+
+**I-34.2 `V3__stocks.sql`: `wallet (event_id uuid, pk_wallet)`; `dispute (dispute_id text, status smallint, amount numeric, currency text)` with `pk_dispute`, `ck_dispute_id` (1–255), `ck_dispute_status` (1, 2, 3), `ck_dispute_amount` (> 0). Grants: SELECT, INSERT on both, UPDATE (status) on `dispute`. PKs Expected, checks Invariant breaches.**
+
+**I-34.3 Code: package `reporting.stock` — `domain` (`DisputeStatus` with a Lombok-held `rank` and `ofRank`, `DisputeStock`), `persistence` (`WalletRepository.insert`, `DisputeRepository.moveForward`), `usecase` (`RecordWallet`, `RecordDisputeStatus`, logging the event id and status only), `api` (`WalletListener`, `DisputeListener` with one route per type onto a shared `DisputeChanged` payload, an empty `WalletProvisioned` payload). The amount and currency formats and `V1` moved into a shared `reporting.ConsumedFormats`.**
+
+**I-34.4 Tests: `DisputeStatusTest` (8: the stored ranks, their order, rank round-trip, unknown ranks refused); `StockListenerTest` (12, real Kafka and Postgres: a Wallet counted, a redelivery counted once, no Wallet id, Customer ID or Handle in any table or the logs, other Wallet events count nothing and aren't dead-lettered; a dispute opened with its amount, opened then won, WON before OPEN stays WON, LOST then WON is one WON row, WON then LOST stays WON, many events are one row, a zero amount and a blank id dead-lettered). Test helpers `Events` (moved up a package, dispute events added) and `Rows` shared with #67's tests. Mutation: removing the upsert's `WHERE` fails 2 tests. Reporting: 52 tests.**
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2865,3 +2903,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-26: #66 design: S-29.6 amended (reporting keeps the platform inbox), S-29.14 added (admin guarded twice, `REPORTING_ADMIN_ONLY`), row 0.39.
 - 2026-11-26: #66 built on `m4/reporting-skeleton`: I-32 added (`StaffRole`/`StaffGate`, staff permits audited, skeleton, dev admin), row 0.40; ADR-0010 amended, ADR-0014 added.
 - 2026-11-26: #67 design: S-29.15 to S-29.18 (a group per projection, no `ce_time` to the DLT, event-id key, 15-minute UTC slot); S-29.5 and S-29.6 point at S-29.18. Built on `m4/flow-facts`: I-33; ADR-0014 and issue #67 updated.
+- 2026-11-26: #68 design: S-29.19 to S-29.24 (Wallet keyed by event id, no Wallet status, disputed amounts summed per currency, explicit rank compared in the upsert, the rebuild procedure, groups and DLT); S-29.12, S-29.13 and S-29.17 amended. Built on `m4/stocks`: I-34; ADR-0014 and issues #68 and #69 updated.

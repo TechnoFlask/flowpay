@@ -65,6 +65,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.35 | S-25.4: WireMock stubs "recorded from real test mode" | No Stripe keys were available to record with: the three stubs (create, retrieve, cancel) are hand-written in the shapes Stripe's API reference documents (I-27.8) | **Accepted** (you, 2026-11-25; proposed by Claude): record them once you have run Bruno against test mode, or accept hand-written stubs checked by Bruno. |
 | 0.36 | S-25.5: property `flowpay.payment.top-up.payment-window`; "about 15 s in the `local`/`e2e` profiles" | Named `flowpay.top-ups.payment-window`, under the existing `flowpay.top-ups` prefix; `local` is 1 minute (a human must click through Stripe's 3-D Secure test page in time), `e2e` is 15 s (I-27.2) | **Accepted** (you, 2026-11-25; proposed by Claude). |
 | 0.37 | Issue #51: PaymentIntent with "3-D Secure required"; its AC "a Stripe adapter test asserts … 3-D Secure" | `request_three_d_secure=automatic`, not `any` (S-26.1); the adapter test asserts `automatic` (I-28.1). Issue text not edited (the issue is the history) | **Accepted** (you, 2026-11-25: "just make it automatic"). |
+| 0.38 | S-29.8 and issue #65: dispute events "keyed by dispute id" | The outbox's key (`aggregate_id`, `OutboxEvent.aggregateId`) is a `uuid`, and Stripe's `dp_…` isn't one; keyed by the disputed Top-up instead | **Fixed**: S-29.8 amended (2026-11-26); issue #65's body updated. |
 
 ---
 
@@ -1426,6 +1427,11 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Decided with it: no inquiry or dropped events (inquiries aren't disputes for the dashboard). `DisputeOpened` fires when a record becomes OPEN, either new or from INQUIRY. A late win (LOST → WON) is a second `DisputeWon` that moves the stock row forward: still one resolved dispute. Counts are per dispute, never per event. `disputeId` is Stripe's `dp_…`, the record's only id, opaque to consumers. The mapper needs a name other than `DisputeEvents`, which is already the webhook port.
 - Rejected: refund and Top-up events (in FlowPay a refund compensates a Top-up whose Funding never completed, so `FundingCompleted` already is net pay-ins; a refund total is an `ops` signal and broken refunds already alert); Funding, Top-up or Customer ids in the payload (no consumer, and less to expose).
 - Who: you (events, payload, scope), Claude (the plumbing, the ₹0-hold gap).
+- Amended 2026-11-26 (you, building #65): **keyed by the disputed Top-up's id, not the dispute id.** The outbox key is a `uuid` (Debezium sends it as the Kafka key and `ce_subject`); `dp_…` is text. A dispute belongs to one Top-up, so its events still share a partition and stay in order; two disputes on one Top-up just interleave. The Top-up id is in the key and `ce_subject` only, never the payload.
+  - Rejected: a text `aggregate_id` in `libs/platform` (the textbook key, but it changes the shared outbox and wallet's and kyc's migrations for a key no consumer reads); a v5 UUID derived from `dp_…` (correct and opaque, but an indirection to explain).
+  - Your first reason, "unique, so easy to deduplicate", doesn't hold: a Top-up can have several disputes, and a key decides the partition (ordering), never dedup. Dedup is `ce_id` (S-29.6) and the forward-only upsert (S-29.13). A unique-per-event key would lose the ordering.
+  - Interview: *"Why not key by the dispute?"* → that's the ideal; the Top-up gives the same per-dispute ordering without changing the shared outbox. Switch if a consumer ever needs per-dispute compaction or the outbox key becomes text anyway.
+- Amended 2026-11-26 (you): **a dispute first seen WON publishes `DisputeWon` only.** No Opened is made up for a step we never saw; reporting creates the row at WON (#68 already requires Won-before-Opened to work). Rejected: emitting both; publishing nothing.
 
 **S-29.9 No support tickets.** It would be a whole new feature; scope stays on the dashboards. If it ever comes back: tickets are free text, so treat them as sensitive by default and redact on the way in, rather than trusting people not to paste card numbers.
 - Who: you.
@@ -2695,6 +2701,23 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 **I-30.2 Postgres's compose healthcheck is `pg_isready -h 127.0.0.1`, over TCP.** On a fresh volume the image runs the init scripts on a temporary server that listens on the socket only, then restarts; the socket check passed in that window, and in CI `temporal-schema` was refused and the e2e stack never came up (the first e2e run had won the race). Checked on a fresh volume: the TCP check fails during the temporary server and passes after the restart. On `m3/e2e` (33f56b7); the local stack gets it too.
 - Who: Claude (Auto-fix).
 
+## I-31. Dispute events in code (#65, branch `m4/dispute-events`)
+
+**I-31.1 One event per status, not per move: `DisputeStatusEvents.reached(dispute)` maps OPEN → `DisputeOpened`, WON → `DisputeWon`, LOST → `DisputeLost`, INQUIRY and DROPPED → none.** `AdvanceDispute` calls it after the write that really changed the status: `record` when `insertIfNew` returned true, `move` when the guarded `UPDATE … WHERE status = from` returned true (the boolean was ignored before). Every path follows: INQUIRY → OPEN (including the workflow's silent escalation before a WON/LOST) is Opened; a first-seen LOST is stored OPEN, so Opened then Lost after the forfeit; the late win is a second Won.
+- Why: a retried activity or the loser of a race finds the status already there and publishes nothing, so there's exactly one event per real transition without an inbox on the producer side.
+- Name: `DisputeStatusEvents`, since `DisputeEvents` is the inbound webhook port (S-29.8). In `dispute/usecase`, package-private, like wallet's `DisputeHoldEvents`; aggregate type `dispute`, so topic `flowpay.payment.dispute`.
+- Who: Claude.
+
+**I-31.2 `@Transactional` on `AdvanceDispute.record` and `move`.** No transaction existed on the dispute path: each repository call autocommitted, and `Outbox.append` refuses to run outside one. `held` stays as it was (it writes a shortfall, never a status).
+- Who: Claude.
+
+**I-31.3 payment-service's outbox: `V10__outbox.sql` is wallet's V1 + V2 in one (rows kept, `spec_version` column, heartbeat table), publication `payment_outbox` over both tables; `flowpay.outbox.replication-slot`/`retention: 7d`; `infra/debezium/payment.json` (wallet's with payment values); the init script creates `payment_debezium`; compose passes `PAYMENT_DEBEZIUM_PASSWORD` to Postgres and Connect and makes `connector-init` wait for `migrate-payment`; topics `flowpay.payment.dispute` and `__debezium-heartbeat.flowpay.payment`.** No DLT topic: nothing consumes it yet (#67/#68 add it). `PaymentConstraints` registers the three outbox constraints as invariant breaches (the schema test caught them).
+- Cost: an existing local Postgres volume has no `payment_debezium` role (the init script runs once), and a local `infra/.env` needs `PAYMENT_DEBEZIUM_PASSWORD`; `docker compose down -v` and copying the line from `.env.example`.
+- Who: Claude.
+
+**I-31.4 Tests: `AdvanceDisputeEventsTest` (10, real Postgres: every path's outbox rows, payload shape, key) and payment's own `OutboxRelayTest` (the connector from `payment.json` delivers to `flowpay.payment.dispute` with key = Top-up id and every `ce_*` header; slot lag gauge).** The relay's platform behaviour (snapshot, rollback, heartbeat) stays tested once, in kyc. Full build green except one run where `apache/kafka-native` segfaulted on start under the parallel build; payment-service's suite then passed whole (249).
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2770,3 +2793,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-26: scope after M3 decided: added S-28 (authz → gateway + resilience → pay-outs → maybe AML).
 - 2026-11-26: authz design session. Added S-29 (admin beside ops, staff only via realm config, daily aggregates only, reporting service from Kafka with fact tables, no permission layer, payment-service dispute events, no support tickets); S-28.1 amended.
 - 2026-11-26: settled S-29's open items: added S-29.10 to S-29.13 (no suppression and daily buckets only, today partial, one summary endpoint with current stocks, `reporting-service` and its schema).
+- 2026-11-26: #65 built on `m4/dispute-events`: S-29.8 amended (key = Top-up id; first-seen WON publishes Won only), I-31 added, row 0.38.

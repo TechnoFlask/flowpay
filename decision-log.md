@@ -1430,7 +1430,31 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 **S-29.9 No support tickets.** It would be a whole new feature; scope stays on the dashboards. If it ever comes back: tickets are free text, so treat them as sensitive by default and redact on the way in, rather than trusting people not to paste card numbers.
 - Who: you.
 
-**Open after this session:** quiet days (hide buckets under *k* items, or accept with the trusted-insider argument); serve closed days only, or today too; the list of endpoints; the reporting service's name and schema; the pay-out metric (waits for pay-outs).
+**S-29.10 No small-bucket suppression, and daily buckets only.** A day with one transfer shows that transfer's amount, and we accept it: admins exist only through realm config (S-29.2), so they're trusted staff, and aggregation guards against casual exposure, not a determined insider. The server never serves weekly or monthly roll-ups. A week graph is the client plotting seven daily values.
+- Why: simple; with FlowPay's little demo data, any real *k* would hide almost every day.
+- Rejected: small-cell suppression under *k* (hiding sum and count together). It only works alongside "no roll-ups", because a weekly total minus the visible days recovers a hidden day (differencing).
+- Revisit if: admins stop being hand-provisioned staff, or roll-ups are added.
+- Who: you.
+
+**S-29.11 Serve closed days plus today, with today marked `partial: true`. Late events may still move past days.** `partial` is computed when queried (the row's day equals today in IST) and isn't stored. Because buckets use event time, an event that arrives late (consumer lag, Debezium down over midnight) updates its own day's row, and nothing special handles it.
+- Why: today is useful but would look like a drop on a graph unless flagged; "closed" only ever means "probably complete" under event time.
+- Rejected: closed days only; freezing past days.
+- Who: you.
+
+**S-29.12 One endpoint: `GET /v1/admin/summary?days=N` (default 7, max 31).** It returns `days: [{day, payIns:{sum,count}, transfers:{sum,count}, partial}]` plus `now: {wallets, disputes:{open, won, lost}}`. Stocks (wallets, disputes) are current values only, with no history. There's no customer count.
+- Why: one request draws the dashboard. The `days` cap bounds the scan. Current-only stocks keep one forward-only row per entity enough; history would need opened/resolved days per row.
+- Shape: the controller is the endpoint only, with one small query per metric behind it; they meet only in the response DTO (modular-code rule).
+- Rejected: one endpoint per metric or per area; stock history; customer count from `KycVerified`.
+- Who: you (one endpoint, current stocks, no customers), Claude (the `days` cap, the DTO shape).
+
+**S-29.13 The service is `reporting-service`.** Its schema:
+- `funding_fact` and `transfer_fact`: `event_id` PK (also the dedup), `day` (IST, from `ce_time`), `amount`, `currency`.
+- `wallet`: one row per wallet keyed by wallet id, `ON CONFLICT DO NOTHING`. A redelivery is harmless, so it needs no `event_id`.
+- `dispute`: one row per `dp_…`, with its status upserted forward-only on the rank OPEN < LOST < WON (a late win moves LOST to WON). Reapplying a status changes nothing, so redelivery is harmless.
+- Disputes are current counts only (open, won, lost), with no "opened per day" flow.
+- Who: you (name, dispute counts, layout), Claude (the idempotency per table, the status rank).
+
+**Open after this session:** the pay-out metric (waits for pay-outs). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
 
 ---
 
@@ -2745,3 +2769,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-25: M3 PRs #57–#64 opened; first CI run: Linux-only nanosecond test failures and a Postgres healthcheck race. Added I-30.
 - 2026-11-26: scope after M3 decided: added S-28 (authz → gateway + resilience → pay-outs → maybe AML).
 - 2026-11-26: authz design session. Added S-29 (admin beside ops, staff only via realm config, daily aggregates only, reporting service from Kafka with fact tables, no permission layer, payment-service dispute events, no support tickets); S-28.1 amended.
+- 2026-11-26: settled S-29's open items: added S-29.10 to S-29.13 (no suppression and daily buckets only, today partial, one summary endpoint with current stocks, `reporting-service` and its schema).

@@ -1,0 +1,57 @@
+meta {
+  name: Summary
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary
+  body: none
+  auth: inherit
+}
+
+docs {
+  `days` defaults to 7: today (IST) and the 6 days before it, oldest first, every day there even
+  when nothing happened. Each day's `payIns` and `transfers`, and `now.disputes`' `open`, `won` and
+  `lost`, list one `{currency, sum, count}` per currency, `sum` as a string; a day with nothing in
+  it has empty lists. Only today is `partial`: its totals still grow. `now.wallets` counts every
+  Wallet provisioned.
+
+  Totals reach reporting through Kafka, so a top-up or Transfer just made shows within a second or
+  two. A Customer's token is refused `REPORTING_ADMIN_ONLY`.
+}
+
+tests {
+  const days = res.body.days || [];
+  const isTotal = (total) =>
+    /^[A-Z]{3}$/.test(total.currency) &&
+    /^\d+(\.\d+)?$/.test(total.sum) &&
+    Number.isInteger(total.count) &&
+    total.count > 0;
+
+  test("200", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("seven days, oldest first, only the last partial", function () {
+    expect(days).to.have.length(7);
+    const dates = days.map((day) => day.day);
+    expect([...dates].sort()).to.deep.equal(dates);
+    expect(days.filter((day) => day.partial).map((day) => day.day)).to.deep.equal([dates[6]]);
+  });
+
+  test("every total is one currency's sum and count", function () {
+    days.forEach((day) => {
+      day.payIns.forEach((total) => expect(isTotal(total), JSON.stringify(total)).to.be.true);
+      day.transfers.forEach((total) => expect(isTotal(total), JSON.stringify(total)).to.be.true);
+    });
+    const disputes = res.body.now.disputes;
+    [disputes.open, disputes.won, disputes.lost].forEach((totals) =>
+      totals.forEach((total) => expect(isTotal(total), JSON.stringify(total)).to.be.true)
+    );
+  });
+
+  test("a Wallet count", function () {
+    expect(res.body.now.wallets).to.be.a("number");
+  });
+}

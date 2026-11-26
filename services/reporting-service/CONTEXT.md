@@ -32,6 +32,9 @@ _Avoid_: payment-service's Dispute status, which has INQUIRY and DROPPED too
 **Day**:
 An India calendar day, derived from a fact's Slot when queried and never stored: so from the event's own time (`ce_time`), never from when it was consumed. Today's is served marked partial.
 
+**Summary**:
+The admin dashboard's one read: a range of Days, today and up to 30 before it, then the Stocks now. Every sum is per currency with its count, since sums in different currencies never add up; a Day when nothing happened is there with empty lists, never a zero in a made-up currency. Read as one snapshot. Today is the service clock's, not the database's.
+
 ## Relationships
 
 - **Wallet, Payment → Reporting**: Reporting consumes their events (ADR-0002, ADR-0011), skipping every type it doesn't handle. The event contracts in `libs/contracts` are the only thing they share.

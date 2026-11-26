@@ -1,6 +1,6 @@
 # Reporting: schema
 
-The platform inbox (#66), the pay-in and Transfer facts (#67) and the Wallet and dispute stocks (#68). Migrations: [V1__inbox.sql](../src/main/resources/db/migration/V1__inbox.sql), [V2__flow_facts.sql](../src/main/resources/db/migration/V2__flow_facts.sql), [V3__stocks.sql](../src/main/resources/db/migration/V3__stocks.sql).
+The platform inbox (#66), the pay-in and Transfer facts (#67) and the Wallet and dispute stocks (#68). Migrations: [V1__inbox.sql](../src/main/resources/db/migration/V1__inbox.sql), [V2__flow_facts.sql](../src/main/resources/db/migration/V2__flow_facts.sql), [V3__stocks.sql](../src/main/resources/db/migration/V3__stocks.sql), and the summary's (#69) index, [V4__fact_slot_index.sql](../src/main/resources/db/migration/V4__fact_slot_index.sql).
 
 | Table | Holds |
 |---|---|
@@ -13,6 +13,8 @@ The platform inbox (#66), the pay-in and Transfer facts (#67) and the Wallet and
 A fact's `slot` is the event's `ce_time` cut down to the start of its 15-minute bucket, in UTC. Every time zone's offset is a whole number of 15 minutes, so the slot gives the right calendar day in any zone; the IST day is derived when queried (`(slot AT TIME ZONE 'Asia/Kolkata')::date`), never stored. The key is the event id, not the Funding's or Transfer's id, and nothing that names a Customer, Wallet, Handle or note is stored (ADR-0014).
 
 A Wallet row never moves, so it is keyed by its event id like a fact, and nothing links it to wallet-service's rows once the event is gone. The cost: if wallet-service ever published one Wallet twice under two event ids, it would count twice. A dispute row must be found again to move it, so it is keyed by the dispute's own id. Its `status` is `DisputeStatus`'s rank, OPEN (1) < LOST (2) < WON (3), written by hand in the enum and never its ordinal. One upsert compares the ranks in its own `WHERE`, under the row's lock, so it only moves a row up: the order events arrive in, a late win (LOST then WON) and a redelivery all leave the right status, and a dispute is one row however many events it has.
+
+The facts are kept for good and the summary reads at most 31 days of them, so each fact table has an index on `slot` (`ix_funding_fact_slot`, `ix_transfer_fact_slot`): a read touches only its range's rows, at the cost of one more index write per fact. The stocks have none beyond their keys: the summary counts and sums all of their rows.
 
 Reporting publishes no events, so there is no `outbox`, no publication and no `reporting_debezium` role.
 

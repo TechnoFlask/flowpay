@@ -1,0 +1,27 @@
+meta {
+  name: Too many days
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary?days=32
+  body: none
+  auth: inherit
+}
+
+params:query {
+  days: 32
+}
+
+docs {
+  31 days is the most; 0 is refused the same way, and a `days` that is not a number is a 400.
+}
+
+tests {
+  test("422 VALIDATION_FAILED", function () {
+    expect(res.status).to.equal(422);
+    expect(res.headers["content-type"]).to.include("application/problem+json");
+    expect(res.body.code).to.equal("VALIDATION_FAILED");
+  });
+}

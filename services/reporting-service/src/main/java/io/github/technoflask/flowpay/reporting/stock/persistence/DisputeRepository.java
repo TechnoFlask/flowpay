@@ -3,10 +3,17 @@ package io.github.technoflask.flowpay.reporting.stock.persistence;
 import static io.github.technoflask.flowpay.reporting.jooq.Tables.DISPUTE;
 import static org.jooq.impl.DSL.excluded;
 
+import io.github.technoflask.flowpay.reporting.CurrencyTotal;
 import io.github.technoflask.flowpay.reporting.jooq.Keys;
+import io.github.technoflask.flowpay.reporting.stock.domain.DisputeStatus;
 import io.github.technoflask.flowpay.reporting.stock.domain.DisputeStock;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -40,5 +47,25 @@ public class DisputeRepository {
                         .where(DISPUTE.STATUS.lt(excluded(DISPUTE.STATUS)))
                         .execute()
                 == 1;
+    }
+
+    /**
+     * The disputed amounts summed per status and currency. A status or currency with no dispute has
+     * no entry.
+     *
+     * @return per status in rank order, its totals in currency order
+     */
+    public Map<DisputeStatus, List<CurrencyTotal>> totalsPerStatus() {
+        Field<BigDecimal> sum = DSL.sum(DISPUTE.AMOUNT);
+        Field<Integer> count = DSL.count();
+        return dsl.select(DISPUTE.STATUS, DISPUTE.CURRENCY, sum, count)
+                .from(DISPUTE)
+                .groupBy(DISPUTE.STATUS, DISPUTE.CURRENCY)
+                .orderBy(DISPUTE.STATUS, DISPUTE.CURRENCY)
+                .fetchGroups(
+                        row -> DisputeStatus.ofRank(row.get(DISPUTE.STATUS)),
+                        row ->
+                                new CurrencyTotal(
+                                        row.get(DISPUTE.CURRENCY), row.get(sum), row.get(count)));
     }
 }

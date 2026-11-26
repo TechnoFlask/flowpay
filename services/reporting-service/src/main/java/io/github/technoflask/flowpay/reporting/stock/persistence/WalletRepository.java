@@ -30,4 +30,12 @@ public class WalletRepository {
                         .execute()
                 == 1;
     }
+
+    /**
+     * How many Wallets were provisioned. Postgres counts by reading every row, which at one narrow
+     * row per Wallet stays cheap at FlowPay's size.
+     */
+    public long count() {
+        return dsl.fetchCount(WALLET);
+    }
 }

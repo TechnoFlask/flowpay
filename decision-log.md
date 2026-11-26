@@ -1549,6 +1549,41 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Why: facts are kept for good and the summary reads at most 31 days, so without it every read scans every fact ever recorded. Cost: one more index write per fact. The stocks get none: the summary counts and sums all their rows.
 - Who: Claude (I-33.1 left it to #69).
 
+**S-29.30 An end-to-end check never compares a total. It reads the summary before acting and checks how much each total grew. It waits for a quiet "before" read, meaning two reads 3 s apart agree. It counts growth across the later read's days, each against the same day in the earlier read, with `days=2`.**
+- Why:
+  - The summary covers everything the stack ever did. Bruno reruns and the other e2e tests keep adding to it, so a fixed total can't pass twice.
+  - The quiet read stops a late event from an earlier test from counting as this test's.
+  - Counting over the later read's days handles a read just before IST midnight paired with one just after. A fact lands on today or tomorrow, both in the later read, and the day that dropped off the front had nothing new.
+  - Each check runs twice: once as soon as the growth shows, then again on a quiet read. So something counted late, such as a resent paid webhook or a Declined Transfer, still fails the test.
+- Rejected:
+  - A currency per test, as `SummaryApiTest` does with its rows: top-ups and Transfers only take INR.
+  - A fresh stack per test: minutes each.
+  - "At least" checks: they would miss double counting, the one thing a projection must not do.
+- Cost:
+  - A few seconds of waiting per read.
+  - Nothing else may move money while a test runs, so e2e test classes run one at a time.
+- Who: Claude (the user: "do end to end thorough testing, and bruno coverage").
+
+**S-29.31 CI checks every dispute outcome: OPEN then WON (the win resent once), OPEN then LOST, and a late win (LOST then WON, which must end WON and be counted once). Bruno covers a dispute too, beyond the issue's scope, using Stripe test mode.**
+- How Bruno does it: `pm_card_createDispute` opens a dispute; updating it with evidence `winning_evidence` wins it.
+- Why: the stock's ranked upsert (S-29.21) is only proven when real events arrive in real order. In Bruno, the dispute's real path (Stripe → `stripe listen` → payment-service's workflow → outbox → reporting) is something CI's signed fake webhooks never exercise.
+- Rejected: a lost dispute in Bruno. It forfeits A's money on every run.
+- Cost: Bruno needs `sk_test_…` as the secret variable `stripeSecretKey` and the dispute endpoint's `stripe listen`.
+- Who: Claude.
+
+**S-29.32 Refusals are checked with real Keycloak tokens: a Customer and `ops` each get 403 `REPORTING_ADMIN_ONLY`, and no token gets 401.**
+- Why: S-29 makes `admin` a role beside `ops`, not above it, so ops being refused is the case most likely to go wrong if someone ever adds a hierarchy. Real tokens prove the realm's own role mapping, which the service tests only simulate.
+- Who: Claude.
+
+**S-29.33 The rebuild criterion is proven by two replays, each followed by the same summary over 31 days.**
+- **Replay onto the rows:** schema.md's documented rebuild (delete the inbox and the consumer groups, keep the rows). It proves nothing double counts.
+- **Replay into an empty database:** every table truncated. It proves the rows all come back.
+- A replay is complete when the inbox is back to its row count from before; only then is the summary compared.
+- Truncating is allowed only on the e2e stack, where every event is minutes old and within retention. schema.md still forbids it in production.
+- Rejected: comparing only the summary. In the first replay it matches before the replay has even started.
+- Cost: the test runs last (`ClassOrderer.OrderAnnotation`, `@Order(Integer.MAX_VALUE)`) and alone. It needs Postgres's superuser (`docker compose exec psql`) and a Kafka admin client in the e2e module.
+- Who: Claude.
+
 **Open after this session:** the pay-out metric (waits for pay-outs). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
 
 ---
@@ -2861,6 +2896,39 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Who: Claude.
 
 **I-35.4 Bruno: an `admin` folder with its own OAuth2 token (`credentials_id: admin`, `admin@flowpay.local`): Summary (shape only, never numbers, so it reruns) and Too many days (422). `reportingUrl` added to the local environment. The Customer-refused request is left to #70's end-to-end folder.**
+
+## I-36. Admin reporting end to end (#70, branch `m4/e2e`, stacked on `m4/summary`)
+
+**I-36.1 The e2e stack gains `reporting-service` (port 8085, after `migrate-reporting`). The test helpers are split by job:**
+- `Keycloak`: users and tokens, moved out of `Customers`.
+- `Staff`: the realm's `admin` and `ops` users.
+- `TopUps`: start, pay, await, and the Funding, moved out of `TopUpEndToEndTest`. `funded(customer, amount)` does all of it.
+- `Wallets`: balance, Handle, `send` and `attempt`.
+- `Disputes` with `StripeFake.disputeEvent` / `deliverDispute`: signed with the dispute endpoint's own secret.
+- `AdminSummary`: `Snapshot`, `Total` with trailing zeros stripped, `quiet`, and growth per S-29.30.
+- `ReportingProjections`: stop/start, inbox count, delete the inbox, truncate, and delete the `reporting-service.*` consumer groups through Kafka's `Admin` client.
+- `Stack` now returns compose's output, for `psql`.
+
+**I-36.2 Tests:**
+- `ReportingEndToEndTest` (5): pay-in and Transfer once each, plus 2 Wallets, with a resent webhook and a Declined Transfer adding nothing; won; lost; late win; only admin reads it.
+- `ReportingRebuildTest` (2, last): S-29.33.
+- `junit-platform.properties` orders the classes.
+- Top-ups have a ₹100 minimum, so every test amount is at least that.
+- 10 e2e tests in about 3.5 minutes, green on two fresh stacks.
+- `-Pe2eKeep=true` can't be rerun on a kept stack (`temporal-schema` fails a second time). That predates #70, so tear the stack down first.
+
+**I-36.3 Bruno `admin` has four subfolders:**
+1. Reads: summary, 32, 0, `seven`, 31.
+2. Who is refused: per-request OAuth2 for A (`credentials`) and ops (`ops`), and no auth at all.
+3. Money reaches the summary: B's Handle, A's ₹100 top-up, ₹50 to B, then the summary after.
+4. A dispute reaches the counts: S-29.31.
+
+The growth arithmetic lives once in `bruno/lib/summary.js` (in paise, as integers), loaded with `require`. The secret `stripeSecretKey` is added to the local environment.
+
+Verification so far:
+- `summary.js` was run in Node against the e2e stack's real summary, including a crafted midnight pair.
+- Each read's expected status was checked with curl.
+- Folders 3 and 4 have not been run in the Bruno app: they need a browser sign-in and Stripe test mode.
 - Who: Claude (tooling).
 
 ## Changelog
@@ -2944,3 +3012,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-26: #67 design: S-29.15 to S-29.18 (a group per projection, no `ce_time` to the DLT, event-id key, 15-minute UTC slot); S-29.5 and S-29.6 point at S-29.18. Built on `m4/flow-facts`: I-33; ADR-0014 and issue #67 updated.
 - 2026-11-26: #68 design: S-29.19 to S-29.24 (Wallet keyed by event id, no Wallet status, disputed amounts summed per currency, explicit rank compared in the upsert, the rebuild procedure, groups and DLT); S-29.12, S-29.13 and S-29.17 amended. Built on `m4/stocks`: I-34; ADR-0014 and issues #68 and #69 updated.
 - 2026-11-26: #69 design: S-29.25 to S-29.29 (sums per currency with counts and empty lists, the meaning of `days`, the service clock with days filled in Java, one snapshot, an index on `slot`). Built on `m4/summary`: I-35; issue #69 updated.
+- 2026-11-27: #70: S-29.30 to S-29.33 (growth from a quiet read, counted across midnight; every dispute outcome in CI and a won one in Bruno; Customer, ops and no-token refusals; the rebuild proven by a replay onto the rows and one into an empty database). Built on `m4/e2e`: I-36.

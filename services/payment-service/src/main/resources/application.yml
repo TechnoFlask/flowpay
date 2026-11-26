@@ -15,6 +15,12 @@ server:
   port: 8084
 
 flowpay:
+  outbox:
+    # slot.name in infra/debezium/payment.json; its lag is published as a metric.
+    replication-slot: payment_outbox_slot
+    # Rows older than this are purged. Longer than any connector outage we would repair by hand:
+    # a connector that lost its slot or offsets republishes what is still here.
+    retention: 7d
   top-ups:
     # How long POST /v1/top-ups waits for the client_secret or a refusal before answering 202.
     start-wait: 10s

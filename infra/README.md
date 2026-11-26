@@ -7,9 +7,9 @@ docker compose -f infra/compose.yaml up -d --wait
 
 | Service | Host address | Notes |
 |---|---|---|
-| Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`, `reporting`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `payment` or `reporting`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |
+| Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`, `reporting`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `reporting`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |
 | Kafka (KRaft) | `localhost:9094` | `kafka:9092` inside the compose network |
-| Kafka Connect + Debezium | `http://localhost:9083` | Connectors `kyc-outbox`, `wallet-outbox` |
+| Kafka Connect + Debezium | `http://localhost:9083` | Connectors `kyc-outbox`, `wallet-outbox`, `payment-outbox` |
 | Temporal | `127.0.0.1:7233` (gRPC) | `temporal:7233` inside the compose network; namespace `default`. Loopback only: clients are not authenticated |
 | Temporal UI | `http://localhost:9233` | Workflows, their histories and the workers polling each task queue |
 | Keycloak | `http://localhost:9080` | Admin console: `admin` / `KEYCLOAK_ADMIN_PASSWORD` |

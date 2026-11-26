@@ -71,7 +71,11 @@ public class PaymentConstraints {
                     entry("ck_reconciliation_finding_kind", INVARIANT_BREACH),
                     entry("ck_reconciliation_finding_status", INVARIANT_BREACH),
                     entry("ck_reconciliation_finding_cleared", INVARIANT_BREACH),
-                    entry("ck_reconciliation_finding_resolved", INVARIANT_BREACH));
+                    entry("ck_reconciliation_finding_resolved", INVARIANT_BREACH),
+                    // The platform Outbox writes these; a breach is a bug in it.
+                    entry("pk_outbox", INVARIANT_BREACH),
+                    entry("ck_outbox_event_version", INVARIANT_BREACH),
+                    entry("ck_outbox_spec_version", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

@@ -3,8 +3,8 @@ plugins {
 }
 
 dependencies {
-    // ADR-0013: the top-up workflows run on this service's own Temporal worker. No Kafka: nothing
-    // consumes payment-service's facts yet, so it has no outbox and consumes no events.
+    // ADR-0013: the top-up workflows run on this service's own Temporal worker. No Kafka client: it
+    // publishes through the outbox (Debezium relays it) and consumes no events.
     implementation(libs.temporal.spring.boot.starter)
     implementation(libs.temporal.opentracing)
     implementation(libs.opentelemetry.opentracing.shim)
@@ -20,4 +20,6 @@ dependencies {
     testImplementation(libs.temporal.testing)
     // The Stripe adapter's test: the real SDK against a recording HTTP stub (S-19.9).
     testImplementation(libs.wiremock.standalone)
+    // OutboxRelayTest reads the relayed dispute events back from Kafka.
+    testImplementation("org.apache.kafka:kafka-clients")
 }

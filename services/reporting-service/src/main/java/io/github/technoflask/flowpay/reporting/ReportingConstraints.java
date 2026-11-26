@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.reporting;
 
 import static io.github.technoflask.flowpay.platform.constraints.ConstraintCategory.EXPECTED;
+import static io.github.technoflask.flowpay.platform.constraints.ConstraintCategory.INVARIANT_BREACH;
 import static java.util.Map.entry;
 
 import io.github.technoflask.flowpay.platform.constraints.ConstraintCategory;
@@ -19,7 +20,16 @@ public class ReportingConstraints {
     static final Map<String, ConstraintCategory> CATEGORIES =
             Map.ofEntries(
                     // Never raised: the platform Inbox inserts ON CONFLICT DO NOTHING.
-                    entry("pk_inbox", EXPECTED));
+                    entry("pk_inbox", EXPECTED),
+                    // Never raised: FlowFactRepository inserts ON CONFLICT DO NOTHING on them.
+                    entry("pk_funding_fact", EXPECTED),
+                    entry("pk_transfer_fact", EXPECTED),
+                    // Slot cuts every time to its bucket, and the payload refuses a zero or
+                    // negative amount as a poison event; either firing is a bug.
+                    entry("ck_funding_fact_slot", INVARIANT_BREACH),
+                    entry("ck_funding_fact_amount", INVARIANT_BREACH),
+                    entry("ck_transfer_fact_slot", INVARIANT_BREACH),
+                    entry("ck_transfer_fact_amount", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

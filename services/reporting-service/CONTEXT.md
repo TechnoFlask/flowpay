@@ -13,13 +13,20 @@ A table this service fills from events, shaped for one dashboard question. Rebui
 _Avoid_: Replica (a replica copies another service's rows; a projection keeps only what is shown)
 
 **Fact**:
-One row per event that moved money (a pay-in, a Transfer): its event id, IST day, amount and currency, and nothing else. Daily totals are sums of facts.
+One row per event that moved money (a pay-in, a Transfer): its event id, Slot, amount and currency, and nothing else. Keyed by the event id, never the Funding's or Transfer's own id. Daily totals are sums of facts.
+
+**Pay-in**:
+A completed Funding: money arriving in a Wallet from outside FlowPay. A declined one moved nothing and is no fact.
+_Avoid_: Top-up (that is payment-service's side of it)
+
+**Slot**:
+The 15-minute bucket, in UTC, that a fact's event fell in: all of its time a fact keeps. It lies within one calendar day in any time zone, so a Day can always be derived from it.
 
 **Stock**:
 A current count of things (Wallets, disputes by status), one row per entity, whose status only moves forward. Current values only, with no history.
 
 **Day**:
-An India calendar day, taken from the event's own time (`ce_time`), never from when it was consumed. Today's is served marked partial.
+An India calendar day, derived from a fact's Slot when queried and never stored: so from the event's own time (`ce_time`), never from when it was consumed. Today's is served marked partial.
 
 ## Relationships
 

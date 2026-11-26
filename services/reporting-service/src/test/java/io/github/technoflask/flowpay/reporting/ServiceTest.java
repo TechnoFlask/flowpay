@@ -12,7 +12,11 @@ import org.springframework.test.context.DynamicPropertySource;
  * The service against the reporting database and Kafka, both laid out like compose's, with tokens
  * signed by {@link #tokens}. Every test class extends it, so they share one application context.
  */
-@SpringBootTest
+@SpringBootTest(
+        properties = {
+            "flowpay.kafka.retry.initial-interval=50ms",
+            "flowpay.kafka.retry.max-interval=100ms"
+        })
 @AutoConfigureMockMvc
 public abstract class ServiceTest {
 

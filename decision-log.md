@@ -1408,9 +1408,9 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 
 **S-29.5 Minimise at ingestion: the consumer's DTOs list only the fields used (event id, amount, currency, event time); `@JsonIgnoreProperties(ignoreUnknown = true)` makes the drop explicit; payloads are never logged.**
 - Why: the bigger risk isn't the admin, it's the reporting service's own database and logs. Transfer events carry both Customer IDs, Handles and the note; none of that is stored.
-- Who: you (drop fields at deserialization), Claude (store a day, not a timestamp; the annotation, since a bare `ObjectMapper` fails on unknown fields).
+- Who: you (drop fields at deserialization), Claude (store a day, not a timestamp, later a 15-minute slot by S-29.18; the annotation, since a bare `ObjectMapper` fails on unknown fields).
 
-**S-29.6 Flows are fact tables: one row per event (`event_id` PK, IST `day`, amount, currency), aggregated with `GROUP BY day` when queried. Stocks are one row per entity whose status only moves forward. `day` comes from the event's `occurred_at` (`ce_time`), not from when it was consumed.**
+**S-29.6 Flows are fact tables: one row per event (`event_id` PK, IST `day` (now a 15-minute `slot`, S-29.18), amount, currency), aggregated with `GROUP BY day` when queried. Stocks are one row per entity whose status only moves forward. `day` comes from the event's `occurred_at` (`ce_time`), not from when it was consumed.**
 - Why: the primary key is the dedup, so no separate inbox table; late or replayed events land on the right day; a bug in a metric is fixed by changing a query, not by rebuilding. At our volume `GROUP BY` costs nothing.
 - Rejected: pre-aggregated daily rows plus an `event_id` inbox (two tables to keep in step, past days updated by late events, and the inbox grows with events anyway). Your first idea, an `event_id` on the aggregate row, doesn't work: a daily row sums many events.
 - Cost: with the broker's default retention (no override in `infra/`, probably 7 days), a rebuild by replay only reaches back that far; the fact table is the durable copy.
@@ -1471,6 +1471,30 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Why: the same defence in depth as ADR-0010's ops gate. The edge rule catches a use case that forgot its policy; the policy catches an endpoint mounted outside the prefix. In the shared chain, so no service can mount an admin path unguarded.
 - Rejected: the path rule alone; a rule only in reporting-service.
 - Who: you ("double layer protection, just like other places"); Claude (the code, the gate in every service).
+
+**S-29.15 One consumer group per projection: `reporting-service.funding-facts` on `flowpay.wallet.wallet`, `reporting-service.transfer-facts` on `flowpay.wallet.transfer`, each its own listener and dispatcher.** (#67 design, 2026-11-26)
+- Why: Kafka commits offsets per group, so one projection is rebuilt by resetting its group alone and the others keep theirs. The inbox is keyed by `(consumer_group, event_id)`, so the groups never collide in it.
+- Rejected: one group for all of reporting, as notification-service does (a rebuild replays every projection at once).
+- Cost: one more consumer and listener per projection.
+- Who: you ("we can independently reset them in case we need to rebuild").
+
+**S-29.16 A flow event without `ce_time` goes to the DLT at once (`NonRetryableEventException`).**
+- Why: a fact's day is the event's own. Falling back to the consume time puts money on a wrong day silently; skipping drops it from the totals silently; only the DLT shows someone.
+- Rejected: fall back to the consume time; skip.
+- Who: you.
+
+**S-29.17 A fact is keyed by the event id (`ce_id`), not by the Funding's or Transfer's own id.**
+- Why: your proposal was the business id, stored but not returned, since it also catches a buggy re-publication under a new event id. Two things decided against it. Wallet writes one outbox row per Transfer in the Transfer's transaction, and a redelivery re-sends that row with the same `ce_id`; a second event id needs a wallet bug that would also double-notify, so it is fixed in wallet. And "store it but don't return it" is what ADR-0014 rejects: the store's shape is the access control. A `transferId` points at wallet's Transfer row (and both Customer IDs) for as long as it exists, so it is pseudonymous personal data for good; an event id points at nothing once wallet's outbox (7 days) and the topic (7 days) drop it.
+- Rejected: the business id as key (stored, not returned).
+- Cost: a duplicate re-published under a new event id would be counted twice.
+- Not for stocks (#68): a Wallet's or a dispute's row must be found again to move its status forward, so stocks are keyed by the entity's id.
+- Who: you chose option (b) after Claude's pushback (event id with a 15-minute slot, S-29.18).
+
+**S-29.18 A fact keeps a `slot`: the event's `ce_time` cut down to its 15-minute bucket in UTC. The IST day is derived when queried (`(slot AT TIME ZONE 'Asia/Kolkata')::date`), never stored. Supersedes S-29.6's stored `day`.**
+- Why: your point: a projection storing only the day can never be re-bucketed for older history if the zone rule changes, since replay reaches back only 7 days and the fact table is the durable copy. Every zone's offset is a whole number of 15 minutes (India +5:30, Nepal +5:45), so a slot lies within one calendar day in any zone and any zone's day can be derived. The exact time was not kept: with the amount it matches one row in wallet's tables (its `created_at` and amount), a side door back to the Customer, and "return only the day through the DTO" relies on the response's shape, which ADR-0014 rejects.
+- Rejected: (a) day only, as the issue had (no re-bucketing ever); (c) the exact `ce_time` (your first proposal: re-identifies a transaction).
+- Cost: at FlowPay's volume a slot and an amount can still be unique; accepted like small buckets in S-29.10, since admins are trusted staff and no rows are served.
+- Who: you chose (b); Claude found the 15-minute option.
 
 **Open after this session:** the pay-out metric (waits for pay-outs). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
 
@@ -2751,6 +2775,17 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 **I-32.5 Tests: platform `StaffRoleTest` (8), `PlatformStarterTest$AdminGate` (4: customer refused with the default code and audited `ADMIN_PATH`, ops refused, admin through, no token 401) and an admin row in `OpsGate` and `DisputePoliciesTest`; reporting's `AdminGateTest` on stand-in endpoints from a `@TestConfiguration` (admin through, Customer and ops 403 `REPORTING_ADMIN_ONLY`, no token 401, admin 403 on `/v1/ops`); payment's `DisputeOpsAcceptanceTest.anAdminMayNotDecide` against the real ops endpoint.**
 - Who: Claude.
 
+## I-33. Pay-in and Transfer facts (#67, branch `m4/flow-facts`, stacked on `m4/reporting-skeleton`)
+
+**I-33.1 `V2__flow_facts.sql`: `funding_fact` and `transfer_fact`, each `event_id uuid` PK, `slot timestamptz`, `amount numeric`, `currency text`; `ck_*_slot` (`date_bin('15 minutes', slot, '2000-01-01Z') = slot`) and `ck_*_amount` (`> 0`) as Invariant breaches; grants SELECT, INSERT only (insert-only facts).**
+- Why: the checks are a second guard behind `Slot` and the payload's pattern; an Invariant breach makes the platform send the event to the DLT rather than retry. No index on `slot` yet: #69 adds what its query needs.
+
+**I-33.2 Code: package `reporting.flow` — `domain` (`Flow { FUNDING, TRANSFER }`, `Slot` with `of(ce_time)` and `day()` in `Asia/Kolkata`, `FlowFact`), `persistence` (`FlowFactRepository.insert`, `ON CONFLICT ON CONSTRAINT pk_*_fact DO NOTHING`, a switch on the flow picks the table), `usecase` (`RecordFlowFact`, logs event id and flow only), `api` (`FundingFactListener`, `TransferFactListener`, shared `Facts.of`, local `ConsumedPayloads` with only amount and currency).**
+- Currency stays text with an ISO pattern, not `libs:money`'s `Currency` enum: a tolerant reader, so a currency wallet adds later is recorded, not dead-lettered. The amount pattern refuses zero (a lookahead), so a zero amount is a poison event.
+- Rejected: one generic repository over a table parameter (the jOOQ tables have distinct field types; a two-case switch is plainer).
+
+**I-33.3 Tests: `SlotTest` (9: bucket edges, 23:59:30 IST is on its day, midnight starts the next, a slot never straddles midnight in Kolkata, Kathmandu, St John's or UTC, unaligned starts refused); `FlowFactListenerTest` (8, real Kafka and Postgres: a pay-in recorded with its slot, a redelivery adds no row, 23:59 IST lands on yesterday via the SQL the summary will use, a Transfer with a note leaves no ID, Handle or note in any table (every row as JSON) or the logs, FundingDeclined and WalletProvisioned skipped and not dead-lettered, TransferDeclined skipped, no `ce_time` and a zero amount dead-lettered).** Reporting: 32 tests.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -2829,3 +2864,4 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - 2026-11-26: #65 built on `m4/dispute-events`: S-29.8 amended (key = Top-up id; first-seen WON publishes Won only), I-31 added, row 0.38.
 - 2026-11-26: #66 design: S-29.6 amended (reporting keeps the platform inbox), S-29.14 added (admin guarded twice, `REPORTING_ADMIN_ONLY`), row 0.39.
 - 2026-11-26: #66 built on `m4/reporting-skeleton`: I-32 added (`StaffRole`/`StaffGate`, staff permits audited, skeleton, dev admin), row 0.40; ADR-0010 amended, ADR-0014 added.
+- 2026-11-26: #67 design: S-29.15 to S-29.18 (a group per projection, no `ce_time` to the DLT, event-id key, 15-minute UTC slot); S-29.5 and S-29.6 point at S-29.18. Built on `m4/flow-facts`: I-33; ADR-0014 and issue #67 updated.

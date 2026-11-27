@@ -2931,6 +2931,16 @@ Verification so far:
 - Folders 3 and 4 have not been run in the Bruno app: they need a browser sign-in and Stripe test mode.
 - Who: Claude (tooling).
 
+**I-36.4 Postgres `max_connections=200` (the default was 100) in `infra/compose.yaml`, 06def43; the e2e stack inherits it. Bruno's Find the dispute no longer checks the `dp_` prefix: test mode issued `du_…` ids (c83ba30).**
+- Found by: with all five services under `bootRun`, notification and reporting reported DOWN while their liveness and readiness were UP. Non-superuser logins were refused ("remaining connection slots are reserved").
+- Why: Temporal opens 64 connections at start. Each service's Hikari pool wants 10, and each outbox connector takes 3. That is about 120 with every service up.
+- Why it showed only now: a pool short of its 10 still works, and is DOWN only with none. Before M4 about 7 slots were left over, which kyc and notification shared. M4 added `payment_debezium` (3) and a fifth pool, so the last services to start got none. kyc too had only 4 of its 10. The e2e stack has the same exposure, depending on which service starts first.
+- Cost: about 1 MB per idle backend (225 MB at 98 connections), so 200 stays well under the container's 512 MB.
+- Rejected: capping Temporal's pools or shrinking every Hikari pool. Each means tuning things that work, just to save memory a laptop doesn't miss.
+- Also on the user's old local volume: the init script runs only on an empty volume, so `payment_debezium` and the `reporting` database were created by hand with the script's own SQL. The data was kept, and `infra/.env` gained the two reporting passwords from `.env.example`.
+- Who: Claude (tooling); the user approved the restart.
+- Aftermath: reporting's first start fell in the outage. Its 13 old events (9 FundingCompleted, 3 WalletProvisioned, 1 TransferCompleted) failed with `53300`, used up their 5 retries (~15 s) and went to the DLTs, and the offsets moved on. Recovered by the replay in schema.md: reporting stopped, its four groups reset to earliest (the inbox was already empty), then restarted. After that its rows matched wallet-service's exactly. The dead letters were left on the DLTs. Open question for the user: should a database outage (a transient failure, not a poison event) keep retrying until the database is back, instead of dead-lettering? There is still no DLT redrive tool. Opened as #71 (`needs-triage`, no milestone).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -3013,3 +3023,4 @@ Verification so far:
 - 2026-11-26: #68 design: S-29.19 to S-29.24 (Wallet keyed by event id, no Wallet status, disputed amounts summed per currency, explicit rank compared in the upsert, the rebuild procedure, groups and DLT); S-29.12, S-29.13 and S-29.17 amended. Built on `m4/stocks`: I-34; ADR-0014 and issues #68 and #69 updated.
 - 2026-11-26: #69 design: S-29.25 to S-29.29 (sums per currency with counts and empty lists, the meaning of `days`, the service clock with days filled in Java, one snapshot, an index on `slot`). Built on `m4/summary`: I-35; issue #69 updated.
 - 2026-11-27: #70: S-29.30 to S-29.33 (growth from a quiet read, counted across midnight; every dispute outcome in CI and a won one in Bruno; Customer, ops and no-token refusals; the rebuild proven by a replay onto the rows and one into an empty database). Built on `m4/e2e`: I-36.
+- 2026-11-27: Postgres `max_connections=200` for the local and e2e stacks, after the last services to start got no connection (I-36.4).

@@ -1586,6 +1586,35 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 
 **Open after this session:** the pay-out metric (waits for pay-outs). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
 
+## S-30. A Top-up step that breaks (whole-project review R1–R3, 2026-11-27)
+
+The review (`review/2026-11-27-whole-project-review.md`) found that the Top-up workflow's forward path has no failure handler. S-21.13 registers a compensation at every step, but `compensate()` runs only on named business outcomes. A step failing non-retryably (a bug or a broken invariant) skips the compensations and fails the workflow. S-21.13's "FundWallet is the pivot: nothing after it can fail" was wrong (Claude's). S-21.14 handled a *compensation* that breaks; nobody asked the same question for a *step*. **Decided, not built yet: build first in the next session.**
+
+**S-30.1 R1: FundWallet breaks after the charge → refund straight away and alert.** Applies to any non-retryable failure out of FundWallet (e.g. Funding not found / not pending). The workflow calls `saga.compensate()`: refund, then release.
+- Why (you): "holding money for internal reasons, that's not exactly a proper way to handle money." The Customer gets their money back without waiting for staff.
+- Safety nets already built: a refund that breaks holds in REFUND_NEEDS_ATTENTION (S-21.14); the release alerts if the Funding is COMPLETED (row 0.32), so a refund on top of a credited Wallet can't pass quietly.
+- Rejected: hold for an operator (like REFUND_NEEDS_ATTENTION) to choose refund or fund.
+- Why catching here doesn't break S-16.8: activity retries are unlimited, so an outage never reaches the workflow as an `ActivityFailure`; only a non-retryable failure does. S-21.13's "never from a catch-all" is amended to: catch `ActivityFailure` from a step, never a plain exception (that fails the task, and a deploy resumes it, S-21.14).
+- Who: you (refund); Claude (the S-16.8 argument).
+
+**S-30.2 R2: the cancel or status call breaks while the Customer may still pay → wait, never close.** A broken `cancelPaymentIntent` / `paymentStatus` in `PaymentSettlement` (incl. the "UnexpectedPaymentStatus" throw) doesn't fail the workflow. It alerts and calls again on `StatusPolling`'s schedule (1 min doubling to 1 h, then hourly), alerting again every 24 h, like the release (S-21.14). A `paymentSucceeded` / `paymentCanceled` signal still ends the wait at any time and the normal path follows (fund, or release).
+- Why: only a live workflow can fix this by itself: the late "succeeded" webhook reaches it and the Wallet is funded. A dead workflow drops that webhook.
+- Rejected: ignore it and leave it to the reconciliation (you, first idea). The reconciliation treats AWAITING_PAYMENT as "a charge may arrive" and wouldn't flag it; it only reports anyway, so the Customer waits a day for a human.
+- Cost: about 11 history events per call while it keeps failing; continue-as-new not handled (same as S-21.14).
+- Who: you (wait); Claude (why not ignore).
+
+**S-30.3 R3: a step whose retries never pass alerts after 15 minutes, then every 24 h.** Unlimited retries stay (ADR-0013). A blip that passes stays silent; only the same call failing for 15 minutes alerts (ALERT marker), then once per 24 h while it persists — not once per retry. Mechanism (attempt count / first-attempt time in the activity, or a metric) is Claude's call at build time.
+- Why: retries were silent, so a poison failure could keep a charged Top-up stuck forever unseen.
+- Rejected: 24 h for the first alert (you, first answer), too late with a Customer's money involved; an alert per retry (you asked; it floods).
+- Who: you (24 h reminders, 15 min first); Claude (only persistent failures alert).
+
+**S-30.4 Every step gets a "this step breaks" test.** Each activity call in the Top-up workflow is tested failing non-retryably, besides its designed outcomes, and the outcome asserted (refund, wait, alert). Also: the reconciliation flags a Top-up stuck at PAID (charged, not funded); today `Expected` treats PAID as normal.
+- Why (you: "I told you to build rigorous tests"): the tests covered only the designed outcomes; nothing asked "what if this step blows up".
+- Scope extension (Claude): the same sweep over every Temporal workflow (disputes incl. R4 REFUND_FAILED, reconciliation) as part of this fix.
+- Who: you.
+
+**Open:** R4–R23 and the other review decisions (R8 client_secret, R11 admin lock 2, R12 note PII, #71 as a taught session); the alerting baseline and the ledger reconciliation "eventually".
+
 ---
 
 
@@ -3024,3 +3053,4 @@ Verification so far:
 - 2026-11-26: #69 design: S-29.25 to S-29.29 (sums per currency with counts and empty lists, the meaning of `days`, the service clock with days filled in Java, one snapshot, an index on `slot`). Built on `m4/summary`: I-35; issue #69 updated.
 - 2026-11-27: #70: S-29.30 to S-29.33 (growth from a quiet read, counted across midnight; every dispute outcome in CI and a won one in Bruno; Customer, ops and no-token refusals; the rebuild proven by a replay onto the rows and one into an empty database). Built on `m4/e2e`: I-36.
 - 2026-11-27: Postgres `max_connections=200` for the local and e2e stacks, after the last services to start got no connection (I-36.4).
+- 2026-11-27: whole-project review: S-30 added (R1–R3: refund on a broken FundWallet, wait on a broken cancel/status, 15 min then 24 h alerts, a breaks-test per step). Not built.

@@ -8,7 +8,7 @@ The platform inbox (#66), the pay-in and Transfer facts (#67) and the Wallet and
 | `funding_fact` | One row per `FundingCompleted`: its event id, slot, amount and currency. Kept for good: it is the projection's durable copy. |
 | `transfer_fact` | One row per `TransferCompleted`, with the same four columns. |
 | `wallet` | One row per `WalletProvisioned`, keyed by its event id and nothing else. The Wallet count is its row count. |
-| `dispute` | One row per dispute, keyed by Stripe's `dp_…`: its status rank and the disputed amount and currency. |
+| `dispute` | One row per dispute, keyed by Stripe's dispute id (opaque: `dp_…` or `du_…`): its status rank and the disputed amount and currency. |
 
 A fact's `slot` is the event's `ce_time` cut down to the start of its 15-minute bucket, in UTC. Every time zone's offset is a whole number of 15 minutes, so the slot gives the right calendar day in any zone; the IST day is derived when queried (`(slot AT TIME ZONE 'Asia/Kolkata')::date`), never stored. The key is the event id, not the Funding's or Transfer's id, and nothing that names a Customer, Wallet, Handle or note is stored (ADR-0014).
 

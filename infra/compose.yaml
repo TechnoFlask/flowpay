@@ -24,6 +24,11 @@ services:
       - wal_level=logical
       - -c
       - max_slot_wal_keep_size=4GB
+      # The default 100 is too few: Temporal opens 64 at start, each service's Hikari pool 10 and
+      # each outbox connector 3, about 120 with every service up. A pool short of its 10 still
+      # works, so it showed only when the last service to start got none. ~1 MB per idle backend.
+      - -c
+      - max_connections=200
     environment:
       POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}

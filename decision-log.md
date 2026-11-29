@@ -1615,6 +1615,169 @@ The review (`review/2026-11-27-whole-project-review.md`) found that the Top-up w
 
 **Open:** R4–R23 and the other review decisions (R8 client_secret, R11 admin lock 2, R12 note PII, #71 as a taught session); the alerting baseline and the ledger reconciliation "eventually".
 
+## S-31. Walkthrough: reporting-service, top-level package (2026-11-27)
+
+The first manual walkthrough segment after the review: reporting-service's top-level package. **Decided, not built yet.**
+
+**S-31.1 `CurrencyTotal` enforces `sum > 0`.** Its Javadoc promised a positive sum, but the constructor checked only nulls and `count >= 1`.
+- Why: a promise in a comment that the code doesn't check is a lie waiting to happen; every summed amount is positive (ADR-0004 checks, payload regex), so a zero or negative sum is a bug.
+- Rejected: soften the Javadoc.
+- Who: you.
+
+**S-31.2 The shared types move to `reporting.shared`.** `CurrencyTotal` and `ConsumedFormats` sat at the service root beside the boot class and the configurations, used by all three modules.
+- Why: the root mixed wiring with a shared kernel; a named package says what it is and keeps the root to the application and its configuration.
+- Rejected: `common`, `kernel`, a name per content (`money`, `payload`).
+- Cost: none; plain Java, so ArchUnit's domain rule allows `summary.domain` to depend on it.
+- Who: you (subpackage, name).
+
+**S-31.3 Each consumed payload carries its own version.** `ConsumedFormats.V1` goes; each payload record declares `VERSION = 1`, and `ConsumedFormats` keeps only formats.
+- Why: a version is not a format; each payload states what it reads, and a v2 of one event changes one record.
+- Rejected: a separate `ConsumedVersions` constant.
+- Who: you.
+
+**S-31.4 The `ConsumedPayloads` holders are flattened, and the records renamed.** Both `flow.api` and `stock.api` had a `final class ConsumedPayloads` holding nested records used only from other classes in the same package. The records become top-level package-private types suffixed `Payload` (`FundingCompletedPayload`, `TransferCompletedPayload`, `WalletProvisionedPayload`, `DisputeChangedPayload`), which sets them apart from the producers' records in `libs/contracts`; the type constants come straight from the contract records in each listener.
+- Why (you): a nested type that's only used outside its holder gains nothing from nesting; two classes with one simple name confuse stack traces and search. The suffix ends the name clash that forced the fully qualified contract names.
+- Rejected: keep the producers' names and use the contracts' fully qualified names in the listeners.
+- Who: you.
+
+**S-31.5 Reporting's amounts match wallet's checks (ADR-0004), for now.** Facts and disputes get `CHECK (currency IN ('INR'))` and a per-currency scale check (`scale(amount) <= 2` for INR), in a new migration and as `INVARIANT_BREACH` registry entries; the payload regexes narrow to match (INR, at most 2 decimals). Claude's first framing (match a `NUMERIC(p,s)`) was wrong: ADR-0004 forbids declared precision because Postgres rounds before the CHECK runs.
+- Why: the code deviated from ADR-0004 (free-text currency, up to 4 decimals).
+- Rejected: a loose projection recorded as a deviation.
+- Cost: a new currency at a producer dead-letters its events in reporting until reporting adds it too ("for now": revisit with multi-currency).
+- **Amended (S-32.8 impact analysis, 2026-11-29): no new migration.** The whole batch rewrites reporting's migrations in place, so the fact checks go into V2 (on `flow_fact` alone) and the dispute checks into V3.
+- Who: you.
+
+**S-31.6 One constraint registry per service, in a service-level `persistence` package holding only it (option A).** E.g. `wallet.persistence.WalletConstraints`, `reporting.persistence.ReportingConstraints`; all four services move. History, not a rule, put them apart: wallet's sits in `wallet/wallet/persistence` though it lists every wallet module's constraints (it dates from M1, when that module was alone); kyc's in its only module's `persistence`; payment's and reporting's at the root. The platform takes exactly one `ConstraintRegistry` bean (`getIfAvailable`), so per-module registries can't exist today.
+- Why (you): clean and consistent, with no platform change.
+- Rejected: B, the platform merging every registry bean so each module declares its own and the platform registers its own tables (`pk_inbox`, `pk_outbox`, idempotency); it touches `libs/platform` and all four services.
+- Cost: each service still re-lists the platform tables' constraints.
+- Rejected (place): the service root beside the boot class.
+- Who: you.
+
+**S-31.7 Walkthrough fixes are batched.** S-31's changes are built together when the reporting walkthrough ends, not one by one while reading.
+- Why (you): read while the usage budget lasts.
+- Who: you.
+
+## S-32. Walkthrough: reporting-service `flow` module (2026-11-27)
+
+**Decided, not built yet** (batched, S-31.7).
+
+**S-32.1 `Slot.day()` goes; the real day rule is tested.** The day is derived only in SQL (`(slot AT TIME ZONE 'Asia/Kolkata')::date`, S-29.18) inside `FlowFactRepository.totalsPerDay`; `Slot.day()` was used only by `SlotTest`. `SlotTest` keeps the bucketing tests and the "a slot lies within one day in any zone" property; the day's boundaries (a minute before India's midnight on that day, midnight on the next) are tested through the production read.
+- Why it happened (Claude, #67): the fact module was built before its read path (#69). With no query to call, Claude stated the rule in Java and unit-tested it, and the listener test retyped the SQL. #69 added the real query and neither was revisited.
+- Why (you): "why are we not testing what we have? and why are we testing what we aren't using?"
+- Who: you; Claude (how the test reaches the read).
+
+**S-32.2 The midnight test calls the real query.** `FlowFactListenerTest.anEventAMinuteBeforeMidnightInIndiaLandsOnThatDay` retyped the `AT TIME ZONE` expression, so a broken repository expression left it green. It goes through the production read instead (S-32.1).
+- Who: you.
+
+**S-32.3 `DAY_ZONE` moves to `reporting.shared`.** India days are a service-wide rule (ADR-0014); on `flow.domain.Slot` it made `summary.domain.SummaryRange` depend on flow's domain for a constant.
+- Who: you.
+
+**S-32.4 `FlowFact`'s currency Javadoc follows S-31.5.** It promised that a currency wallet-service adds later is still recorded; with the INR check, it is dead-lettered until reporting adds it.
+- Who: you.
+
+**S-32.5 Topic names become constants in `libs/contracts`, beside `TYPE`.** Every consumer's `@KafkaListener(topics = ...)` used a typed string; a typo there fails silently (the listener just never receives anything). Scope: every service's listeners, not just reporting. Producers' topics come from the outbox routing; whether that config can use the constant is checked at build time.
+- Why (you): "bad practice. TYPE is good."
+- Who: you.
+
+**S-32.6 The fact count is a `long` end to end.** `DSL.count()` is a `Field<Integer>` widened into `CurrencyTotal`'s `long`; the query reads it as a `long` instead.
+- Who: you ("ok").
+
+**S-32.7 A module reaches another's data through that module's use case, never its repository (option a).** `summary.usecase.ReadSummary` imports `flow.persistence.FlowFactRepository` and `stock.persistence.{Wallet,Dispute}Repository`; instead flow and stock each expose a read use case (e.g. `flow.usecase.ReadFlowTotals`) that summary calls. Precedent: `ledger.usecase.Ledger`, `limit.usecase.ReadWalletLimits`.
+- Why (you): "this is a problem. it shouldn't call the persistence directly." ADR-0005 says a feature "never reads another feature's tables"; the code had read "through a method" loosely, as any method on the owner's repository.
+- Rejected: (b) a consumer-owned port interface, as ADR-0005 words it (an interface with one implementation, which the same ADR advises against); (c) summary querying the fact tables itself.
+- Scope: **reporting now, in the batch.** The same pattern is in wallet and payment, about 20 imports (funding → `wallet.persistence.WalletRepository`, dispute → `funding.persistence.FundingRepository` and `topup.persistence.TopUpRepository`, transfer → `limit.persistence.LimitTierRepository` and `activity.persistence.ActivityPaging`, wallet → `ledger.persistence.LedgerAccountRepository`, …). **Still to solve:** fix it in each service when its walkthrough reaches it, and clarify ADR-0005's wording then.
+- Who: you.
+
+**S-32.8 The two fact tables collapse into one `flow_fact` table with a `flow` column.** `funding_fact` and `transfer_fact` have identical columns. They become `flow_fact(event_id, flow, slot, amount, currency)`, with `flow` checked to the `Flow` values and an index on `(flow, slot)`.
+- Why (you): FlowPay won't grow far enough for flows to need columns of their own. One table means one insert and one query, and a new flow (pay-outs) is an enum value, not a new table, migration, grants, registry entries and jOOQ class.
+- Rejected: keep two tables and only remove the duplicate code in `FlowFactRepository`.
+- Cost: ~~rebuilding one projection (S-29.15) becomes `DELETE … WHERE flow = ?` instead of `TRUNCATE`~~ **corrected (impact analysis, 2026-11-29):** the documented rebuild (S-29.23) never empties a table; it deletes the projection's inbox rows and resets its group's offsets, and the groups stay one per flow (S-29.15). So one flow is still rebuilt alone, and the procedure doesn't change. A `DELETE … WHERE flow = ?` is only for a repair migration, cheap at this size. The real costs are the edited migrations below and a wiped local database.
+- **Impact analysis (2026-11-29):**
+  - **Migration: V2 and V4 are rewritten in place, not followed by a forward migration (you: "its dev anyway").** V2 creates `flow_fact` with `pk_flow_fact`, `ck_flow_fact_flow`, `ck_flow_fact_slot`, `ck_flow_fact_amount` and the grants; the `(flow, slot)` index replaces V4's two slot indexes. Flyway rejects any database migrated from the old files (checksum mismatch), so the local compose volume is wiped; e2e starts empty anyway. Rejected: a forward migration copying the rows (they convert cleanly, the flow being their table), which a deployed database would need. **This stops being an option at the first real deployment:** from then on only forward migrations.
+  - **`flow` is a `smallint` code written by hand, never `ordinal()` (you).** Why: a stored name breaks when a Java constant is renamed; a hand-written number doesn't. Cost: psql shows 1 and 2, not names. Rejected: `text` checked to the names; a Postgres enum type (already rejected for the dispute status, S-29.22).
+  - **The key stays `event_id` alone (you).** Why: event ids are random UUIDs made fresh per event (`Outbox`'s `UUID.randomUUID()`), never derived from a Funding or Transfer id, so a FundingCompleted and a TransferCompleted can't share one in practice. Rejected: `(flow, event_id)`, guarding a collision that won't happen.
+  - **Code:** `FlowFactRepository.insert` loses its switch; `totalsPerDay` becomes one query filtering on `flow`, and the private helper taking a `Table<?>` and three fields goes. jOOQ has no converter configured, so the repository maps the code by hand. `Flow`'s Javadoc ("each has its own fact table") changes.
+  - **The code lives in persistence (you).** `FlowFactRepository` holds ~~both directions of~~ the `Flow` ↔ code mapping, and `Flow` stays a plain enum. **Built with the encoding only (I-37.2):** nothing reads a flow back from a row. Why: S-33.3's rule. The dispute's `rank` stays in the domain because its order means something there (a win outranks a loss); a flow's code means nothing outside storage. Rejected: a `code` field on `Flow`, like `DisputeStatus.rank`.
+  - **The whole batch rewrites in place (you).** S-31.5's dispute checks and S-33.2's `wallet(wallet_id)` go into V3 too, and V4 is folded into V2. No new migration in reporting; one wipe covers it all.
+  - **Registry:** the 7 fact entries become 4 (`pk_flow_fact` Expected; the three checks Invariant breach). S-31.5's INR and scale checks then go on one table: 2 entries, not 4.
+  - **Tests and e2e:** `FlowFactListenerTest`'s lookups and `SummaryApiTest`'s `funding()`/`transfer()` helpers move to `FLOW_FACT`; `ReportingProjections.wipe()`'s `TRUNCATE` list changes. `ReportingRebuildTest` names no table and is unchanged.
+  - **Docs:** `docs/schema.md` (tables, the index paragraph, the constraint table, the grants).
+  - **Unaffected:** the consumer groups, listeners, inbox, `ReadSummary`, the API, Debezium (no reporting table is captured), Bruno.
+  - **One migration or two with S-31.5 (you: Claude's call):** neither; with V2 rewritten in place, S-31.5's checks go straight into it.
+- Who: you (the merge, in place, the code, the key); Claude (the cost correction, the impact map).
+
+**Next (you):** a manual read of `flow` later; this segment was Claude's overall analysis.
+
+## S-33. Walkthrough: reporting-service `stock` module (2026-11-29)
+
+Status: **Decided, not built** (batched, S-31.7). Before this, `flow`'s jOOQ was explained in the session: the named-conflict insert, the inlined zone (bound parameters would make the SELECT's and GROUP BY's day expressions differ), the WHERE on raw `slot` for the index, and `fetchGroups`. No decision came from that.
+
+**S-33.1 Stock maps payload to domain the way flow does: a helper class in `api`.** Today flow uses `Facts.of(flow, event)`, while stock puts the mapping on the payload record (`DisputeChanged.at(status)`). Stock gets a helper like `Facts` (e.g. `Disputes.of(status, event)`), and the payload records are left as pure data.
+- Why (you): "we need to keep it similar… i would rather keep the Fact type of structure." One shape across modules. The payload stays a tolerant reader and nothing else.
+- Rejected: a mapping method on each payload record (stock's style) for both modules.
+- Goes with S-31.4 (the flattened `…Payload` records).
+- Who: you.
+
+**S-33.2 The wallet table is keyed by Wallet id, not event id.** Today `wallet(event_id)` counts `WalletProvisioned` events, and V3 admits the cost: a double count if one Wallet were ever published under two event ids. `WalletProvisionedPayload` reads `walletId` (`@NotNull`, a UUID), and the table becomes `wallet(wallet_id)` with `pk_wallet` on it. So the count is of Wallets, not events.
+- Why (you): a Wallet id is not personal data under ADR-0014: "its just an id, and its an uuid, so its more or less randomized." The Customer ID and Handle are still ignored.
+- Rejected: keep the event id (the V3 reading, which treated the Wallet id as pointing at a Customer).
+- Cost: the existing rows have no Wallet id to convert, so ~~the migration drops and recreates the table, and the wallet projection is rebuilt by replay (S-29.23)~~ **amended (S-32.8 impact analysis, 2026-11-29): V3 is rewritten in place with `wallet(wallet_id)`, and the local database is wiped with the rest of the batch.** The V3 comment, the `RecordWallet` and `WalletRepository` Javadoc and `docs/schema.md` change with it, and a test covers "one Wallet under two event ids counts once".
+- Who: you.
+
+**S-33.3 `rank` stays in the domain as the one source of the order; decoding moves to persistence.** `DisputeStatus.rank` was both the domain rule (a status only moves up: OPEN < LOST < WON) and the `smallint` stored in `dispute.status`, with `ofRank()` decoding rows in the domain and the Javadoc naming the table. After the fix:
+- The domain keeps `rank`, documented as "stable, never derived from declaration order" with no mention of the table.
+- `ofRank()` moves to `DisputeRepository` (or a small persistence mapper), looking the status up by `getRank()`, so the order still exists in one place.
+- `DisputeStatusTest`'s stored-ranks test moves with it.
+- Why: the order and the stored numbers are one piece of knowledge, not two. The upsert compares the stored numbers in SQL, so they can never change apart, and splitting them would only duplicate that knowledge, with a test to catch drift (information leakage, per Ousterhout). Decoding a row is persistence's mechanics, though, and moving it costs no duplication. The rule taken from this: duplicated knowledge is worse than a little impurity, but trim a layer's leaked mechanics when it's free.
+- Rejected: a full split (the domain declares the order, persistence keeps its own number ↔ status table, a test keeps them in step). Also rejected: leaving it as is.
+- Who: you, on Claude's recommendation (you asked for it: "do you think a single impure source of truth is generally better…?").
+
+**S-33.4 `DisputeStock` is renamed `Dispute`.** One dispute's current state isn't a "stock" (the stock is the counts). In `reporting.stock.domain` it is the dispute as reporting sees it, matching the `dispute` table. `DisputeState` was rejected because it would carry a field called `status` (state vs status).
+- Why (you): "feel free to give it the proper name." Claude chose.
+- Who: Claude, at your request.
+
+**S-33.5 The earlier decisions extend to stock.**
+- S-32.6: `DisputeRepository.totalsPerStatus` reads its count as a `long`.
+- S-32.7: summary stops calling `WalletRepository.count()` and `DisputeRepository.totalsPerStatus()`. Stock gets a read use case (e.g. `stock.usecase.ReadStockTotals`).
+- S-31.5: `dispute` gets the INR currency and scale ≤ 2 checks.
+- Who: you (no objection).
+
+**Noted, no change:** the "under the row's lock" race in `moveForward` is not tested. Each dispute's events share a partition (keyed by Top-up), so one consumer handles them in order; every sequential ordering is tested. The upsert itself, the `UPDATE (status)`-only grant and the ranking (which matches payment's OPEN → WON|LOST, LOST → WON) were found sound.
+
+**Next (you):** your own read of `stock`, then `summary`.
+
+## S-34. Walkthrough: reporting-service `summary` module (2026-11-29)
+
+Status: **Decided, not built** (batched, S-31.7). Found sound: the `REPEATABLE READ` read-only transaction (one snapshot for the four reads, blocking no writer), `days` checked at the edge and again in `SummaryRange`, and every day in the range listed, quiet ones included. Already covered: S-32.7/S-33.5 (the three foreign repositories become flow's and stock's read use cases) and S-32.3 (`DAY_ZONE`).
+
+Also found: `SummaryApiTest` already tests IST midnight through the real query (`factsAreSummedPerIndiaDayAndCurrency` at 23:45/00:00 IST, `factsOutsideTheRangeAreLeftOut`). So for S-32.1/S-32.2, the production day rule is tested, just not beside `Slot`. S-32.2's fix can be removing `FlowFactListenerTest`'s copy of the SQL and leaning on these.
+
+**S-34.1 The `Clock` bean moves to `reporting.shared`.** Today it is in `summary.usecase.SummaryUseCaseConfiguration`, yet it is one bean for the whole app. Any other module injecting a `Clock` would silently depend on summary's configuration.
+- Why (you): "move it to shared". The service-wide beans sit beside the service-wide types (S-31.2).
+- Who: you.
+
+**S-34.2 A test fixes "today" at the IST/UTC date split.** Every summary test stops the clock at noon IST, where the IST and UTC dates are the same, so `SummaryRange.endingAt` using a UTC date would pass them all. A new test stops the clock at 00:05 IST (18:35Z the day before) and expects today to be the IST date, partial, with the range ending there.
+- Why (you): "add the test". The risky window is 00:00–05:30 IST.
+- Who: you.
+
+**S-34.3 The summary tests drop USD.** `factsAreSummedPerIndiaDayAndCurrency` inserts a USD funding fact, which S-31.5's INR-only CHECK will reject (the only USD in the tests). It becomes INR only.
+- Why (you): "drop usd". It follows from S-31.5, which this cost was missed in.
+- Cost: grouping by currency is no longer proven against the database, since only one currency can exist. The per-currency shape (lists of `CurrencyTotal`, `GROUP BY currency`) stays for a future currency, and its test comes back with that currency's CHECK.
+- Who: you.
+
+**S-34.4 `SummaryRange` owns the "today is partial" rule.** `ReadSummary` computes it today as `day.equals(range.today())`, while `SummaryRange`'s Javadoc states the rule. The range answers it instead (e.g. `range.isPartial(day)`).
+- Why (you): "sounds good". The rule lives where it is described.
+- Who: you.
+
+**S-34.5 The dispute totals are an `EnumMap` throughout.** Today `DisputeRepository` sorts by status and promises rank order, and `Summary` then does `Map.copyOf`, which keeps no order. It becomes an `EnumMap<DisputeStatus, …>` from the read to `Summary`, kept unmodifiable.
+- Why (you): "EnumMap is good, its faster too." It is an array indexed by ordinal, so it is faster and smaller. The bigger point is that it says the keys are statuses and gives a fixed iteration order.
+- Note for the build: `new EnumMap<>(map)` throws on an empty non-`EnumMap` map, so build it with `new EnumMap<>(DisputeStatus.class)` and then `putAll`. Iteration follows declaration order (OPEN, LOST, WON), which is display only. The stored meaning stays `rank` (S-33.3).
+- Rejected: drop the order promise and the `ORDER BY` on status.
+- Who: you.
+
+**Next:** reporting's walkthrough is done (top level, flow, stock, summary). Then build the S-31 to S-34 batch, with the S-32.8 impact analysis (you) first.
+
 ---
 
 
@@ -2970,6 +3133,42 @@ Verification so far:
 - Who: Claude (tooling); the user approved the restart.
 - Aftermath: reporting's first start fell in the outage. Its 13 old events (9 FundingCompleted, 3 WalletProvisioned, 1 TransferCompleted) failed with `53300`, used up their 5 retries (~15 s) and went to the DLTs, and the offsets moved on. Recovered by the replay in schema.md: reporting stopped, its four groups reset to earliest (the inbox was already empty), then restarted. After that its rows matched wallet-service's exactly. The dead letters were left on the DLTs. Open question for the user: should a database outage (a transient failure, not a poison event) keep retrying until the database is back, instead of dead-lettering? There is still no DLT redrive tool. Opened as #71 (`needs-triage`, no milestone).
 
+## I-37. Reporting walkthrough batch (S-31 to S-34, branch `m4/reporting-walkthrough`, stacked on `m4/e2e`)
+
+**Built 2026-11-29, uncommitted.** Every reporting item of S-31 to S-34 except the ones outside the service (S-31.6's other three registries, S-32.5's other listeners, S-32.7 in wallet and payment).
+
+**I-37.1 Migrations rewritten in place (S-32.8):**
+- V2 is `flow_fact` with the flow code, the slot check, the amount check, the INR check (`ck_flow_fact_currency`) and the scale check (`ck_flow_fact_scale`, wallet's `CASE currency WHEN 'INR' …` form), plus `ix_flow_fact_flow_slot` and the grants.
+- V3 is `wallet(wallet_id)`, and `dispute` gains `ck_dispute_currency` and `ck_dispute_scale`.
+- V4 is deleted. `ReportingConstraints` lists 14 constraints, and `ReportingConstraintsTest` checks them against the schema.
+
+**I-37.2 Code:**
+- `reporting.shared`: `CurrencyTotal` (now checks `sum > 0`), `ConsumedFormats` (no `V1`; `^INR$` and at most 2 decimals), `Days.ZONE` and `ClockConfiguration`.
+- `reporting.persistence`: `ReportingConstraints` only.
+- Payloads: `FundingCompletedPayload`, `TransferCompletedPayload` (both implementing a top-level `MovedMoney`), `WalletProvisionedPayload(walletId)` and `DisputeChangedPayload`, each with `VERSION = 1`. Stock maps through `Disputes.of(status, event)`.
+- The listeners take `TYPE` and `TOPIC` from the contract records. **`TOPIC` was added to all 13 contract records** in libs/contracts, with only reporting's listeners using it so far. The other services' listeners still use strings (S-32.5's rest).
+- `DisputeStock` became `Dispute`. `Slot.day()` and `Slot.DAY_ZONE` are gone. `DisputeStatus.ofRank()` became `DisputeRepository.statusOf()`.
+- `ReadFlowTotals.perDay` and `ReadStockTotals.wallets()/disputes()` open no transaction of their own, so `ReadSummary`'s REPEATABLE READ covers them. `SummaryRange.isPartial(day)`. `Summary` copies the disputes into an unmodifiable `EnumMap`, as does `DisputeRepository`. Counts are `DSL.count().coerce(Long.class)`: the Java type only, no SQL cast.
+- **Deviation from S-32.8 ("both directions"):** `FlowFactRepository` has only `code(Flow)`, a switch with no default, so a new flow fails to compile until it has a code. Nothing reads a flow back from a row, so a decoder would be dead code, the very thing S-32.1 removed.
+
+**I-37.3 Tests (73, all green; `check` runs spotless, NullAway and ArchUnit):**
+- New tests:
+  - `FlowFactRepositoryTest.theCodesAreTheStoredOnes`.
+  - `DisputeRepositoryTest`, which took over the stored-ranks and decode tests from `DisputeStatusTest`.
+  - The flow and dispute DLT tests for a USD currency and a third decimal (4).
+  - `oneWalletUnderTwoEventIdsCountsOnce`.
+  - `todayIsIndiasDateBetweenItsMidnightAndUtcs` (00:05 IST).
+- Removed: `anEventAMinuteBeforeMidnightInIndiaLandsOnThatDay` (S-32.2). In `SlotTest`, the two `day()` tests became one bucketing test.
+- `SummaryApiTest` writes its rows through the repositories, so it no longer knows the table layout or the codes.
+- **A cost of S-31.5 not logged before (like S-34.3's USD):** `disputesAreSummedPerStatus` isolated itself with its own currency (`ZDA`), which the INR check now refuses. It now checks growth (sum and count) between two reads, as the Wallet count already did.
+- The Wallet tests wait on a marker Wallet with a fresh Wallet id on the same key: a second WalletProvisioned for the same Wallet no longer shows as a new row.
+- e2e: `ReportingProjections.wipe()` truncates `flow_fact`. **e2e green on a fresh stack, 2026-11-29: 10 of 10 in 3 min 33 s**, including both rebuild replays (`ReportingRebuildTest`). The user's local stack was stopped for it, since the two stacks publish the same host ports, and started again afterwards.
+
+**I-37.4 Docs:** `docs/schema.md` (tables, the flow code, the ADR-0004 checks, the index, the registry, grants, a note that `flow_fact` holds both flows so emptying it loses both). `CONTEXT.md` (the Fact's flow, Wallets keyed by Wallet id). **ADR-0014 amended 2026-11-29**: a Wallet row is keyed by its Wallet id; facts are rows in one table.
+
+**I-37.5 The local database:** the user's compose volume still has the old reporting schema, which Flyway will reject (checksums). Wiping only the `reporting` database (drop and recreate `public`, owned by `reporting_migrator`, `USAGE` to `reporting_app`), then running `migrate-reporting`, leaves the other services' data alone. **Done by the user, 2026-11-29:** V1–V3 applied to an empty schema; checked: `flow_fact`, `wallet(wallet_id)`, `dispute`, and `reporting_app` has SELECT and INSERT on `flow_fact`. The consumer groups still hold their offsets, so the old rows come back only if the groups are reset to earliest.
+- Who: Claude (build), on the user's decisions.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -3054,3 +3253,9 @@ Verification so far:
 - 2026-11-27: #70: S-29.30 to S-29.33 (growth from a quiet read, counted across midnight; every dispute outcome in CI and a won one in Bruno; Customer, ops and no-token refusals; the rebuild proven by a replay onto the rows and one into an empty database). Built on `m4/e2e`: I-36.
 - 2026-11-27: Postgres `max_connections=200` for the local and e2e stacks, after the last services to start got no connection (I-36.4).
 - 2026-11-27: whole-project review: S-30 added (R1–R3: refund on a broken FundWallet, wait on a broken cancel/status, 15 min then 24 h alerts, a breaks-test per step). Not built.
+- 2026-11-27: walkthrough, reporting-service top level: S-31 added (`CurrencyTotal` enforces its sum, `reporting.shared`, a version per payload, flattened and renamed payload records, INR and scale checks per ADR-0004, one registry per service in one place). Not built.
+- 2026-11-27: walkthrough, reporting-service `flow`: S-32 added (the dead `Slot.day()` goes and the real day rule is tested, `DAY_ZONE` to `shared`, topic constants in contracts, a long count). Then S-32.7 (modules reach each other through use cases; reporting now, wallet and payment when their walkthroughs come) and S-32.8 (one `flow_fact` table; impact still to analyse). Not built.
+- 2026-11-29: walkthrough, reporting-service `stock`: S-33 added (payload-to-domain helpers like `Facts`, the wallet table keyed by Wallet id, `DisputeStock` renamed `Dispute`, S-31.5/S-32.6/S-32.7 extended to stock, and S-33.3: `rank` stays the one source of the order while `ofRank()` moves to persistence). Not built.
+- 2026-11-29: walkthrough, reporting-service `summary`: S-34 added (`Clock` to `shared`, a test at the IST/UTC date split, USD dropped from the tests after S-31.5, `SummaryRange` owns the partial rule, dispute totals as an `EnumMap`). Reporting walkthrough complete. Not built.
+- 2026-11-29: S-32.8 impact analysed: V2 and V4 rewritten in place (local database wiped), `flow` as a hand-written `smallint` code, the key stays `event_id`, S-31.5's checks folded into V2; then the whole batch in place (S-31.5 and S-33.2 amended) and the flow code kept in persistence; the "DELETE instead of TRUNCATE" cost corrected (the rebuild never empties a table). Not built.
+- 2026-11-29: the S-31 to S-34 reporting batch built on `m4/reporting-walkthrough` (uncommitted): I-37. S-32.8 amended (encoding only); the dispute summary test checks growth since the INR check (I-37.3); `TOPIC` added to every contract record; ADR-0014 amended. e2e 10/10 green.

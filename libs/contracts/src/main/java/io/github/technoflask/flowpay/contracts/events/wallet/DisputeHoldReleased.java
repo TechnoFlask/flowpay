@@ -19,5 +19,9 @@ public record DisputeHoldReleased(
         Instant fundingOpenedAt) {
 
     public static final String TYPE = "flowpay.wallet.DisputeHoldReleased";
+
+    /** The topic it is published on; a consumer's listener names it from here. */
+    public static final String TOPIC = "flowpay.wallet.wallet";
+
     public static final int VERSION = 1;
 }

@@ -12,5 +12,9 @@ package io.github.technoflask.flowpay.contracts.events.payment;
 public record DisputeLost(String disputeId, String amount, String currency) {
 
     public static final String TYPE = "flowpay.payment.DisputeLost";
+
+    /** The topic it is published on; a consumer's listener names it from here. */
+    public static final String TOPIC = "flowpay.payment.dispute";
+
     public static final int VERSION = 1;
 }

@@ -1,10 +1,11 @@
 package io.github.technoflask.flowpay.reporting.stock.api;
 
+import io.github.technoflask.flowpay.contracts.events.payment.DisputeLost;
+import io.github.technoflask.flowpay.contracts.events.payment.DisputeOpened;
+import io.github.technoflask.flowpay.contracts.events.payment.DisputeWon;
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
-import io.github.technoflask.flowpay.reporting.ConsumedFormats;
-import io.github.technoflask.flowpay.reporting.stock.api.ConsumedPayloads.DisputeChanged;
 import io.github.technoflask.flowpay.reporting.stock.domain.DisputeStatus;
 import io.github.technoflask.flowpay.reporting.stock.usecase.RecordDisputeStatus;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -33,29 +34,29 @@ public class DisputeListener {
                 dispatchers
                         .builder()
                         .on(
-                                ConsumedPayloads.DISPUTE_OPENED,
-                                ConsumedFormats.V1,
-                                DisputeChanged.class,
+                                DisputeOpened.TYPE,
+                                DisputeChangedPayload.VERSION,
+                                DisputeChangedPayload.class,
                                 event -> record(event, DisputeStatus.OPEN))
                         .on(
-                                ConsumedPayloads.DISPUTE_WON,
-                                ConsumedFormats.V1,
-                                DisputeChanged.class,
+                                DisputeWon.TYPE,
+                                DisputeChangedPayload.VERSION,
+                                DisputeChangedPayload.class,
                                 event -> record(event, DisputeStatus.WON))
                         .on(
-                                ConsumedPayloads.DISPUTE_LOST,
-                                ConsumedFormats.V1,
-                                DisputeChanged.class,
+                                DisputeLost.TYPE,
+                                DisputeChangedPayload.VERSION,
+                                DisputeChangedPayload.class,
                                 event -> record(event, DisputeStatus.LOST))
                         .build();
     }
 
-    @KafkaListener(topics = "flowpay.payment.dispute", groupId = CONSUMER_GROUP)
+    @KafkaListener(topics = DisputeOpened.TOPIC, groupId = CONSUMER_GROUP)
     public void onEvent(ConsumerRecord<String, String> record) {
         dispatcher.dispatch(record);
     }
 
-    private void record(ConsumedEvent<DisputeChanged> event, DisputeStatus status) {
-        recordStatus.record(event.id(), event.payload().at(status));
+    private void record(ConsumedEvent<DisputeChangedPayload> event, DisputeStatus status) {
+        recordStatus.record(event.id(), Disputes.of(status, event));
     }
 }

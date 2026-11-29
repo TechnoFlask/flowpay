@@ -13,7 +13,7 @@ A table this service fills from events, shaped for one dashboard question. Rebui
 _Avoid_: Replica (a replica copies another service's rows; a projection keeps only what is shown)
 
 **Fact**:
-One row per event that moved money (a pay-in, a Transfer): its event id, Slot, amount and currency, and nothing else. Keyed by the event id, never the Funding's or Transfer's own id. Daily totals are sums of facts.
+One row per event that moved money (a pay-in, a Transfer): its event id, which flow it is, its Slot, amount and currency, and nothing else. Keyed by the event id, never the Funding's or Transfer's own id. Daily totals are sums of facts.
 
 **Pay-in**:
 A completed Funding: money arriving in a Wallet from outside FlowPay. A declined one moved nothing and is no fact.
@@ -23,7 +23,7 @@ _Avoid_: Top-up (that is payment-service's side of it)
 The 15-minute bucket, in UTC, that a fact's event fell in: all of its time a fact keeps. It lies within one calendar day in any time zone, so a Day can always be derived from it.
 
 **Stock**:
-A current count of things, with no history. Wallets: one row per provisioned Wallet, keyed by its event id, since the row never moves. Disputes: one row per dispute, keyed by its own id so later events find it, with a status that only moves up (OPEN < LOST < WON, so a late win counts) and the disputed amount. Counts are per dispute, never per event.
+A current count of things, with no history. Wallets: one row per provisioned Wallet, keyed by its Wallet id, so a Wallet is counted once however many events name it. Disputes: one row per dispute, keyed by its own id so later events find it, with a status that only moves up (OPEN < LOST < WON, so a late win counts) and the disputed amount. Counts are per dispute, never per event.
 
 **Dispute status**:
 OPEN, LOST or WON, as the counts see a dispute: ranked, and a row only moves up the rank. Inquiries and dropped disputes are never counted.

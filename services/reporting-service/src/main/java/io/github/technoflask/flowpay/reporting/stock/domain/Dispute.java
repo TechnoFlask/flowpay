@@ -10,10 +10,9 @@ import java.util.Objects;
  * @param disputeId Stripe's {@code dp_…}, opaque
  * @param amount the disputed amount, positive; payment-service never changes it
  */
-public record DisputeStock(
-        String disputeId, DisputeStatus status, BigDecimal amount, String currency) {
+public record Dispute(String disputeId, DisputeStatus status, BigDecimal amount, String currency) {
 
-    public DisputeStock {
+    public Dispute {
         Objects.requireNonNull(disputeId, "disputeId");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(amount, "amount");

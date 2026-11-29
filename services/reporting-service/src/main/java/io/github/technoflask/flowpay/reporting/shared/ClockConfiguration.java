@@ -1,13 +1,14 @@
-package io.github.technoflask.flowpay.reporting.summary.usecase;
+package io.github.technoflask.flowpay.reporting.shared;
 
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/** The service's one clock, for every module that needs the time now. */
 @Configuration(proxyBeanMethods = false)
-class SummaryUseCaseConfiguration {
+class ClockConfiguration {
 
-    /** UTC; the summary converts to India's days itself. Tests replace it. */
+    /** UTC; whoever needs India's days converts with {@link Days#ZONE}. Tests replace it. */
     @Bean
     Clock clock() {
         return Clock.systemUTC();

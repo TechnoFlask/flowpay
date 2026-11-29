@@ -1,10 +1,9 @@
 package io.github.technoflask.flowpay.reporting.summary.usecase;
 
-import io.github.technoflask.flowpay.reporting.CurrencyTotal;
 import io.github.technoflask.flowpay.reporting.flow.domain.Flow;
-import io.github.technoflask.flowpay.reporting.flow.persistence.FlowFactRepository;
-import io.github.technoflask.flowpay.reporting.stock.persistence.DisputeRepository;
-import io.github.technoflask.flowpay.reporting.stock.persistence.WalletRepository;
+import io.github.technoflask.flowpay.reporting.flow.usecase.ReadFlowTotals;
+import io.github.technoflask.flowpay.reporting.shared.CurrencyTotal;
+import io.github.technoflask.flowpay.reporting.stock.usecase.ReadStockTotals;
 import io.github.technoflask.flowpay.reporting.summary.domain.DaySummary;
 import io.github.technoflask.flowpay.reporting.summary.domain.Summary;
 import io.github.technoflask.flowpay.reporting.summary.domain.SummaryRange;
@@ -18,8 +17,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The admin summary (issue #69): one small read per metric, each by the repository owning its
- * table. Today comes from the service's clock, not the database's, so tests can set it.
+ * The admin summary (issue #69): one small read per metric, each through the module owning its
+ * table (ADR-0005). Today comes from the service's clock, not the database's, so tests can set it.
  *
  * <p>The reads share one {@code REPEATABLE READ} transaction, so Postgres gives them one snapshot:
  * a dispute moving from OPEN to WON between two reads is counted once, not twice or never. Reads in
@@ -29,9 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ReadSummary {
 
-    private final FlowFactRepository flowFacts;
-    private final WalletRepository wallets;
-    private final DisputeRepository disputes;
+    private final ReadFlowTotals flows;
+    private final ReadStockTotals stocks;
     private final Clock clock;
 
     /**
@@ -42,9 +40,9 @@ public class ReadSummary {
     public Summary read(int days) {
         SummaryRange range = SummaryRange.endingAt(clock.instant(), days);
         Map<LocalDate, List<CurrencyTotal>> payIns =
-                flowFacts.totalsPerDay(Flow.FUNDING, range.from(), range.until());
+                flows.perDay(Flow.FUNDING, range.from(), range.until());
         Map<LocalDate, List<CurrencyTotal>> transfers =
-                flowFacts.totalsPerDay(Flow.TRANSFER, range.from(), range.until());
+                flows.perDay(Flow.TRANSFER, range.from(), range.until());
         List<DaySummary> perDay =
                 range.dates().stream()
                         .map(
@@ -53,8 +51,8 @@ public class ReadSummary {
                                                 day,
                                                 payIns.getOrDefault(day, List.of()),
                                                 transfers.getOrDefault(day, List.of()),
-                                                day.equals(range.today())))
+                                                range.isPartial(day)))
                         .toList();
-        return new Summary(perDay, wallets.count(), disputes.totalsPerStatus());
+        return new Summary(perDay, stocks.wallets(), stocks.disputes());
     }
 }

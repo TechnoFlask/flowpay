@@ -7,6 +7,7 @@ import static io.github.technoflask.flowpay.reporting.jooq.Tables.WALLET;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import io.github.technoflask.flowpay.contracts.events.wallet.WalletProvisioned;
 import io.github.technoflask.flowpay.reporting.Events;
 import io.github.technoflask.flowpay.reporting.Rows;
 import io.github.technoflask.flowpay.reporting.ServiceTest;
@@ -14,6 +15,7 @@ import io.github.technoflask.flowpay.reporting.jooq.tables.records.DisputeRecord
 import io.github.technoflask.flowpay.reporting.stock.domain.DisputeStatus;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,12 +41,10 @@ class StockListenerTest extends ServiceTest {
 
     @Test
     void aProvisionedWalletIsCounted() {
-        UUID event =
-                Events.send(
-                        Events.walletProvisioned(
-                                UUID.randomUUID(), UUID.randomUUID(), Events.now()));
+        UUID wallet = UUID.randomUUID();
+        Events.send(Events.walletProvisioned(wallet, UUID.randomUUID(), Events.now()));
 
-        awaitWallet(event);
+        awaitWallet(wallet);
     }
 
     /** Issue #68: a redelivered WalletProvisioned doesn't count twice. */
@@ -53,15 +53,27 @@ class StockListenerTest extends ServiceTest {
         UUID wallet = UUID.randomUUID();
         ProducerRecord<String, String> provisioned =
                 Events.walletProvisioned(wallet, UUID.randomUUID(), Events.now());
-        UUID event = Events.send(provisioned);
         Events.send(provisioned);
-        awaitWallet(Events.send(Events.walletProvisioned(wallet, UUID.randomUUID(), Events.now())));
+        Events.send(provisioned);
+        afterAllOn(wallet);
 
-        assertThat(dsl.fetchCount(WALLET, WALLET.EVENT_ID.eq(event))).isEqualTo(1);
+        assertThat(dsl.fetchCount(WALLET, WALLET.WALLET_ID.eq(wallet))).isEqualTo(1);
+    }
+
+    /** Wallets are counted, not events: one Wallet published twice, as two events, is one. */
+    @Test
+    void oneWalletUnderTwoEventIdsCountsOnce() {
+        UUID wallet = UUID.randomUUID();
+        Events.send(Events.walletProvisioned(wallet, UUID.randomUUID(), Events.now()));
+        Events.send(Events.walletProvisioned(wallet, UUID.randomUUID(), Events.now()));
+        afterAllOn(wallet);
+
+        assertThat(dsl.fetchCount(WALLET, WALLET.WALLET_ID.eq(wallet))).isEqualTo(1);
     }
 
     /**
-     * ADR-0014: the Wallet's id, its Customer's id and its Handle are neither stored nor logged.
+     * ADR-0014: the Wallet's Customer id and Handle are neither stored nor logged. Its Wallet id, a
+     * random UUID naming no person, is the row's key.
      */
     @Test
     void aWalletLeavesNoPersonalDataBehind(CapturedOutput output) {
@@ -71,12 +83,12 @@ class StockListenerTest extends ServiceTest {
                 Events.send(
                         Events.walletProvisioned(
                                 wallet, customer, UUID.randomUUID(), Events.now()));
-        awaitWallet(event);
+        awaitWallet(wallet);
         await().atMost(WITHIN)
                 .until(() -> output.getAll().contains("Counted the Wallet of event " + event));
 
         String everyRow = Rows.everyRowAsText(dsl);
-        for (String value : List.of(wallet.toString(), customer.toString(), Events.HANDLE)) {
+        for (String value : List.of(customer.toString(), Events.HANDLE)) {
             assertThat(everyRow).as("the database").doesNotContain(value);
             assertThat(output.getAll()).as("the logs").doesNotContain(value);
         }
@@ -88,9 +100,9 @@ class StockListenerTest extends ServiceTest {
         UUID funding =
                 Events.send(
                         Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), "100.00"));
-        awaitWallet(Events.send(Events.walletProvisioned(wallet, UUID.randomUUID(), Events.now())));
+        afterAllOn(wallet);
 
-        assertThat(dsl.fetchCount(WALLET, WALLET.EVENT_ID.eq(funding))).isZero();
+        assertThat(dsl.fetchCount(WALLET, WALLET.WALLET_ID.eq(wallet))).isZero();
         assertThat(Events.deadLettered(WALLET_TOPIC, funding)).isFalse();
     }
 
@@ -176,6 +188,30 @@ class StockListenerTest extends ServiceTest {
         assertThat(Events.deadLettered(DISPUTE_TOPIC, poison)).isTrue();
     }
 
+    /** ADR-0004: INR only for now, so another currency is refused before the table's check. */
+    @Test
+    void aDisputeInACurrencyOtherThanInrGoesToTheDlt() {
+        UUID topUp = UUID.randomUUID();
+        String dispute = Events.disputeId();
+        UUID poison = Events.send(Events.disputeOpened(topUp, dispute, "300.00", "USD"));
+        statusAfterAll(topUp, Events.disputeId());
+
+        assertThat(dsl.fetchCount(DISPUTE, DISPUTE.DISPUTE_ID.eq(dispute))).isZero();
+        assertThat(Events.deadLettered(DISPUTE_TOPIC, poison)).isTrue();
+    }
+
+    /** ADR-0004: an INR amount has at most two decimals. */
+    @Test
+    void aDisputeWithAThirdDecimalGoesToTheDlt() {
+        UUID topUp = UUID.randomUUID();
+        String dispute = Events.disputeId();
+        UUID poison = Events.send(Events.disputeOpened(topUp, dispute, "300.005"));
+        statusAfterAll(topUp, Events.disputeId());
+
+        assertThat(dsl.fetchCount(DISPUTE, DISPUTE.DISPUTE_ID.eq(dispute))).isZero();
+        assertThat(Events.deadLettered(DISPUTE_TOPIC, poison)).isTrue();
+    }
+
     @Test
     void aDisputeWithABlankIdGoesToTheDlt() {
         UUID topUp = UUID.randomUUID();
@@ -185,8 +221,25 @@ class StockListenerTest extends ServiceTest {
         assertThat(Events.deadLettered(DISPUTE_TOPIC, poison)).isTrue();
     }
 
-    private void awaitWallet(UUID event) {
-        await().atMost(WITHIN).until(() -> dsl.fetchExists(WALLET, WALLET.EVENT_ID.eq(event)));
+    private void awaitWallet(UUID wallet) {
+        await().atMost(WITHIN).until(() -> dsl.fetchExists(WALLET, WALLET.WALLET_ID.eq(wallet)));
+    }
+
+    /**
+     * Waits until every event sent before now on the key is handled: another Wallet is provisioned
+     * on the same key, so the same partition, and awaited.
+     */
+    private void afterAllOn(UUID key) {
+        UUID last = UUID.randomUUID();
+        Events.send(
+                Events.event(
+                        WALLET_TOPIC,
+                        key,
+                        UUID.randomUUID(),
+                        WalletProvisioned.TYPE,
+                        Events.now(),
+                        new WalletProvisioned(last, UUID.randomUUID(), Events.HANDLE)));
+        awaitWallet(last);
     }
 
     private DisputeRecord awaitDispute(String dispute, DisputeStatus status) {
@@ -211,7 +264,14 @@ class StockListenerTest extends ServiceTest {
         Events.send(Events.disputeOpened(topUp, last, "1.00"));
         awaitDispute(last, DisputeStatus.OPEN);
         return dsl.fetchOptional(DISPUTE, DISPUTE.DISPUTE_ID.eq(dispute))
-                .map(row -> DisputeStatus.ofRank(row.getStatus()))
+                .map(row -> statusOfRank(row.getStatus()))
                 .orElse(null);
+    }
+
+    private static DisputeStatus statusOfRank(int rank) {
+        return Arrays.stream(DisputeStatus.values())
+                .filter(status -> status.getRank() == rank)
+                .findFirst()
+                .orElseThrow();
     }
 }

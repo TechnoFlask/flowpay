@@ -43,7 +43,7 @@ final class ReportingProjections {
 
     /** Every row of every table: a database lost and restored empty. */
     static void wipe() {
-        Stack.psql(DATABASE, "TRUNCATE inbox, funding_fact, transfer_fact, wallet, dispute");
+        Stack.psql(DATABASE, "TRUNCATE inbox, flow_fact, wallet, dispute");
     }
 
     /**

@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.reporting.summary.domain;
 
-import io.github.technoflask.flowpay.reporting.flow.domain.Slot;
+import io.github.technoflask.flowpay.reporting.shared.Days;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -26,7 +26,12 @@ public record SummaryRange(LocalDate today, int days) {
 
     /** The range ending on the India day {@code now} falls on. */
     public static SummaryRange endingAt(Instant now, int days) {
-        return new SummaryRange(LocalDate.ofInstant(now, Slot.DAY_ZONE), days);
+        return new SummaryRange(LocalDate.ofInstant(now, Days.ZONE), days);
+    }
+
+    /** Only today is partial: its totals still grow, while every earlier day is closed. */
+    public boolean isPartial(LocalDate day) {
+        return day.equals(today);
     }
 
     public LocalDate first() {
@@ -40,7 +45,7 @@ public record SummaryRange(LocalDate today, int days) {
 
     /** The first day's start, India time. */
     public Instant from() {
-        return first().atStartOfDay(Slot.DAY_ZONE).toInstant();
+        return first().atStartOfDay(Days.ZONE).toInstant();
     }
 
     /**
@@ -48,6 +53,6 @@ public record SummaryRange(LocalDate today, int days) {
      * any day of the range.
      */
     public Instant until() {
-        return today.plusDays(1).atStartOfDay(Slot.DAY_ZONE).toInstant();
+        return today.plusDays(1).atStartOfDay(Days.ZONE).toInstant();
     }
 }

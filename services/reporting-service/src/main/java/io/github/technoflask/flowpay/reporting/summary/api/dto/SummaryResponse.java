@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.reporting.summary.api.dto;
 
-import io.github.technoflask.flowpay.reporting.CurrencyTotal;
+import io.github.technoflask.flowpay.reporting.shared.CurrencyTotal;
 import io.github.technoflask.flowpay.reporting.stock.domain.DisputeStatus;
 import io.github.technoflask.flowpay.reporting.summary.domain.DaySummary;
 import io.github.technoflask.flowpay.reporting.summary.domain.Summary;

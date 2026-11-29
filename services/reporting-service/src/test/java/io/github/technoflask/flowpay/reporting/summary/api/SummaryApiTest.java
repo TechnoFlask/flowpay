@@ -1,16 +1,19 @@
 package io.github.technoflask.flowpay.reporting.summary.api;
 
-import static io.github.technoflask.flowpay.reporting.jooq.Tables.DISPUTE;
-import static io.github.technoflask.flowpay.reporting.jooq.Tables.FUNDING_FACT;
-import static io.github.technoflask.flowpay.reporting.jooq.Tables.TRANSFER_FACT;
-import static io.github.technoflask.flowpay.reporting.jooq.Tables.WALLET;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import io.github.technoflask.flowpay.reporting.ServiceTest;
 import io.github.technoflask.flowpay.reporting.TestClock;
+import io.github.technoflask.flowpay.reporting.flow.domain.Flow;
+import io.github.technoflask.flowpay.reporting.flow.domain.FlowFact;
+import io.github.technoflask.flowpay.reporting.flow.domain.Slot;
+import io.github.technoflask.flowpay.reporting.flow.persistence.FlowFactRepository;
+import io.github.technoflask.flowpay.reporting.stock.domain.Dispute;
 import io.github.technoflask.flowpay.reporting.stock.domain.DisputeStatus;
+import io.github.technoflask.flowpay.reporting.stock.persistence.DisputeRepository;
+import io.github.technoflask.flowpay.reporting.stock.persistence.WalletRepository;
 import io.github.technoflask.flowpay.reporting.summary.api.dto.SummaryResponse;
 import io.github.technoflask.flowpay.reporting.summary.api.dto.SummaryResponse.Day;
 import io.github.technoflask.flowpay.reporting.summary.api.dto.SummaryResponse.Total;
@@ -21,7 +24,6 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,19 +37,22 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * {@code GET /v1/admin/summary} (issue #69) over rows put straight into the projections: the
- * listeners filling them are {@code FlowFactListenerTest}'s and {@code StockListenerTest}'s.
+ * {@code GET /v1/admin/summary} (issue #69) over rows put straight into the projections by their
+ * repositories: the listeners filling them are {@code FlowFactListenerTest}'s and {@code
+ * StockListenerTest}'s.
  *
  * <p>Other tests share the database. Each test here stops the clock on its own day years from now,
- * which no other test's facts fall on, and gives its disputes a currency only it uses; the Wallet
- * count, which has neither, is checked as a difference.
+ * which no other test's facts fall on. The dispute totals and the Wallet count are on no day, and
+ * every amount is in INR, so they are checked as differences.
  */
 class SummaryApiTest extends ServiceTest {
 
     private static final String SUMMARY = "/v1/admin/summary";
 
     @Autowired private MockMvcTester mvc;
-    @Autowired private DSLContext dsl;
+    @Autowired private FlowFactRepository facts;
+    @Autowired private DisputeRepository disputes;
+    @Autowired private WalletRepository wallets;
     @Autowired private TestClock clock;
     @Autowired private ObjectMapper json;
 
@@ -76,6 +81,25 @@ class SummaryApiTest extends ServiceTest {
                 .filteredOn(Day::partial)
                 .extracting(Day::day)
                 .containsExactly(LocalDate.parse("2031-03-10"));
+    }
+
+    /**
+     * Just after India's midnight, the UTC date is still yesterday's: today is India's date, and a
+     * fact from its first minutes is on it.
+     */
+    @Test
+    void todayIsIndiasDateBetweenItsMidnightAndUtcs() {
+        clock.stopAt(Instant.parse("2031-11-09T18:35:00Z")); // 00:05 IST on the 10th
+        funding("2031-11-09T18:30:00Z", "5.00"); // 00:00 IST on the 10th
+
+        List<Day> days = summary("?days=2").days();
+
+        assertThat(days)
+                .extracting(Day::day, Day::partial)
+                .containsExactly(
+                        tuple(LocalDate.parse("2031-11-09"), false),
+                        tuple(LocalDate.parse("2031-11-10"), true));
+        assertThat(days.get(1).payIns()).containsExactly(new Total("INR", "5.00", 1));
     }
 
     @Test
@@ -110,20 +134,18 @@ class SummaryApiTest extends ServiceTest {
     }
 
     @Test
-    void factsAreSummedPerIndiaDayAndCurrency() {
+    void factsAreSummedPerIndiaDay() {
         stopAtNoonIst(LocalDate.parse("2031-07-10"));
         // 23:45 IST on the 9th and 00:00 IST on the 10th: the slot's India day, not its UTC one.
-        funding("2031-07-09T18:15:00Z", "100.00", "INR");
-        funding("2031-07-09T18:15:00Z", "50.50", "INR");
-        funding("2031-07-09T18:30:00Z", "20.00", "INR");
-        funding("2031-07-09T18:30:00Z", "7.00", "USD");
-        transfer("2031-07-10T03:00:00Z", "40.00", "INR");
+        funding("2031-07-09T18:15:00Z", "100.00");
+        funding("2031-07-09T18:15:00Z", "50.50");
+        funding("2031-07-09T18:30:00Z", "20.00");
+        transfer("2031-07-10T03:00:00Z", "40.00");
 
         List<Day> days = summary("?days=2").days();
 
         assertThat(days.get(0).payIns()).containsExactly(new Total("INR", "150.50", 2));
-        assertThat(days.get(1).payIns())
-                .containsExactly(new Total("INR", "20.00", 1), new Total("USD", "7.00", 1));
+        assertThat(days.get(1).payIns()).containsExactly(new Total("INR", "20.00", 1));
         assertThat(days.get(0).transfers()).isEmpty();
         assertThat(days.get(1).transfers()).containsExactly(new Total("INR", "40.00", 1));
     }
@@ -131,9 +153,9 @@ class SummaryApiTest extends ServiceTest {
     @Test
     void factsOutsideTheRangeAreLeftOut() {
         stopAtNoonIst(LocalDate.parse("2031-08-10"));
-        funding("2031-08-08T18:15:00Z", "1.00", "INR"); // 23:45 IST on the 8th: the day before
-        funding("2031-08-10T18:30:00Z", "2.00", "INR"); // 00:00 IST on the 11th: tomorrow
-        funding("2031-08-08T18:30:00Z", "3.00", "INR"); // 00:00 IST on the 9th: the first day
+        funding("2031-08-08T18:15:00Z", "1.00"); // 23:45 IST on the 8th: the day before
+        funding("2031-08-10T18:30:00Z", "2.00"); // 00:00 IST on the 11th: tomorrow
+        funding("2031-08-08T18:30:00Z", "3.00"); // 00:00 IST on the 9th: the first day
 
         List<Day> days = summary("?days=2").days();
 
@@ -142,26 +164,24 @@ class SummaryApiTest extends ServiceTest {
     }
 
     @Test
-    void disputesAreSummedPerStatusAndCurrency() {
-        String currency = "ZDA";
-        dispute(DisputeStatus.OPEN, "300.00", currency);
-        dispute(DisputeStatus.OPEN, "200.00", currency);
-        dispute(DisputeStatus.WON, "10.00", currency);
+    void disputesAreSummedPerStatus() {
+        SummaryResponse.Disputes before = summary("").now().disputes();
+        dispute(DisputeStatus.OPEN, "300.00");
+        dispute(DisputeStatus.OPEN, "200.00");
+        dispute(DisputeStatus.WON, "10.00");
 
-        SummaryResponse.Disputes disputes = summary("").now().disputes();
+        SummaryResponse.Disputes after = summary("").now().disputes();
 
-        assertThat(inCurrency(disputes.open(), currency))
-                .containsExactly(new Total(currency, "500.00", 2));
-        assertThat(inCurrency(disputes.won(), currency))
-                .containsExactly(new Total(currency, "10.00", 1));
-        assertThat(inCurrency(disputes.lost(), currency)).isEmpty();
+        assertThat(grown(before.open(), after.open())).isEqualTo(new Growth("500.00", 2));
+        assertThat(grown(before.won(), after.won())).isEqualTo(new Growth("10.00", 1));
+        assertThat(grown(before.lost(), after.lost())).isEqualTo(new Growth("0.00", 0));
     }
 
     @Test
     void walletsAreCounted() {
         long before = summary("").now().wallets();
-        dsl.insertInto(WALLET).set(WALLET.EVENT_ID, UUID.randomUUID()).execute();
-        dsl.insertInto(WALLET).set(WALLET.EVENT_ID, UUID.randomUUID()).execute();
+        wallets.insert(UUID.randomUUID());
+        wallets.insert(UUID.randomUUID());
 
         assertThat(summary("").now().wallets()).isEqualTo(before + 2);
     }
@@ -170,9 +190,9 @@ class SummaryApiTest extends ServiceTest {
     @Test
     void theResponseHoldsNoIds() {
         stopAtNoonIst(LocalDate.parse("2031-09-10"));
-        funding("2031-09-10T03:00:00Z", "100.00", "INR");
-        dispute(DisputeStatus.OPEN, "100.00", "INR");
-        dsl.insertInto(WALLET).set(WALLET.EVENT_ID, UUID.randomUUID()).execute();
+        funding("2031-09-10T03:00:00Z", "100.00");
+        dispute(DisputeStatus.OPEN, "100.00");
+        wallets.insert(UUID.randomUUID());
 
         String body =
                 new String(
@@ -230,35 +250,49 @@ class SummaryApiTest extends ServiceTest {
         clock.stopAt(today.atTime(6, 30).toInstant(ZoneOffset.UTC));
     }
 
-    private void funding(String slot, String amount, String currency) {
-        dsl.insertInto(FUNDING_FACT)
-                .set(FUNDING_FACT.EVENT_ID, UUID.randomUUID())
-                .set(FUNDING_FACT.SLOT, Instant.parse(slot).atOffset(ZoneOffset.UTC))
-                .set(FUNDING_FACT.AMOUNT, new BigDecimal(amount))
-                .set(FUNDING_FACT.CURRENCY, currency)
-                .execute();
+    private void funding(String slot, String amount) {
+        fact(Flow.FUNDING, slot, amount);
     }
 
-    private void transfer(String slot, String amount, String currency) {
-        dsl.insertInto(TRANSFER_FACT)
-                .set(TRANSFER_FACT.EVENT_ID, UUID.randomUUID())
-                .set(TRANSFER_FACT.SLOT, Instant.parse(slot).atOffset(ZoneOffset.UTC))
-                .set(TRANSFER_FACT.AMOUNT, new BigDecimal(amount))
-                .set(TRANSFER_FACT.CURRENCY, currency)
-                .execute();
+    private void transfer(String slot, String amount) {
+        fact(Flow.TRANSFER, slot, amount);
     }
 
-    private void dispute(DisputeStatus status, String amount, String currency) {
-        dsl.insertInto(DISPUTE)
-                .set(DISPUTE.DISPUTE_ID, "dp_" + UUID.randomUUID().toString().replace("-", ""))
-                .set(DISPUTE.STATUS, (short) status.getRank())
-                .set(DISPUTE.AMOUNT, new BigDecimal(amount))
-                .set(DISPUTE.CURRENCY, currency)
-                .execute();
+    private void fact(Flow flow, String slot, String amount) {
+        facts.insert(
+                new FlowFact(
+                        UUID.randomUUID(),
+                        flow,
+                        new Slot(Instant.parse(slot)),
+                        new BigDecimal(amount),
+                        "INR"));
     }
 
-    private static List<Total> inCurrency(List<Total> totals, String currency) {
-        return totals.stream().filter(total -> total.currency().equals(currency)).toList();
+    private void dispute(DisputeStatus status, String amount) {
+        disputes.moveForward(
+                new Dispute(
+                        "dp_" + UUID.randomUUID().toString().replace("-", ""),
+                        status,
+                        new BigDecimal(amount),
+                        "INR"));
+    }
+
+    /** How much an INR total grew between two reads, as a plain two-decimal sum and a count. */
+    private record Growth(String sum, long count) {}
+
+    private static Growth grown(List<Total> before, List<Total> after) {
+        Total earlier = inr(before);
+        Total later = inr(after);
+        return new Growth(
+                new BigDecimal(later.sum()).subtract(new BigDecimal(earlier.sum())).toPlainString(),
+                later.count() - earlier.count());
+    }
+
+    private static Total inr(List<Total> totals) {
+        return totals.stream()
+                .filter(total -> total.currency().equals("INR"))
+                .findFirst()
+                .orElse(new Total("INR", "0.00", 0));
     }
 
     private MvcTestResult get(String path, String token) {

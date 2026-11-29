@@ -1,10 +1,9 @@
 package io.github.technoflask.flowpay.reporting.stock.api;
 
+import io.github.technoflask.flowpay.contracts.events.wallet.WalletProvisioned;
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
-import io.github.technoflask.flowpay.reporting.ConsumedFormats;
-import io.github.technoflask.flowpay.reporting.stock.api.ConsumedPayloads.WalletProvisioned;
 import io.github.technoflask.flowpay.reporting.stock.usecase.RecordWallet;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -31,19 +30,19 @@ public class WalletListener {
                 dispatchers
                         .builder()
                         .on(
-                                ConsumedPayloads.WALLET_PROVISIONED,
-                                ConsumedFormats.V1,
-                                WalletProvisioned.class,
+                                WalletProvisioned.TYPE,
+                                WalletProvisionedPayload.VERSION,
+                                WalletProvisionedPayload.class,
                                 this::onWalletProvisioned)
                         .build();
     }
 
-    @KafkaListener(topics = "flowpay.wallet.wallet", groupId = CONSUMER_GROUP)
+    @KafkaListener(topics = WalletProvisioned.TOPIC, groupId = CONSUMER_GROUP)
     public void onEvent(ConsumerRecord<String, String> record) {
         dispatcher.dispatch(record);
     }
 
-    private void onWalletProvisioned(ConsumedEvent<WalletProvisioned> event) {
-        recordWallet.record(event.id());
+    private void onWalletProvisioned(ConsumedEvent<WalletProvisionedPayload> event) {
+        recordWallet.record(event.id(), event.payload().walletId());
     }
 }

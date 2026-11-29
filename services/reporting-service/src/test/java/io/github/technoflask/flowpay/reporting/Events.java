@@ -41,9 +41,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class Events {
 
-    public static final String WALLET_TOPIC = "flowpay.wallet.wallet";
-    public static final String TRANSFER_TOPIC = "flowpay.wallet.transfer";
-    public static final String DISPUTE_TOPIC = "flowpay.payment.dispute";
+    public static final String WALLET_TOPIC = WalletProvisioned.TOPIC;
+    public static final String TRANSFER_TOPIC = TransferCompleted.TOPIC;
+    public static final String DISPUTE_TOPIC = DisputeOpened.TOPIC;
 
     /** The Handle every provisioned test Wallet has. */
     public static final String HANDLE = "lucky.comet.04217@flowpay";
@@ -79,13 +79,19 @@ public final class Events {
 
     public static ProducerRecord<String, String> fundingCompleted(
             UUID wallet, UUID id, OffsetDateTime time, String amount) {
+        return fundingCompleted(wallet, id, time, amount, "INR");
+    }
+
+    public static ProducerRecord<String, String> fundingCompleted(
+            UUID wallet, UUID id, OffsetDateTime time, String amount, String currency) {
         return event(
                 WALLET_TOPIC,
                 wallet,
                 id,
                 FundingCompleted.TYPE,
                 time,
-                new FundingCompleted(UUID.randomUUID(), wallet, UUID.randomUUID(), amount, "INR"));
+                new FundingCompleted(
+                        UUID.randomUUID(), wallet, UUID.randomUUID(), amount, currency));
     }
 
     public static ProducerRecord<String, String> fundingDeclined(
@@ -162,13 +168,18 @@ public final class Events {
     /** Keyed by the disputed Top-up, as payment-service publishes them. */
     public static ProducerRecord<String, String> disputeOpened(
             UUID topUp, String dispute, String amount) {
+        return disputeOpened(topUp, dispute, amount, "INR");
+    }
+
+    public static ProducerRecord<String, String> disputeOpened(
+            UUID topUp, String dispute, String amount, String currency) {
         return event(
                 DISPUTE_TOPIC,
                 topUp,
                 UUID.randomUUID(),
                 DisputeOpened.TYPE,
                 now(),
-                new DisputeOpened(dispute, amount, "INR"));
+                new DisputeOpened(dispute, amount, currency));
     }
 
     public static ProducerRecord<String, String> disputeWon(

@@ -2,21 +2,17 @@ package io.github.technoflask.flowpay.reporting.flow.api;
 
 import static io.github.technoflask.flowpay.reporting.Events.TRANSFER_TOPIC;
 import static io.github.technoflask.flowpay.reporting.Events.WALLET_TOPIC;
-import static io.github.technoflask.flowpay.reporting.jooq.Tables.FUNDING_FACT;
-import static io.github.technoflask.flowpay.reporting.jooq.Tables.TRANSFER_FACT;
+import static io.github.technoflask.flowpay.reporting.jooq.Tables.FLOW_FACT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.jooq.impl.DSL.field;
 
 import io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted;
 import io.github.technoflask.flowpay.reporting.Events;
 import io.github.technoflask.flowpay.reporting.Rows;
 import io.github.technoflask.flowpay.reporting.ServiceTest;
-import io.github.technoflask.flowpay.reporting.jooq.tables.records.FundingFactRecord;
-import io.github.technoflask.flowpay.reporting.jooq.tables.records.TransferFactRecord;
+import io.github.technoflask.flowpay.reporting.jooq.tables.records.FlowFactRecord;
 import java.math.BigDecimal;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -32,14 +28,20 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * Completed Fundings and Transfers become facts (issue #67), from Kafka through the inbox to the
- * fact tables. Each test ends on an event that is recorded, sent last on the same key: one
- * partition, so once it is in, everything sent before it was handled.
+ * fact table. Each test ends on an event that is recorded, sent last on the same key: one
+ * partition, so once it is in, everything sent before it was handled. The day a fact lands on is
+ * the summary's to find, and {@code SummaryApiTest} checks it through that read.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class FlowFactListenerTest extends ServiceTest {
 
     private static final ZoneOffset IST = ZoneOffset.ofHoursMinutes(5, 30);
     private static final Duration WITHIN = Duration.ofSeconds(20);
+
+    /** The stored flow codes, pinned by {@code FlowFactRepositoryTest}. */
+    private static final short FUNDING = 1;
+
+    private static final short TRANSFER = 2;
 
     @Autowired private DSLContext dsl;
 
@@ -50,8 +52,9 @@ class FlowFactListenerTest extends ServiceTest {
         UUID event =
                 Events.send(Events.fundingCompleted(wallet, UUID.randomUUID(), time, "1500.50"));
 
-        FundingFactRecord fact = awaitFunding(event);
+        FlowFactRecord fact = awaitFact(event);
 
+        assertThat(fact.getFlow()).isEqualTo(FUNDING);
         assertThat(fact.getSlot()).isEqualTo(OffsetDateTime.of(2026, 11, 25, 14, 0, 0, 0, IST));
         assertThat(fact.getAmount()).isEqualByComparingTo(new BigDecimal("1500.50"));
         assertThat(fact.getCurrency()).isEqualTo("INR");
@@ -64,33 +67,11 @@ class FlowFactListenerTest extends ServiceTest {
                 Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), "100.00");
         UUID event = Events.send(funding);
         Events.send(funding);
-        awaitFunding(
+        awaitFact(
                 Events.send(
                         Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), "1.00")));
 
-        assertThat(dsl.fetchCount(FUNDING_FACT, FUNDING_FACT.EVENT_ID.eq(event))).isEqualTo(1);
-    }
-
-    /** Issue #67: its day is the event's own, not the day it was consumed. */
-    @Test
-    void anEventAMinuteBeforeMidnightInIndiaLandsOnThatDay() {
-        LocalDate yesterday = LocalDate.now(IST).minusDays(1);
-        OffsetDateTime lateEvening = yesterday.atTime(23, 59, 30).atOffset(IST);
-        UUID event =
-                Events.send(
-                        Events.fundingCompleted(
-                                UUID.randomUUID(), UUID.randomUUID(), lateEvening, "250.00"));
-        awaitFunding(event);
-
-        // As the summary will read it: the day is derived from the slot, never stored.
-        LocalDate day =
-                dsl.select(field("(slot AT TIME ZONE 'Asia/Kolkata')::date", LocalDate.class))
-                        .from(FUNDING_FACT)
-                        .where(FUNDING_FACT.EVENT_ID.eq(event))
-                        .fetchSingle()
-                        .value1();
-
-        assertThat(day).isEqualTo(yesterday);
+        assertThat(dsl.fetchCount(FLOW_FACT, FLOW_FACT.EVENT_ID.eq(event))).isEqualTo(1);
     }
 
     /**
@@ -106,9 +87,10 @@ class FlowFactListenerTest extends ServiceTest {
                         Events.transferCompleted(
                                 transferId, UUID.randomUUID(), Events.now(), transfer));
 
-        TransferFactRecord fact = awaitTransfer(event);
+        FlowFactRecord fact = awaitFact(event);
         await().atMost(WITHIN).until(() -> output.getAll().contains("Recorded event " + event));
 
+        assertThat(fact.getFlow()).isEqualTo(TRANSFER);
         assertThat(fact.getAmount()).isEqualByComparingTo(new BigDecimal("300.00"));
         List<String> personal =
                 List.of(
@@ -135,11 +117,11 @@ class FlowFactListenerTest extends ServiceTest {
                 Events.send(Events.fundingDeclined(wallet, UUID.randomUUID(), Events.now()));
         UUID provisioned =
                 Events.send(Events.walletProvisioned(wallet, UUID.randomUUID(), Events.now()));
-        awaitFunding(
+        awaitFact(
                 Events.send(
                         Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), "1.00")));
 
-        assertThat(dsl.fetchCount(FUNDING_FACT, FUNDING_FACT.EVENT_ID.in(declined, provisioned)))
+        assertThat(dsl.fetchCount(FLOW_FACT, FLOW_FACT.EVENT_ID.in(declined, provisioned)))
                 .isZero();
         assertThat(Events.deadLettered(WALLET_TOPIC, declined)).isFalse();
         assertThat(Events.deadLettered(WALLET_TOPIC, provisioned)).isFalse();
@@ -150,7 +132,7 @@ class FlowFactListenerTest extends ServiceTest {
         UUID transfer = UUID.randomUUID();
         UUID declined =
                 Events.send(Events.transferDeclined(transfer, UUID.randomUUID(), Events.now()));
-        awaitTransfer(
+        awaitFact(
                 Events.send(
                         Events.transferCompleted(
                                 transfer,
@@ -158,7 +140,7 @@ class FlowFactListenerTest extends ServiceTest {
                                 Events.now(),
                                 Events.transfer(transfer, "1.00"))));
 
-        assertThat(dsl.fetchCount(TRANSFER_FACT, TRANSFER_FACT.EVENT_ID.eq(declined))).isZero();
+        assertThat(dsl.fetchCount(FLOW_FACT, FLOW_FACT.EVENT_ID.eq(declined))).isZero();
         assertThat(Events.deadLettered(TRANSFER_TOPIC, declined)).isFalse();
     }
 
@@ -170,39 +152,53 @@ class FlowFactListenerTest extends ServiceTest {
                 Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), "100.00");
         timeless.headers().remove("ce_time");
         UUID poison = Events.send(timeless);
-        awaitFunding(
+        awaitFact(
                 Events.send(
                         Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), "1.00")));
 
-        assertThat(dsl.fetchCount(FUNDING_FACT, FUNDING_FACT.EVENT_ID.eq(poison))).isZero();
+        assertThat(dsl.fetchCount(FLOW_FACT, FLOW_FACT.EVENT_ID.eq(poison))).isZero();
         assertThat(Events.deadLettered(WALLET_TOPIC, poison)).isTrue();
     }
 
     @Test
     void aZeroAmountGoesToTheDlt() {
-        UUID wallet = UUID.randomUUID();
-        UUID poison =
-                Events.send(
-                        Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), "0.00"));
-        awaitFunding(
+        assertPoison(
+                Events.fundingCompleted(
+                        UUID.randomUUID(), UUID.randomUUID(), Events.now(), "0.00"));
+    }
+
+    /** ADR-0004: INR only for now, so another currency is refused before the table's check. */
+    @Test
+    void aCurrencyOtherThanInrGoesToTheDlt() {
+        assertPoison(
+                Events.fundingCompleted(
+                        UUID.randomUUID(), UUID.randomUUID(), Events.now(), "100.00", "USD"));
+    }
+
+    /** ADR-0004: an INR amount has at most two decimals. */
+    @Test
+    void aThirdDecimalGoesToTheDlt() {
+        assertPoison(
+                Events.fundingCompleted(
+                        UUID.randomUUID(), UUID.randomUUID(), Events.now(), "100.005"));
+    }
+
+    /** Sends the event, then one that is recorded on its key: the first is dead-lettered. */
+    private void assertPoison(ProducerRecord<String, String> funding) {
+        UUID wallet = UUID.fromString(funding.key());
+        UUID poison = Events.send(funding);
+        awaitFact(
                 Events.send(
                         Events.fundingCompleted(wallet, UUID.randomUUID(), Events.now(), "1.00")));
 
+        assertThat(dsl.fetchCount(FLOW_FACT, FLOW_FACT.EVENT_ID.eq(poison))).isZero();
         assertThat(Events.deadLettered(WALLET_TOPIC, poison)).isTrue();
     }
 
-    private FundingFactRecord awaitFunding(UUID event) {
+    private FlowFactRecord awaitFact(UUID event) {
         return await().atMost(WITHIN)
                 .until(
-                        () -> dsl.fetchOptional(FUNDING_FACT, FUNDING_FACT.EVENT_ID.eq(event)),
-                        Optional::isPresent)
-                .orElseThrow();
-    }
-
-    private TransferFactRecord awaitTransfer(UUID event) {
-        return await().atMost(WITHIN)
-                .until(
-                        () -> dsl.fetchOptional(TRANSFER_FACT, TRANSFER_FACT.EVENT_ID.eq(event)),
+                        () -> dsl.fetchOptional(FLOW_FACT, FLOW_FACT.EVENT_ID.eq(event)),
                         Optional::isPresent)
                 .orElseThrow();
     }

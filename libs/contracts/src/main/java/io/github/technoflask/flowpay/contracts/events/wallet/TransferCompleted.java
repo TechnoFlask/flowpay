@@ -31,5 +31,9 @@ public record TransferCompleted(
         @Nullable String note) {
 
     public static final String TYPE = "flowpay.wallet.TransferCompleted";
+
+    /** The topic it is published on; a consumer's listener names it from here. */
+    public static final String TOPIC = "flowpay.wallet.transfer";
+
     public static final int VERSION = 1;
 }

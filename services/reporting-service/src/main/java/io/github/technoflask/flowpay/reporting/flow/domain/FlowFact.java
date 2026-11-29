@@ -10,7 +10,8 @@ import java.util.UUID;
  *
  * @param eventId the event's {@code ce_id}, the fact's key
  * @param amount positive, as the event carried it
- * @param currency ISO 4217, kept as text: a currency wallet-service adds later is still recorded
+ * @param currency ISO 4217, INR only for now (ADR-0004): an event in a currency wallet-service adds
+ *     later goes to the DLT until reporting adds it too
  */
 public record FlowFact(UUID eventId, Flow flow, Slot slot, BigDecimal amount, String currency) {
 

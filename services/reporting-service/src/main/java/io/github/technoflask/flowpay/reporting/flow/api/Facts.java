@@ -2,7 +2,6 @@ package io.github.technoflask.flowpay.reporting.flow.api;
 
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.NonRetryableEventException;
-import io.github.technoflask.flowpay.reporting.flow.api.ConsumedPayloads.MovedMoney;
 import io.github.technoflask.flowpay.reporting.flow.domain.Flow;
 import io.github.technoflask.flowpay.reporting.flow.domain.FlowFact;
 import io.github.technoflask.flowpay.reporting.flow.domain.Slot;

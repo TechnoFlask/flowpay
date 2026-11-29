@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.reporting.stock.usecase;
 
-import io.github.technoflask.flowpay.reporting.stock.domain.DisputeStock;
+import io.github.technoflask.flowpay.reporting.stock.domain.Dispute;
 import io.github.technoflask.flowpay.reporting.stock.persistence.DisputeRepository;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +20,7 @@ public class RecordDisputeStatus {
     private final DisputeRepository disputes;
 
     /** Logs the event id and status only (ADR-0014). */
-    public void record(UUID eventId, DisputeStock dispute) {
+    public void record(UUID eventId, Dispute dispute) {
         if (!disputes.moveForward(dispute)) {
             log.debug(
                     "Event {} reports {}, which its dispute is at or past; skipping",

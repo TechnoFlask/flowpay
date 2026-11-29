@@ -9,7 +9,7 @@ import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
 /**
- * The {@code wallet} table: one row per provisioned Wallet, keyed by its event id. Its {@code
+ * The {@code wallet} table: one row per provisioned Wallet, keyed by its Wallet id. Its {@code
  * pk_wallet} is Expected and never raised (ADR-0007, {@code docs/schema.md}), since {@link #insert}
  * conflicts on it by name and does nothing.
  */
@@ -20,11 +20,11 @@ public class WalletRepository {
     private final DSLContext dsl;
 
     /**
-     * @return {@code false} if the event was already recorded
+     * @return {@code false} if the Wallet was already counted
      */
-    public boolean insert(UUID eventId) {
+    public boolean insert(UUID walletId) {
         return dsl.insertInto(WALLET)
-                        .set(WALLET.EVENT_ID, eventId)
+                        .set(WALLET.WALLET_ID, walletId)
                         .onConflictOnConstraint(Keys.PK_WALLET)
                         .doNothing()
                         .execute()

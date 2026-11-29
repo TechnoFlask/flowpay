@@ -26,5 +26,9 @@ public record TransferDeclined(
         String reason) {
 
     public static final String TYPE = "flowpay.wallet.TransferDeclined";
+
+    /** The topic it is published on; a consumer's listener names it from here. */
+    public static final String TOPIC = "flowpay.wallet.transfer";
+
     public static final int VERSION = 1;
 }

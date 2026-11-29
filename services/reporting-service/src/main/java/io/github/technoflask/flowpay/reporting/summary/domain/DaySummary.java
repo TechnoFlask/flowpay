@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.reporting.summary.domain;
 
-import io.github.technoflask.flowpay.reporting.CurrencyTotal;
+import io.github.technoflask.flowpay.reporting.shared.CurrencyTotal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;

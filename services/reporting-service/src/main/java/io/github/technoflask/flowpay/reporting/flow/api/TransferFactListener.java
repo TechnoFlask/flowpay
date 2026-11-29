@@ -1,10 +1,9 @@
 package io.github.technoflask.flowpay.reporting.flow.api;
 
+import io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted;
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
-import io.github.technoflask.flowpay.reporting.ConsumedFormats;
-import io.github.technoflask.flowpay.reporting.flow.api.ConsumedPayloads.TransferCompleted;
 import io.github.technoflask.flowpay.reporting.flow.domain.Flow;
 import io.github.technoflask.flowpay.reporting.flow.usecase.RecordFlowFact;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -33,19 +32,19 @@ public class TransferFactListener {
                 dispatchers
                         .builder()
                         .on(
-                                ConsumedPayloads.TRANSFER_COMPLETED,
-                                ConsumedFormats.V1,
-                                TransferCompleted.class,
+                                TransferCompleted.TYPE,
+                                TransferCompletedPayload.VERSION,
+                                TransferCompletedPayload.class,
                                 this::onTransferCompleted)
                         .build();
     }
 
-    @KafkaListener(topics = "flowpay.wallet.transfer", groupId = CONSUMER_GROUP)
+    @KafkaListener(topics = TransferCompleted.TOPIC, groupId = CONSUMER_GROUP)
     public void onEvent(ConsumerRecord<String, String> record) {
         dispatcher.dispatch(record);
     }
 
-    private void onTransferCompleted(ConsumedEvent<TransferCompleted> event) {
+    private void onTransferCompleted(ConsumedEvent<TransferCompletedPayload> event) {
         recordFact.record(Facts.of(Flow.TRANSFER, event));
     }
 }

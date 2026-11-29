@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.reporting;
+package io.github.technoflask.flowpay.reporting.shared;
 
 import java.math.BigDecimal;
 import java.util.Objects;
@@ -17,6 +17,9 @@ public record CurrencyTotal(String currency, BigDecimal sum, long count) {
     public CurrencyTotal {
         Objects.requireNonNull(currency, "currency");
         Objects.requireNonNull(sum, "sum");
+        if (sum.signum() <= 0) {
+            throw new IllegalArgumentException("A total of positive amounts is positive: " + sum);
+        }
         if (count < 1) {
             throw new IllegalArgumentException("A total is of at least one row");
         }

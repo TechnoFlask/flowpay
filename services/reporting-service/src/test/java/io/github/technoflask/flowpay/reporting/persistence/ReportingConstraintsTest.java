@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.reporting;
+package io.github.technoflask.flowpay.reporting.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

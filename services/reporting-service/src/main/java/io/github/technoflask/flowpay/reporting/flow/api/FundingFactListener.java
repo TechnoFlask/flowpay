@@ -1,10 +1,9 @@
 package io.github.technoflask.flowpay.reporting.flow.api;
 
+import io.github.technoflask.flowpay.contracts.events.wallet.FundingCompleted;
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
-import io.github.technoflask.flowpay.reporting.ConsumedFormats;
-import io.github.technoflask.flowpay.reporting.flow.api.ConsumedPayloads.FundingCompleted;
 import io.github.technoflask.flowpay.reporting.flow.domain.Flow;
 import io.github.technoflask.flowpay.reporting.flow.usecase.RecordFlowFact;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -34,19 +33,19 @@ public class FundingFactListener {
                 dispatchers
                         .builder()
                         .on(
-                                ConsumedPayloads.FUNDING_COMPLETED,
-                                ConsumedFormats.V1,
-                                FundingCompleted.class,
+                                FundingCompleted.TYPE,
+                                FundingCompletedPayload.VERSION,
+                                FundingCompletedPayload.class,
                                 this::onFundingCompleted)
                         .build();
     }
 
-    @KafkaListener(topics = "flowpay.wallet.wallet", groupId = CONSUMER_GROUP)
+    @KafkaListener(topics = FundingCompleted.TOPIC, groupId = CONSUMER_GROUP)
     public void onEvent(ConsumerRecord<String, String> record) {
         dispatcher.dispatch(record);
     }
 
-    private void onFundingCompleted(ConsumedEvent<FundingCompleted> event) {
+    private void onFundingCompleted(ConsumedEvent<FundingCompletedPayload> event) {
         recordFact.record(Facts.of(Flow.FUNDING, event));
     }
 }

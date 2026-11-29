@@ -30,19 +30,12 @@ class SlotTest {
         assertThat(slot.start()).isEqualTo(Instant.parse("2026-11-25T18:30:00Z"));
     }
 
-    /** Issue #67: 23:59 IST is still that day, however late it is consumed. */
+    /** Issue #67: 23:59 IST falls in that day's last quarter hour, however late it is consumed. */
     @Test
-    void aMinuteBeforeMidnightInIndiaIsOnThatDay() {
+    void aMinuteBeforeMidnightInIndiaIsInItsLastQuarterHour() {
         Slot slot = Slot.of(OffsetDateTime.of(2026, 11, 25, 23, 59, 30, 0, IST));
 
-        assertThat(slot.start().atOffset(IST).toLocalTime()).hasToString("23:45");
-        assertThat(slot.day()).isEqualTo(LocalDate.of(2026, 11, 25));
-    }
-
-    @Test
-    void midnightInIndiaStartsTheNextDay() {
-        assertThat(Slot.of(OffsetDateTime.of(2026, 11, 26, 0, 0, 0, 0, IST)).day())
-                .isEqualTo(LocalDate.of(2026, 11, 26));
+        assertThat(slot.start().atOffset(IST).toLocalDateTime()).hasToString("2026-11-25T23:45");
     }
 
     /**

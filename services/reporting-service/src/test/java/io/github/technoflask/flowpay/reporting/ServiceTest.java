@@ -11,8 +11,9 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * The service against the reporting database and Kafka, both laid out like compose's, with tokens
- * signed by {@link #tokens}, and the service's clock replaced by a {@link TestClock}. Every test
- * class extends it, so they share one application context.
+ * signed by {@link #tokens}, and the service's clock replaced by a {@link TestClock}. Test classes
+ * that add nothing to it share one application context; one that adds a bean or a spy gets its own
+ * ({@code AdminGateTest}, {@code ReadSummaryTest}).
  */
 @SpringBootTest(
         properties = {

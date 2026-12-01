@@ -10,34 +10,17 @@ import io.github.technoflask.flowpay.contracts.events.wallet.FundingDeclined;
 import io.github.technoflask.flowpay.contracts.events.wallet.TransferCompleted;
 import io.github.technoflask.flowpay.contracts.events.wallet.TransferDeclined;
 import io.github.technoflask.flowpay.contracts.events.wallet.WalletProvisioned;
-import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.function.Supplier;
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.clients.producer.KafkaProducer;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
-import org.apache.kafka.common.TopicPartition;
-import org.apache.kafka.common.header.Header;
-import org.apache.kafka.common.serialization.StringDeserializer;
-import org.apache.kafka.common.serialization.StringSerializer;
-import org.jspecify.annotations.Nullable;
-import org.springframework.util.function.SingletonSupplier;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Publishes Wallet's and payment's events the way Debezium's Outbox Event Router does: a plain
- * producer, the aggregate ID as key and CloudEvents headers. Payloads are built from the producers'
- * own contract records, so a renamed field breaks these tests as it would break production.
+ * Builds Wallet's and payment's events the way Debezium's Outbox Event Router publishes them: the
+ * aggregate ID as key and CloudEvents headers. Payloads are built from the producers' own contract
+ * records, so a renamed field breaks these tests as it would break production. {@link TestKafka}
+ * sends them.
  */
 public final class Events {
 
@@ -49,16 +32,6 @@ public final class Events {
     public static final String HANDLE = "lucky.comet.04217@flowpay";
 
     private static final JsonMapper CONTRACTS = JsonMapper.builder().build();
-
-    private static final Supplier<KafkaProducer<String, String>> PRODUCER =
-            SingletonSupplier.of(
-                    () ->
-                            new KafkaProducer<>(
-                                    Map.of(
-                                            ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
-                                            ServiceKafka.bootstrapServers()),
-                                    new StringSerializer(),
-                                    new StringSerializer()));
 
     private Events() {}
 
@@ -118,13 +91,16 @@ public final class Events {
 
     public static ProducerRecord<String, String> walletProvisioned(
             UUID wallet, UUID customer, UUID id, OffsetDateTime time) {
-        return event(
-                WALLET_TOPIC,
-                wallet,
-                id,
-                WalletProvisioned.TYPE,
-                time,
-                new WalletProvisioned(wallet, customer, HANDLE));
+        return walletProvisionedOn(
+                wallet, id, time, new WalletProvisioned(wallet, customer, HANDLE));
+    }
+
+    /**
+     * A WalletProvisioned under any key, so a test can put another Wallet's on the same partition.
+     */
+    public static ProducerRecord<String, String> walletProvisionedOn(
+            UUID key, UUID id, OffsetDateTime time, WalletProvisioned payload) {
+        return event(WALLET_TOPIC, key, id, WalletProvisioned.TYPE, time, payload);
     }
 
     public static ProducerRecord<String, String> transferCompleted(
@@ -212,48 +188,5 @@ public final class Events {
     /** Now, at the database's precision. */
     public static OffsetDateTime now() {
         return OffsetDateTime.now().truncatedTo(ChronoUnit.MICROS);
-    }
-
-    /** Sends the event and waits for the broker to have it. */
-    public static UUID send(ProducerRecord<String, String> record) {
-        try {
-            PRODUCER.get().send(record).get();
-        } catch (ExecutionException e) {
-            throw new IllegalStateException(e.getCause());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
-        return UUID.fromString(header(record.headers().lastHeader("ce_id")));
-    }
-
-    /** Whether the event is on the topic's dead-letter topic, reading all of it. */
-    public static boolean deadLettered(String topic, UUID event) {
-        String dlt = topic + ".DLT";
-        Map<String, Object> config =
-                Map.of(
-                        ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, ServiceKafka.bootstrapServers(),
-                        ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
-                        ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(config)) {
-            List<TopicPartition> partitions =
-                    consumer.partitionsFor(dlt).stream()
-                            .map(p -> new TopicPartition(dlt, p.partition()))
-                            .toList();
-            consumer.assign(partitions);
-            consumer.seekToBeginning(partitions);
-            Map<TopicPartition, Long> end = consumer.endOffsets(partitions);
-            List<ConsumerRecord<String, String>> records = new ArrayList<>();
-            while (partitions.stream().anyMatch(p -> consumer.position(p) < end.get(p))) {
-                consumer.poll(Duration.ofMillis(200)).forEach(records::add);
-            }
-            return records.stream()
-                    .anyMatch(
-                            r -> event.toString().equals(header(r.headers().lastHeader("ce_id"))));
-        }
-    }
-
-    private static @Nullable String header(@Nullable Header header) {
-        return header == null ? null : new String(header.value(), UTF_8);
     }
 }

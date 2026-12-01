@@ -38,8 +38,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * {@code GET /v1/admin/summary} (issue #69) over rows put straight into the projections by their
- * repositories: the listeners filling them are {@code FlowFactListenerTest}'s and {@code
- * StockListenerTest}'s.
+ * repositories: each listener filling them has its own test.
  *
  * <p>Other tests share the database. Each test here stops the clock on its own day years from now,
  * which no other test's facts fall on. The dispute totals and the Wallet count are on no day, and

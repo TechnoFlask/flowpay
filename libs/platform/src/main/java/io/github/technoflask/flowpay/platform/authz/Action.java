@@ -23,7 +23,10 @@ public enum Action {
     RETRY_TOP_UP_REFUND(TopUpResource.class, TopUpPolicies::retryRefund),
 
     /** Retry, or skip as settled by hand, a dispute's money step held for an operator. */
-    DECIDE_DISPUTE_MONEY_STEP(DisputeResource.class, DisputePolicies::decideMoneyStep);
+    DECIDE_DISPUTE_MONEY_STEP(DisputeResource.class, DisputePolicies::decideMoneyStep),
+
+    /** Read the admin summary's totals: {@code admin} only. */
+    VIEW_SUMMARY(SummaryResource.class, SummaryPolicies::view);
 
     private final Class<? extends Resource> resourceType;
     private final Policy policy;

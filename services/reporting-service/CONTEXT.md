@@ -9,7 +9,7 @@ FlowPay staff who read the reporting dashboards. A Keycloak realm role beside `o
 _Avoid_: Superuser, Operator (that is `ops`)
 
 **Projection**:
-A table this service fills from events, shaped for one dashboard question. Rebuilt by replaying its events, as far back as topic retention reaches.
+A table this service fills from events, shaped for one dashboard question. Rebuilt by replaying its events, as far back as topic retention reaches (`docs/schema.md` has the steps; resetting offsets alone isn't enough).
 _Avoid_: Replica (a replica copies another service's rows; a projection keeps only what is shown)
 
 **Fact**:

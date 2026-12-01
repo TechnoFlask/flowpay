@@ -1,6 +1,6 @@
 # Every service validates Keycloak access tokens itself; the Customer ID is the token's `sub`
 
-Identity (registration, login, credentials) belongs to Keycloak, realm `flowpay`. Each service is an OAuth2 resource server. It validates every request's bearer JWT on its own: signature against the realm's JWKS, issuer, and expiry. No component in front of a service is a security boundary, including the gateway planned for M5. A request that reaches a service without a valid token is rejected there, even if it came through the gateway or from inside the network. The **Customer ID** is the token's `sub` claim: Keycloak's user ID, a UUID that never changes for the user's lifetime. Roles are Keycloak realm roles (`customer`, `ops`), read from the `realm_access.roles` claim.
+Identity (registration, login, credentials) belongs to Keycloak, realm `flowpay`. Each service is an OAuth2 resource server. It validates every request's bearer JWT on its own: signature against the realm's JWKS, issuer, and expiry. No component in front of a service is a security boundary, including the gateway planned for M5. A request that reaches a service without a valid token is rejected there, even if it came through the gateway or from inside the network. The **Customer ID** is the token's `sub` claim: Keycloak's user ID, a UUID that never changes for the user's lifetime. Roles are Keycloak realm roles (`customer`, and the staff roles `ops` and `admin`, ADR-0010), read from the `realm_access.roles` claim.
 
 ## Considered Options
 

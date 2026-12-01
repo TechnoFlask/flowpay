@@ -4,6 +4,7 @@ import static io.github.technoflask.flowpay.reporting.shared.ConsumedFormats.AMO
 import static io.github.technoflask.flowpay.reporting.shared.ConsumedFormats.CURRENCY;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -17,7 +18,7 @@ import jakarta.validation.constraints.Size;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 record DisputeChangedPayload(
-        @NotNull @Size(min = 1, max = 255) String disputeId,
+        @NotBlank @Size(max = 255) String disputeId,
         @NotNull @Pattern(regexp = AMOUNT) String amount,
         @NotNull @Pattern(regexp = CURRENCY) String currency) {
 

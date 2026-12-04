@@ -63,6 +63,10 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: docker,e2e
       NOTIFICATION_APP_PASSWORD: ${NOTIFICATION_APP_PASSWORD:?}
+    depends_on:
+      <<: *service-depends
+      migrate-notification:
+        condition: service_completed_successfully
     ports:
       - "8083:8083"
 

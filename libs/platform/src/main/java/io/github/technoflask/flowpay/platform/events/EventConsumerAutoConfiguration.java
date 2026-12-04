@@ -32,14 +32,15 @@ import tools.jackson.databind.json.JsonMapper;
  * Event consumers (ADR-0002, ADR-0011): error handling for every {@code @KafkaListener}, and, for
  * services with a database, the inbox and {@link EventDispatchers}.
  *
- * <p>A failing record is retried in place, blocking its partition so the events of one aggregate
- * stay in order: {@code flowpay.kafka.retry.attempts} attempts in all (default 5), backing off
- * exponentially from {@code initial-interval} (1s) by {@code multiplier} (2) up to {@code
- * max-interval} (10s). It then goes to {@code <topic>.DLT}, with Spring Kafka's {@code kafka_dlt-*}
- * headers saying why, and the partition moves on. {@link NonRetryableEventException} and Spring
- * Kafka's own fatal exceptions skip the retries. A database failure reaches this handler without
- * its message, and a Validation gap or Invariant breach skips the retries too ({@code
- * EventFailures}, ADR-0007).
+ * <p>A failing record is retried in place, so the events of one aggregate stay in order: {@code
+ * flowpay.kafka.retry.attempts} attempts in all (default 5), backing off exponentially from {@code
+ * initial-interval} (1s) by {@code multiplier} (2) up to {@code max-interval} (10s). The backoff
+ * holds up every partition its consumer thread reads; with no {@code concurrency} set, that is
+ * every topic of the {@code @KafkaListener}. The record then goes to {@code <topic>.DLT}, with
+ * Spring Kafka's {@code kafka_dlt-*} headers saying why, and the thread moves on. {@link
+ * NonRetryableEventException} and Spring Kafka's own fatal exceptions skip the retries. A database
+ * failure reaches this handler without its message, and a Validation gap or Invariant breach skips
+ * the retries too ({@code EventFailures}, ADR-0007).
  *
  * <p>The inbox purge runs when {@code flowpay.inbox.retention} is set, every {@code
  * flowpay.inbox.purge-interval} (default 5h), first a minute after start.

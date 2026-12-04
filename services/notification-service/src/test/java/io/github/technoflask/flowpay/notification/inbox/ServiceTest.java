@@ -8,8 +8,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * The service against the notification database and Kafka, both laid out like compose's. Every test
- * class extends it, so they share one application context.
+ * The service against the notification database and Kafka, both laid out like compose's. Test
+ * classes that add nothing to it share one application context; one that adds a bean gets its own
+ * ({@code TransferTraceTest}).
  */
 @SpringBootTest(
         properties = {

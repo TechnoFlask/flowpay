@@ -19,8 +19,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Repository;
 
 /**
- * The {@code notification} table: every Customer's Inbox. Constraint categories (ADR-0007) are
- * registered in {@code docs/schema.md}:
+ * The {@code notification} table: every Customer's Inbox. Its constraints (ADR-0007) are registered
+ * in {@code NotificationConstraints}:
  *
  * <ul>
  *   <li>{@code uq_notification_source_event_recipient} is Expected and never raised: {@link
@@ -62,7 +62,8 @@ public class NotificationRepository {
 
     /**
      * The Customer's Notifications older than the cursor, newest first, served by {@code
-     * ix_notification_recipient_id}.
+     * ix_notification_recipient_id}. Newest is the last to arrive, by ID, not the latest event: a
+     * late one shows at the top, unread, with its old time.
      *
      * @param before the cursor: a Notification ID, or {@code null} for the newest
      */

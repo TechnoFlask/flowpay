@@ -5,9 +5,9 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * An amount as a Notification shows it. Notification's own reading of the decimal strings that
- * events carry (ADR-0004); it shares no Money type with wallet-service (contexts share event
- * contracts only).
+ * An amount as a Notification shows it: a tolerant reading of the decimal strings that events carry
+ * (ADR-0004). It only displays, so it takes any ISO currency; {@code libs/money}'s {@code Money}
+ * knows FlowPay's own, and would refuse an event in a new one.
  *
  * <p>INR is shown the Indian way: {@code ₹1,50,000.00}, the last three digits grouped, then pairs.
  * Any other currency as {@code 1500.00 XYZ}, so a new currency renders before it gets a symbol.

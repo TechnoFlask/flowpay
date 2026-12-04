@@ -7,7 +7,7 @@ docker compose -f infra/compose.yaml up -d --wait
 
 | Service | Host address | Notes |
 |---|---|---|
-| Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`, `reporting`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `reporting`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |
+| Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`, `reporting`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `notification` or `reporting`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |
 | Kafka (KRaft) | `localhost:9094` | `kafka:9092` inside the compose network |
 | Kafka Connect + Debezium | `http://localhost:9083` | Connectors `kyc-outbox`, `wallet-outbox`, `payment-outbox` |
 | Temporal | `127.0.0.1:7233` (gRPC) | `temporal:7233` inside the compose network; namespace `default`. Loopback only: clients are not authenticated |
@@ -59,7 +59,7 @@ A service consumes with a `@KafkaListener` that hands each record to an `EventDi
 - A `ce_type` the dispatcher has no handler for is skipped: a topic carries every event of its aggregate.
 - Otherwise the event is recorded in the service's `inbox` under the listener's consumer group, and the handler runs, in one transaction. A duplicate (redelivery, re-emit, re-drive) finds its inbox row and is skipped.
 - Bad CloudEvents headers, an unknown `ce_eventversion` of a handled type, and a payload that does not deserialize or validate go to `<topic>.DLT` at once.
-- Any other failure is retried in place, 5 attempts in all with backoff from 1s to 10s, then goes to the DLT. Retries block the partition, so one aggregate's events stay in order; the partition moves on once the record is dead-lettered.
+- Any other failure is retried in place, 5 attempts in all with backoff from 1s to 10s, then goes to the DLT. Retries keep one aggregate's events in order; until the record is dead-lettered they hold up every partition the listener's consumer thread reads.
 
 Each consumed record gets a consumer span that continues the producer's trace from `traceparent`.
 

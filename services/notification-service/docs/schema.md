@@ -1,4 +1,4 @@
-# Notification: M1 schema
+# Notification: schema
 
 Designed in the #6 schema session (2026-11-06) from issue #12. The migration is [V1__notification.sql](../src/main/resources/db/migration/V1__notification.sql).
 
@@ -9,15 +9,17 @@ Designed in the #6 schema session (2026-11-06) from issue #12. The migration is 
 
 Notification publishes no events, so there is no `outbox` and no publication.
 
-The `body` is rendered from the event type's text-block template when the event is processed and stored, so a later template change never rewrites what a Customer was told. It never holds PII. `type` is checked against the M1 event types; each milestone that adds an event adds it to `ck_notification_type` in its own migration.
+The `body` is rendered from the event type's text-block template when the event is processed and stored, so a later template change never rewrites what a Customer was told. It never holds PII from FlowPay's side; a Transfer's note is the sender's own text, shown as written. `type` is checked against the M1 event types; each milestone that adds an event adds it to `ck_notification_type` in its own migration.
 
 ## Reads and writes
 
 - **Consume an event:** in one transaction, `INSERT INTO inbox … ON CONFLICT (consumer_group, event_id) DO NOTHING`. 0 rows means it was processed: commit and stop. Otherwise `INSERT INTO notification … ON CONFLICT (source_event_id, recipient_customer_id) DO NOTHING`.
-- **`GET /v1/notifications`:** `WHERE recipient_customer_id = :sub [AND id < :cursor] ORDER BY id DESC LIMIT :n`, served by `ix_notification_recipient_id`. The id is a UUIDv7, so id order is creation order and the cursor is the last id on the page.
+- **`GET /v1/notifications`:** `WHERE recipient_customer_id = :sub [AND id < :cursor] ORDER BY id DESC LIMIT :n`, served by `ix_notification_recipient_id`. The id is a UUIDv7, so id order is arrival order and the cursor is the last id on the page. Arrival order, not `occurred_at`: a late or replayed event's Notification shows at the top, unread, with its old time.
 - **`POST /v1/notifications/{id}/read`:** `UPDATE notification SET read_at = coalesce(read_at, now()) WHERE id = :id AND recipient_customer_id = :sub`. 1 row means done, including already read (idempotent). 0 rows means it doesn't exist or isn't theirs: 404 either way.
 
 ## Constraint registry (ADR-0007)
+
+Declared in `NotificationConstraints`; `NotificationConstraintsTest` checks that it lists every constraint in the schema.
 
 No client input reaches these tables: Notifications come from events, and marking one read sets only `read_at`. So there are no Validation gaps.
 
@@ -30,14 +32,26 @@ No client input reaches these tables: Notifications come from events, and markin
 
 ## Grants
 
-| Table | `notification_app` | `notification_debezium` |
-|---|---|---|
-| `notification` | SELECT, INSERT, UPDATE (`read_at`) | — |
-| `inbox` | SELECT, INSERT, DELETE | — |
+| Table | `notification_app` |
+|---|---|
+| `notification` | SELECT, INSERT, UPDATE (`read_at`) |
+| `inbox` | SELECT, INSERT, DELETE |
+
+There is no `notification_debezium` role, since nothing is published. V1's comment names one; it is left as is (checksums).
 
 ## Events consumed
 
-One listener, consumer group `notification-service.notify-customer`, on `flowpay.kyc.application`, `flowpay.wallet.wallet` and `flowpay.wallet.transfer`. Other types on those topics are skipped ([ADR-0011](../../../docs/adr/0011-event-visibility-and-skipping-unhandled-types.md)). The recipient is the payload's `customerId`, and `occurred_at` is `ce_time`. An event without a valid `ce_time` goes to the DLT.
+One listener per topic, each with its own consumer group, so a failing event's retries hold up its own topic alone:
+
+| Listener | Topic | Consumer group |
+|---|---|---|
+| `KycListener` | `flowpay.kyc.application` | `notification-service.notify-kyc` |
+| `WalletListener` | `flowpay.wallet.wallet` | `notification-service.notify-wallet` |
+| `TransferListener` | `flowpay.wallet.transfer` | `notification-service.notify-transfer` |
+
+Other types on those topics are skipped ([ADR-0011](../../../docs/adr/0011-event-visibility-and-skipping-unhandled-types.md)). The recipient is the payload's `customerId`, and `occurred_at` is `ce_time`. An event without a valid `ce_time` goes to the DLT.
+
+Payloads are read tolerantly: a Handle only has to be there (at most 255 characters), and any ISO currency is shown. An INR amount must have exactly two decimals, or the event goes to the DLT.
 
 | Event | `type` | Body (one text-block template each) |
 |---|---|---|

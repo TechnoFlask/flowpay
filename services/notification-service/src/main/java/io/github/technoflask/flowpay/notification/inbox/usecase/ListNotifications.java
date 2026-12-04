@@ -8,7 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
-/** A page of the Customer's Inbox, newest first. A read-only view (ADR-0005). */
+/** A page of the Customer's Inbox, newest first by arrival. A read-only view (ADR-0005). */
 @Service
 @RequiredArgsConstructor
 public class ListNotifications {

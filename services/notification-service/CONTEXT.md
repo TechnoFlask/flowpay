@@ -9,4 +9,4 @@ An in-app message telling a Customer that something about their money or KYC has
 _Avoid_: Alert, message
 
 **Inbox**:
-A Customer's list of Notifications, each marked read or unread.
+A Customer's list of Notifications, each marked read or unread, the last to arrive first. Not the `inbox` table, which is the platform's list of processed events.

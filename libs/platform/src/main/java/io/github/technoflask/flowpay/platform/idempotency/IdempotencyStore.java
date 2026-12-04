@@ -73,7 +73,9 @@ final class IdempotencyStore {
                         .set(REQUEST_HASH, requestHash)
                         .set(CREATED_AT, now)
                         .set(EXPIRES_AT, now.plus(ttl))
-                        .onConflictDoNothing()
+                        // Named, so no other constraint's violation is swallowed.
+                        .onConflict(CUSTOMER_ID, KEY)
+                        .doNothing()
                         .execute()
                 == 1;
     }

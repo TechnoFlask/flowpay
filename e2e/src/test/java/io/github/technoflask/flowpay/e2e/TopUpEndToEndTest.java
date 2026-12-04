@@ -5,6 +5,7 @@ import static io.github.technoflask.flowpay.e2e.TopUps.funding;
 import static io.github.technoflask.flowpay.e2e.TopUps.paidEvent;
 import static io.github.technoflask.flowpay.e2e.TopUps.read;
 import static io.github.technoflask.flowpay.e2e.TopUps.start;
+import static io.github.technoflask.flowpay.e2e.Wallets.handle;
 import static io.github.technoflask.flowpay.e2e.Wallets.mainBalance;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -19,8 +20,8 @@ import tools.jackson.databind.JsonNode;
  * Card top-ups across the real services (#56, S-25.4, S-25.6): payment-service and wallet-service
  * in containers, a real Temporal server between them, Postgres, Kafka, Debezium, Keycloak and
  * notification-service; only Stripe is fake (WireMock behind the real Stripe SDK, and webhooks the
- * test signs). What the per-service tests can't show: the services, the workflow engine and the
- * Stripe adapter working together.
+ * test signs). The paid one also reaches the Customer's Inbox. What the per-service tests can't
+ * show: the services, the workflow engine and the Stripe adapter working together.
  */
 @ExtendWith(Stack.class)
 class TopUpEndToEndTest {
@@ -41,6 +42,12 @@ class TopUpEndToEndTest {
 
         assertThat(funding(asha, topUp).get("status").asString()).isEqualTo("COMPLETED");
         assertThat(mainBalance(asha)).isEqualByComparingTo(before.add(new BigDecimal("100.00")));
+        // Every Notification so far, and the Funding's only once.
+        Inbox.awaitExactly(
+                asha,
+                "Your identity is verified. We're setting up your FlowPay Wallet now.",
+                "Your Wallet is ready. Your Handle is " + handle(asha) + ": share it to get paid.",
+                "₹100.00 was added to your Wallet.");
     }
 
     /**

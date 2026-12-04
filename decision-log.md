@@ -1778,6 +1778,125 @@ Also found: `SummaryApiTest` already tests IST midnight through the real query (
 
 **Next:** reporting's walkthrough is done (top level, flow, stock, summary). Then build the S-31 to S-34 batch, with the S-32.8 impact analysis (you) first.
 
+## S-35. Walkthrough: notification-service (2026-11-30)
+
+The next walkthrough segment: simplest services first (you), so notification, then kyc, then wallet and payment; S-30 waits with payment. **Built** (I-39).
+
+**S-35.1 notification-service keeps its own `Amount`; it doesn't move to `Money`.** I-13.13 stands: `Amount` only displays, takes any ISO currency (tolerant reader) and refuses negatives.
+- Rejected: `libs/money`'s `Money`, whose `Currency` enum is INR only, so a new currency would dead-letter its events.
+- Against S-31.5 (reporting: INR only): reporting stores and sums amounts, notification only prints them (Claude's reading).
+- Cost: `Amount` keeps the scale that arrives, and the payload regex allows 0 to 4 decimals, so `500.5` would show as ₹500.5. Wallet's amounts have two decimals, so it shouldn't show up today.
+- Who: you.
+
+**S-35.2 `NewNotification`'s factories move to their own class.** The record keeps its name and only its data and checks. Its factories were about 170 of 211 lines.
+- Rejected: keep them as static factory methods on the record (the usual Java convention).
+- **It lives in `api` as `Notifications`, mapping consumed events like reporting's `Facts` and `Disputes` (S-33.1).** The listener's handlers stop unpacking payloads; `TransferCompleted` gets two methods, sent and received. The message wording stays in `domain`.
+- Rejected (place): `domain`, taking loose values; the listener would still unpack every payload.
+- Cost: `NotificationTemplates` becomes public, and `api` decides which event produces which message.
+- Who: you (own class, `api`); Claude (the name).
+
+**S-35.3 Small domain fixes.** `Amount`'s Javadoc gives the tolerant reader as its reason, not "contexts share no Money type" (stale since I-13.13). `note` and `reason` become `@Nullable`, payload records included. The `disputeHold` helper goes. The record and its factories take the two UUIDs in one order.
+- Who: Claude (you: no objection).
+
+**Consuming segment (2026-11-30):**
+
+**S-35.4 One listener per topic, not one for all three.** `KycListener` (2 event types), `WalletListener` (6) and `TransferListener` (2), each with its own dispatcher and consumer group: `notification-service.notify-kyc`, `.notify-wallet`, `.notify-transfer`.
+- Why: segmented code, one job per class (you). Also, with no `concurrency` set, the one listener has one thread, so a failing Transfer event's backoff (1+2+4+8 s) holds up KYC and Wallet notifications too (from Spring Kafka's defaults; not run).
+- Rejected: keep one listener (Claude's pick): one purpose, fewer parts, nothing to rebuild per topic (reporting's reason, S-29.15), a late notification harms nobody, and the likeliest cause of retries, the database, stops all three threads anyway.
+- Rejected: a listener per event type: it would read whole topics to skip most of them, and lose the order between types on a topic.
+- Cost: three dispatchers and three groups to watch; a failing event still delays the rest of its own topic. New groups start at the oldest event (up to 7 days): the unique key on event and recipient stops repeats, but the inbox doesn't (its key includes the group), and an event skipped the first time could notify late. Nothing is deployed, so only the local stack sees it.
+- With it: `docs/schema.md`'s "One listener, consumer group …" changes, and the platform Javadoc that says a retry blocks only "its partition" is corrected.
+- Who: you (split); Claude (class and group names).
+
+**S-35.5 A Handle is only checked for being there: `@NotBlank` and at most 255 characters.** The copy of wallet-service's format (`^[a-z0-9.]{3,32}@flowpay$`) goes.
+- Why: notification only prints the Handle, and wallet-service already enforces its format. With the copy, a looser format at wallet-service would dead-letter every event carrying a new Handle here. `reason`, `note` and the currency are read tolerantly already.
+- Rejected: keep the strict check (a malformed Handle is caught before a customer sees it).
+- Cost: a malformed Handle from wallet-service would be printed as it came.
+- With it: the malformed-Handle DLT test uses a blank one, a test shows that a Handle in an unfamiliar format still notifies, and the `ConsumedPayloads` Javadoc's "a Handle that is not one is a poison event" goes.
+- Who: you (loosen); Claude (255, the tests).
+
+**S-35.6 An INR amount must have exactly two decimals, checked in the payload records.** Anything else goes to the DLT. Other currencies keep 0 to 4 decimals (S-35.1), since some have none or three.
+- Why: `₹500.1234` would mean money had gone wrong upstream, and the customer would be shown it; a Handle in a new format is a reasonable change (S-35.5), this is not. wallet-service's `Money` always writes two, so it can't happen today.
+- Rejected: keep 0 to 4 for INR (every event notifies, an odd amount reaches the customer and nobody is alerted).
+- Cost: a producer's wrong scale means no notification until it's fixed and replayed. Stricter than reporting's "at most 2" (S-31.5), which only sums.
+- Unchanged: zero is still accepted, unlike in reporting.
+- With it: S-35.1's cost (₹500.5) is closed for events; `Amount` itself still keeps the scale it is given. A test: an INR amount with another scale goes to the DLT.
+- Who: you.
+
+**S-35.7 The redelivery test proves the inbox alone.** It sends one event id twice, the second time with a different customer: the unique key (event + recipient) lets that through, the inbox (event id) doesn't. The unique key already has its own test (`NotificationRepositoryTest`).
+- Why: with the same customer twice, either guard alone kept it green.
+- Rejected: leave it; check for the inbox row (Claude's first idea: a row proves a write, not that the second delivery was skipped).
+- The inbox mechanism itself is tested in kyc-service's `EventConsumerTest` (`anEventDeliveredTwiceHasItsSideEffectOnce`), so this proves notification's listeners go through it.
+- Who: you (change it); Claude (how).
+
+**S-35.8 The missing-`ce_time` check moves to the platform, as a method on `ConsumedEvent` (`requiredTime()`).** (Built with S-36, I-38; notification's `occurredAt` still to go.) It returns the time or throws `NonRetryableEventException`, so the event goes to the DLT. `time()` stays nullable for handlers that don't need it.
+- Why: notification's `occurredAt` and reporting's `Facts` hold the same rule with the same message.
+- Rejected: a copy per service (no edit outside notification, but every later service that needs the time copies it again).
+- Cost: `libs/platform` and reporting's `Facts` change in notification's batch.
+- Who: you (platform); Claude (the name).
+
+**Storage and endpoints segment (2026-11-30):**
+
+**S-35.9 The Inbox stays in arrival order (the Notification's id), not event time.** The Javadoc and `docs/schema.md` say so.
+- Why: an inbox shows new messages first, and `occurredAt` is there to see. A replayed event then appears at the top, unread, with its old time.
+- Rejected: sort by `occurred_at`: a late one lands deep in the list and may never be seen, and it needs a new index and a cursor of time and id.
+- Cost: messages can show out of event order. S-35.4's split makes that a little likelier ("Wallet ready" before "identity verified" while the KYC listener retries).
+- Who: you.
+
+**S-35.10 Small storage and endpoint fixes.** `MarkNotificationReadController`'s `@ExceptionHandler` (the only one in a controller) moves to an exception handler (named and scoped in S-35.13). `NotificationConstraints` is added in a service-level `persistence` package (S-31.6; it was missing, an ADR-0007 gap). `NotificationResponse.Page` gets an `of(...)`. `docs/schema.md` loses "M1" from its title, and its "never holds PII" admits the Transfer note. Whether the note should be stored at all (R12) waits for wallet, where it starts.
+- Who: Claude (you: no objection).
+
+**Tests, docs and e2e segment (2026-11-30):**
+
+**S-35.11 The e2e suite checks Notifications.** After a successful top-up, the Customer's Inbox has the "Wallet is ready" and the "was added to your Wallet" Notifications. notification-service also waits for `migrate-notification` (R19's e2e half).
+- Why: no e2e test looked at anything notification does, so it could stop notifying and e2e would stay green. It's the only automated place with the real producers, Debezium and notification together; the service's own tests publish their own events.
+- Rejected: only fix the wiring (e2e stays about money, Bruno covers Notifications by hand).
+- Cost: a few seconds, and e2e now fails when notification does.
+- Who: you.
+
+**S-35.12 Small test and docs fixes.** All ten event builders in the tests use the producers' contract records (the KYC, Wallet and Funding ones were hand-written JSON, so a renamed field went unnoticed). `Events` splits into building and talking to Kafka, and the listener test into three. `NotificationConstraintsTest` is added. `ServiceTest`'s "share one application context" is corrected (`TransferTraceTest` gets its own). The unused `notification_debezium` role leaves the local setup; existing databases keep it, and V1's comment stays (Flyway checksum). `schema.md` gets the three listeners; `CONTEXT.md` says the Inbox isn't the platform's `inbox` table.
+- The review's "`CONTEXT.md` uses Inbox for two things" was wrong: only the code does (package and table).
+- Who: Claude (you: no objection).
+
+**While reading the code (2026-11-30):**
+
+**S-35.13 One controller per resource; use cases stay split.** `ListNotificationsController` and `MarkNotificationReadController` become one `NotificationController` (`@RequestMapping("/v1/notifications")`, two endpoints, two use cases injected). Its errors go to `NotificationExceptionHandler`, a `@RestControllerAdvice(assignableTypes = NotificationController.class)` at `HIGHEST_PRECEDENCE` (I-14.8). Paths and answers don't change.
+- Why (the user): "I have seen split use cases, that's our thing, but split controller? for one endpoint each?" And exception handling never sits in a controller.
+- The two controllers followed no decision; every other service groups a resource's endpoints (`TransferController`, `TopUpController`, `KycApplicationController`). A controller split stays right where the caller or the error answers differ (ops, webhooks).
+- Also found: payment's `ManualSettlementController` and `RefundRetryController` (one endpoint each, same ops path prefix, one shared handler) have the same shape, while `DisputeOpsController` holds both of its endpoints. Left for the payment walkthrough.
+- Who: you (the split and the in-controller handler); Claude (names).
+
+**S-35.14 An insert that skips or updates on a duplicate always names the key that may collide: by constraint (`onConflictOnConstraint(Keys.…)`) where a generated one exists, otherwise by columns (`onConflict(…)`). No bare `onConflictDoNothing()`. Every insert is jOOQ's `insertInto`: `.set(COLUMN, value)`, or columns and `.values(...)` for several rows in one statement (the Postings).** (2026-12-01)
+- How it came up: the user felt the inserts differed between repositories. All 24 production inserts already use `insertInto` (23 with `.set`); the conflict clause is what differs: 8 have none, 5 name the constraint, 5 name columns, 6 name nothing.
+- Why: the bare form ignores a clash on any unique key. All six bare tables have only their primary key, so it's no bug today, but a unique key added later would have its violations silently taken as "already there".
+- Columns where there's no constraint to name: kyc's one-open-application rule is a partial unique index, and the platform library has no generated table classes.
+- Build: `IdempotencyStore.claim` with the notification batch (`onConflict(CUSTOMER_ID, KEY)`); payment's five (`ReconciliationRepository` run and fee, `TopUpTraceRepository`, `PaymentEventLog`, payment's `DisputeRepository`) with payment's walkthrough, which also adds an ArchUnit rule against `onConflictDoNothing()` (it can't pass before they're fixed). Existing inserts that name columns where a constraint exists switch in their service's walkthrough.
+- Rejected: leaving it (safe until the next unique key). Raw SQL strings (no compile-time check of columns and types).
+- Cost: one line per insert; with a new unique key, a clash fails loudly.
+- Who: you (the rule, proposed by Claude); Claude (the build order and the ArchUnit check).
+
+**Walkthrough complete; built 2026-12-01 (I-39), committed as 040e628 and pushed 2026-12-04.** Then kyc, wallet, and payment with S-30. Reporting's leftovers went first (S-36).
+
+## S-36. Reporting follow-up, before notification is changed (2026-12-01)
+
+The user wanted reporting cleared first ("i would like to clear up the reporting service before modifying the notification service"), so it was rechecked against the whole-project review and S-35.
+
+**S-36.1 (R11) The admin summary gets its second guard: `Action.VIEW_SUMMARY`, an `admin`-only policy, enforced by `ReadSummary`.** Policy `SummaryPolicies.view` answers `REPORTING_ADMIN_ONLY`, as the path check does.
+- Why: ADR-0010 says admin endpoints are guarded twice exactly as `ops`'s, and every allowed staff request is logged. Reporting had only the path check, and the allowed-request record is written by the `Authorizer`, so an admin reading the summary left no authorization record.
+- **Corrects I-35.2** ("No use-case policy … as for `ops`"): the `ops` use cases do call `authorizer.enforce`.
+- Rejected: amending ADR-0010 to one check and no access record for admin.
+- Cost: `SummaryResource` carries nothing, because the policy reads only the role; one audit line per read.
+- Who: you (add it, proposed by Claude); Claude (names).
+
+**S-36.2 Small fixes with it.**
+- S-35.8's `ConsumedEvent.requiredTime()` is built here instead of with notification, since `Facts` needs it too.
+- The Wallet redelivery test sends the same event id with a different Wallet, so only the inbox can stop it (S-35.7's idea). Facts keep their test: their key is the event id, so the trick can't tell the guards apart.
+- Two claims get tests: the summary's one snapshot, and two updates of one dispute at once (review, Tier 8).
+- A dispute id of spaces is refused by the payload. It passed `@Size(min = 1)` and was then thrown out by `Dispute` as a retryable error, so it was retried before the DLT; `schema.md` already said "at once".
+- Docs: ADR-0014 and `CONTEXT.md` say how a rebuild works (the group's inbox rows go too), ADR-0009 lists `admin`, `ServiceTest`'s Javadoc.
+- `Events` splits into building and talking to Kafka, and the two listener tests into one per listener (as S-35.12).
+- Who: Claude (you: no objection).
+
 ---
 
 
@@ -3081,7 +3200,7 @@ The user delegated most of #35's design ("let you choose"), keeping two calls: o
 - Rejected: a `summary.persistence` reading the other packages' tables itself (two packages writing and reading one table's shape); `CurrencyTotal` in `summary.domain` (would make `flow` and `stock` depend on their reader).
 - Who: Claude.
 
-**I-35.2 Package `reporting.summary`: `domain` (`SummaryRange` with `endingAt(now, days)`, `dates()`, `from()`, `until()`; `DaySummary`; `Summary`), `usecase` (`ReadSummary`, transactional per S-29.28; the service's `Clock` bean, UTC), `api` (`SummaryController` at `Admin.PATH_PREFIX + "/summary"` with `@Min(1) @Max(31)`; `SummaryResponse` with `Day`, `Now`, `Disputes`, `Total`). No use-case policy: the admin edge gate is the only guard, as for `ops`.**
+**I-35.2 Package `reporting.summary`: `domain` (`SummaryRange` with `endingAt(now, days)`, `dates()`, `from()`, `until()`; `DaySummary`; `Summary`), `usecase` (`ReadSummary`, transactional per S-29.28; the service's `Clock` bean, UTC), `api` (`SummaryController` at `Admin.PATH_PREFIX + "/summary"` with `@Min(1) @Max(31)`; `SummaryResponse` with `Day`, `Now`, `Disputes`, `Total`). No use-case policy: the admin edge gate is the only guard, as for `ops`.** *(Wrong about `ops`, which has both; corrected by S-36.1: the use case enforces `VIEW_SUMMARY`.)*
 - Who: Claude.
 
 **I-35.3 Tests: `SummaryApiTest` (16, real Postgres, rows put straight into the projections: 7 days by default, oldest first, only today partial; `days=1`; `days=31`; a quiet day's empty lists; sums per India day and currency across 23:45/00:00 IST; facts before the range and after today left out; disputes per status and currency; the Wallet count; no ids in the body; 0, 32, −1 → 422 `VALIDATION_FAILED`; `seven`, `1.5` → 400; empty `days=` → 7; a Customer → 403 `REPORTING_ADMIN_ONLY`). A `TestClock` replaces the clock in every `ServiceTest`, so the context stays shared. Isolation from other tests' rows: each test stops the clock on its own day in 2031 and gives its disputes a currency only it uses; the Wallet count is checked as a difference. Not tested: the snapshot itself (it needs two transactions racing). Reporting: 68 tests.**
@@ -3135,7 +3254,7 @@ Verification so far:
 
 ## I-37. Reporting walkthrough batch (S-31 to S-34, branch `m4/reporting-walkthrough`, stacked on `m4/e2e`)
 
-**Built 2026-11-29, uncommitted.** Every reporting item of S-31 to S-34 except the ones outside the service (S-31.6's other three registries, S-32.5's other listeners, S-32.7 in wallet and payment).
+**Built 2026-11-29, committed as 051950e, pushed 2026-12-04.** Every reporting item of S-31 to S-34 except the ones outside the service (S-31.6's other three registries, S-32.5's other listeners, S-32.7 in wallet and payment).
 
 **I-37.1 Migrations rewritten in place (S-32.8):**
 - V2 is `flow_fact` with the flow code, the slot check, the amount check, the INR check (`ck_flow_fact_currency`) and the scale check (`ck_flow_fact_scale`, wallet's `CASE currency WHEN 'INR' …` form), plus `ix_flow_fact_flow_slot` and the grants.
@@ -3167,6 +3286,29 @@ Verification so far:
 **I-37.4 Docs:** `docs/schema.md` (tables, the flow code, the ADR-0004 checks, the index, the registry, grants, a note that `flow_fact` holds both flows so emptying it loses both). `CONTEXT.md` (the Fact's flow, Wallets keyed by Wallet id). **ADR-0014 amended 2026-11-29**: a Wallet row is keyed by its Wallet id; facts are rows in one table.
 
 **I-37.5 The local database:** the user's compose volume still has the old reporting schema, which Flyway will reject (checksums). Wiping only the `reporting` database (drop and recreate `public`, owned by `reporting_migrator`, `USAGE` to `reporting_app`), then running `migrate-reporting`, leaves the other services' data alone. **Done by the user, 2026-11-29:** V1–V3 applied to an empty schema; checked: `flow_fact`, `wallet(wallet_id)`, `dispute`, and `reporting_app` has SELECT and INSERT on `flow_fact`. The consumer groups still hold their offsets, so the old rows come back only if the groups are reset to earliest.
+- Who: Claude (build), on the user's decisions.
+
+## I-38. Reporting follow-up (S-36, branch `m4/reporting-walkthrough`)
+
+**Built 2026-12-01, committed as 3b0d120, pushed 2026-12-04.** No migration. `check` green: libs/platform 136 tests, reporting 81; every module's main and test code compiles. e2e green on a fresh stack, 2026-12-01: 10 of 10 in 3 min 31 s, both rebuild replays included (the user's local stack stopped for it and started again).
+- Platform: `Action.VIEW_SUMMARY`, `SummaryResource` (empty), `SummaryPolicies`, `ConsumedEvent.requiredTime()`.
+- Reporting: `ReadSummary` enforces before its first read; `Facts` uses `requiredTime()`; `DisputeChangedPayload`'s id is `@NotBlank @Size(max = 255)`.
+- Tests: `ReadSummaryTest` (refused, audited, one snapshot; it spies on `ReadStockTotals`, so it has its own context), `DisputeRaceTest` (waits until Postgres shows the second writer blocked), `SummaryPoliciesTest`, `ConsumedEventTest`. `Events` split into `Events` and `TestKafka`; `FlowFactListenerTest` into `FundingFactListenerTest` and `TransferFactListenerTest` (sharing `FactListenerTest`), `StockListenerTest` into `WalletListenerTest` and `DisputeListenerTest`.
+- **Each new guard was broken on purpose** (no `enforce`, default isolation, no `WHERE` in the dispute upsert, an inbox that never skips, the old id check) and its test failed. The first blank-id assertion checked the logs and passed anyway, since retries log nothing; it now reads the DLT record's cause header.
+- Who: Claude (build), on the user's decisions.
+
+## I-39. Notification walkthrough batch (S-35, branch `m4/notification-walkthrough`, stacked on `m4/reporting-walkthrough`)
+
+**Built 2026-12-01, committed as 040e628, pushed 2026-12-04.** Every item of S-35; no migration. The whole project's `check` is green: platform 136, kyc 245, wallet 410, notification 77, payment 250, reporting 81, money 14. e2e green on a fresh stack, 2026-12-01: 10 of 10 in 3 min 30 s, with the new Inbox check (the user's local stack stopped for it and started again).
+- Code: `KycListener`, `WalletListener`, `TransferListener`; eight `…Payload` records with `VERSION`; `Notifications` (one method per Notification, `requiredTime()` inside); `NewNotification` is data and checks only; `NotificationTemplates` public; `NotificationController` and `NotificationExceptionHandler`; `NotificationConstraints`; `NotificationResponse.Page.of`.
+- The INR scale needs amount and currency together, which a `@Pattern` can't see, so it's an `@AssertTrue` method on the payload: one on `CarriesAmount` (now its own file) for the single-amount payloads, two on `DisputeHoldPayload`, both calling `ConsumedFormats.hasCurrencyScale`. `ConsumedFormats` is package-private in `api`, since notification has one module (reporting's is in `shared` for its three).
+- The old factories' `requireNonNull`s on amounts and Handles went with them: the payload's validation refuses a missing one before `Notifications` sees it.
+- Platform: `IdempotencyStore.claim` names its key; the retry Javadoc (and `infra/README.md`, which said the same) now says a retry holds up every partition its thread reads.
+- Local setup: no `notification_debezium` in `.env.example`, compose or the init script. Existing databases and `.env` files keep theirs, unused.
+- Tests: `Events` / `TestKafka`; `KycListenerTest`, `WalletListenerTest`, `TransferListenerTest` on an abstract `ListenerTest`; `NotificationTemplatesTest` took the wording tests from `NewNotificationTest` and gained the declined Transfer's reasons, which had no test; `aLateNotificationOfAnOldEventIsStillOnTop` (S-35.9); `NotificationConstraintsTest` shares `ServiceTest`'s context.
+- e2e: `Inbox.awaitExactly` in `aPaidTopUpFundsTheWalletExactlyOnce`: the three Notifications, each once, though Stripe's event is sent twice. Stricter than S-35.11's "has the two".
+- **Each new guard was broken on purpose** (12 ways: blank, long and strict Handles, the INR scale off, off for one hold amount, on for every currency, order by event time, no exception handler, an unregistered constraint, a missing time taken as now, both Transfer Notifications to the sender, an inbox that never skips) and only the expected tests failed.
+- **Not tested:** that a failing topic no longer holds up the others (S-35.4's reason). It follows from the three groups and containers; nothing in the suite would notice them being merged again.
 - Who: Claude (build), on the user's decisions.
 
 ## Changelog
@@ -3259,3 +3401,8 @@ Verification so far:
 - 2026-11-29: walkthrough, reporting-service `summary`: S-34 added (`Clock` to `shared`, a test at the IST/UTC date split, USD dropped from the tests after S-31.5, `SummaryRange` owns the partial rule, dispute totals as an `EnumMap`). Reporting walkthrough complete. Not built.
 - 2026-11-29: S-32.8 impact analysed: V2 and V4 rewritten in place (local database wiped), `flow` as a hand-written `smallint` code, the key stays `event_id`, S-31.5's checks folded into V2; then the whole batch in place (S-31.5 and S-33.2 amended) and the flow code kept in persistence; the "DELETE instead of TRUNCATE" cost corrected (the rebuild never empties a table). Not built.
 - 2026-11-29: the S-31 to S-34 reporting batch built on `m4/reporting-walkthrough` (uncommitted): I-37. S-32.8 amended (encoding only); the dispute summary test checks growth since the INR check (I-37.3); `TOPIC` added to every contract record; ADR-0014 amended. e2e 10/10 green.
+- 2026-11-30: walkthrough, notification-service: S-35 added (own `Amount` kept, factories to `Notifications` in `api`, small domain fixes, one listener per topic, Handles read tolerantly, exactly two decimals for INR, the redelivery test proves the inbox alone, the event-time check in the platform, the Inbox in arrival order, e2e checks Notifications, small storage, endpoint, test and docs fixes; one `NotificationController` with its own exception handler). Walkthrough complete. Not built.
+- 2026-12-01: S-35.14 added: an insert that skips or updates on a duplicate names the key (platform's with the notification batch, payment's five and the ArchUnit rule with payment). Not built.
+- 2026-12-01: S-36 added and built (I-38): reporting's second admin guard and audit record (R11, corrects I-35.2), `requiredTime()` moved here from S-35's batch, the missing tests, and the rebuild docs (ADR-0014 and ADR-0009 amended).
+- 2026-12-01: the S-35 notification batch built on `m4/notification-walkthrough` (uncommitted): I-39. e2e 10/10 green.
+- 2026-12-04: reporting and notification walkthroughs closed. The notification batch committed as 040e628; `m4/reporting-walkthrough` (051950e, 3b0d120) and `m4/notification-walkthrough` pushed, no PRs. Next walkthrough: kyc.

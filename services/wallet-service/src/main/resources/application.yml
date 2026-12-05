@@ -3,14 +3,13 @@ spring:
     name: wallet-service
   config:
     import: classpath:flowpay-platform.yml
-  # ADR-0013. The Temporal Spring Boot starter builds the client and the worker; an @ActivityImpl
-  # bean under the discovery packages is registered on the task queue it names
-  # (WalletActivities.TASK_QUEUE for the top-up activities).
+  # ADR-0013. The Temporal Spring Boot starter builds the client and the worker; each @ActivityImpl
+  # bean is registered on the task queue it names (WalletActivities.TASK_QUEUE for the top-up and
+  # dispute activities). Wallet runs no workflows, so there are no workflow packages to scan.
   temporal:
     namespace: default
     workers-auto-discovery:
-      packages:
-        - io.github.technoflask.flowpay.wallet
+      register-activity-beans: true
 
 server:
   port: 8082

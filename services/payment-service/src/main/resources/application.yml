@@ -4,12 +4,14 @@ spring:
   config:
     import: classpath:flowpay-platform.yml
   # ADR-0013. The Temporal Spring Boot starter builds the client and this service's worker; any
-  # @WorkflowImpl or @ActivityImpl bean under the discovery packages is registered on it.
+  # @WorkflowImpl class under the workflow packages, and each @ActivityImpl bean, is registered on the
+  # task queue it names.
   temporal:
     namespace: default
     workers-auto-discovery:
-      packages:
+      workflow-packages:
         - io.github.technoflask.flowpay.payment
+      register-activity-beans: true
 
 server:
   port: 8084

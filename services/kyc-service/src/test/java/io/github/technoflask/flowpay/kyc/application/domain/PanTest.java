@@ -50,8 +50,8 @@ class PanTest {
     }
 
     @Test
-    void masksAllButTheDigitsAndTheCheckLetter() {
-        assertThat(Pan.parse("ABCPE1234F")).hasToString("Pan[XXXXX1234F]");
+    void showsNothingOfTheValue() {
+        assertThat(Pan.parse("ABCPE1234F")).hasToString("Pan[***]");
     }
 
     @Test

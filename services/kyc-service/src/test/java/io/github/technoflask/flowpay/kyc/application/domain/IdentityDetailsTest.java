@@ -19,10 +19,10 @@ class IdentityDetailsTest {
     @Test
     void toStringCarriesNoPii() {
         assertThat(details.toString())
-                .doesNotContain("Asha", "Verma", "1990", "05-17", "ABCPE")
+                .doesNotContain("Asha", "Verma", "1990", "05-17", "ABCPE", "1234F")
                 .isEqualTo(
                         "IdentityDetails[legalName=LegalName[A. V.],"
-                                + " dateOfBirth=DateOfBirth[****-**-**], pan=Pan[XXXXX1234F]]");
+                                + " dateOfBirth=DateOfBirth[****-**-**], pan=Pan[***]]");
     }
 
     @Test

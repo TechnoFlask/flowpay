@@ -33,9 +33,12 @@ public record Pan(String value) {
         return new Pan(raw.strip().toUpperCase(Locale.ROOT));
     }
 
-    /** Only the digits and the check letter, as on a masked card. */
+    /**
+     * Nothing of the value: most of a PAN is predictable, so even a partial one identifies a
+     * person.
+     */
     @Override
     public String toString() {
-        return "Pan[XXXXX" + value.substring(5) + "]";
+        return "Pan[***]";
     }
 }

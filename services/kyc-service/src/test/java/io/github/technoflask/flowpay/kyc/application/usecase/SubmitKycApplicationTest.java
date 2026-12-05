@@ -15,6 +15,7 @@ import io.github.technoflask.flowpay.kyc.application.domain.DateOfBirth;
 import io.github.technoflask.flowpay.kyc.application.domain.IdentityDetails;
 import io.github.technoflask.flowpay.kyc.application.domain.InvalidIdentityDetailException;
 import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
+import io.github.technoflask.flowpay.kyc.application.domain.KycHistory;
 import io.github.technoflask.flowpay.kyc.application.domain.KycStatus;
 import io.github.technoflask.flowpay.kyc.application.domain.LegalName;
 import io.github.technoflask.flowpay.kyc.application.domain.Pan;
@@ -79,7 +80,8 @@ class SubmitKycApplicationTest {
     }
 
     private SubmitKycApplication.Command command(String pan) {
-        return new SubmitKycApplication.Command(customer, "  Ananya   Verma ", DATE_OF_BIRTH, pan);
+        return new SubmitKycApplication.Command(
+                customer, "  Ananya   Verma ", DATE_OF_BIRTH.toString(), pan);
     }
 
     private KycApplication submitted(SubmitKycApplication.Result result) {
@@ -117,7 +119,8 @@ class SubmitKycApplicationTest {
         assertThat(application.customerId()).isEqualTo(customer);
         // Truncated to what the column keeps, so the response matches the row.
         assertThat(application.submittedAt()).isEqualTo(NOW_MICROS);
-        KycApplication stored = applications.latest(customer).orElseThrow();
+        KycApplication stored =
+                new KycHistory(applications.history(customer)).latest().orElseThrow();
         assertThat(stored.id()).isEqualTo(application.id());
         assertThat(stored.submittedAt()).isEqualTo(application.submittedAt());
     }
@@ -171,7 +174,7 @@ class SubmitKycApplicationTest {
     @Test
     void countsTheAgeOnTheDateInIndia() {
         // NOW is 9 November in UTC but already 10 November in India: 18 there, 17 in UTC.
-        LocalDate eighteenInIndia = LocalDate.of(2008, 11, 10);
+        String eighteenInIndia = "2008-11-10";
 
         submitted(
                 submit.handle(
@@ -181,7 +184,7 @@ class SubmitKycApplicationTest {
 
     @Test
     void rejectsInvalidDetailsAndWritesNothing() {
-        LocalDate seventeenInIndia = LocalDate.of(2008, 11, 11);
+        String seventeenInIndia = "2008-11-11";
 
         assertThatThrownBy(() -> submit.handle(command("ABCCE1234F")))
                 .isInstanceOfSatisfying(

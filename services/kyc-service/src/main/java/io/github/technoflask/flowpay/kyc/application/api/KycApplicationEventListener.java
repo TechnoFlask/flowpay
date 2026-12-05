@@ -16,11 +16,11 @@ import org.springframework.stereotype.Component;
 @Component
 class KycApplicationEventListener {
 
-    static final String TOPIC = "flowpay.kyc.application";
     static final String GROUP = "kyc-service.verify-application";
 
     private final EventDispatcher dispatcher;
 
+    /** Hand-written: the dispatcher is built here from the routes, not injected. */
     KycApplicationEventListener(EventDispatchers dispatchers, VerifyKycApplication verify) {
         this.dispatcher =
                 dispatchers
@@ -33,7 +33,7 @@ class KycApplicationEventListener {
                         .build();
     }
 
-    @KafkaListener(topics = TOPIC, groupId = GROUP)
+    @KafkaListener(topics = KycApplicationSubmitted.TOPIC, groupId = GROUP)
     void onEvent(ConsumerRecord<String, String> record) {
         dispatcher.dispatch(record);
     }

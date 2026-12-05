@@ -1,10 +1,7 @@
 package io.github.technoflask.flowpay.kyc.application.registry;
 
-import io.github.resilience4j.core.IntervalFunction;
 import io.github.resilience4j.retry.Retry;
-import io.github.resilience4j.retry.RetryConfig;
 import io.github.resilience4j.timelimiter.TimeLimiter;
-import io.github.resilience4j.timelimiter.TimeLimiterConfig;
 import io.github.technoflask.flowpay.kyc.application.domain.IdentityDetails;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
@@ -14,7 +11,8 @@ import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Wraps an {@link IdentityRegistry} in a timeout per call and a short retry. Only {@link
+ * Wraps an {@link IdentityRegistry} in a timeout per call and a short retry, both configured by the
+ * Resilience4j starter under the instance name {@link #NAME}. Only {@link
  * IdentityRegistryUnavailableException} (a timeout counts as one) is retried: an answer, a denial
  * included, is final, and any other failure propagates unchanged. When the attempts run out the
  * last {@code IdentityRegistryUnavailableException} propagates, and the Kafka error handler takes
@@ -26,34 +24,20 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public final class ResilientIdentityRegistry implements IdentityRegistry, AutoCloseable {
 
+    /** The Resilience4j instance name, under {@code resilience4j.retry/timelimiter.instances}. */
+    public static final String NAME = "identity-registry";
+
     private final IdentityRegistry delegate;
-    private final RegistryResilienceProperties properties;
-    private final TimeLimiter timeLimiter;
     private final Retry retry;
+    private final TimeLimiter timeLimiter;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
+    /** Hand-written: it subscribes the retry log. */
     public ResilientIdentityRegistry(
-            IdentityRegistry delegate, RegistryResilienceProperties properties) {
+            IdentityRegistry delegate, Retry retry, TimeLimiter timeLimiter) {
         this.delegate = delegate;
-        this.properties = properties;
-        this.timeLimiter =
-                TimeLimiter.of(
-                        "identity-registry",
-                        TimeLimiterConfig.custom()
-                                .timeoutDuration(properties.timeout())
-                                .cancelRunningFuture(true)
-                                .build());
-        this.retry =
-                Retry.of(
-                        "identity-registry",
-                        RetryConfig.custom()
-                                .maxAttempts(properties.maxAttempts())
-                                .intervalFunction(
-                                        IntervalFunction.ofExponentialBackoff(
-                                                properties.initialBackoff(),
-                                                properties.backoffMultiplier()))
-                                .retryExceptions(IdentityRegistryUnavailableException.class)
-                                .build());
+        this.retry = retry;
+        this.timeLimiter = timeLimiter;
         // The message only: identity details never reach an exception message.
         retry.getEventPublisher()
                 .onRetry(
@@ -76,16 +60,18 @@ public final class ResilientIdentityRegistry implements IdentityRegistry, AutoCl
                     () -> executor.submit(() -> delegate.check(details)));
         } catch (TimeoutException e) {
             throw new IdentityRegistryUnavailableException(
-                    "Identity Registry timed out after " + properties.timeout(), e);
+                    "Identity Registry timed out after "
+                            + timeLimiter.getTimeLimiterConfig().getTimeoutDuration(),
+                    e);
         } catch (ExecutionException e) {
             // A failed future always has a cause; the exception itself is only a fallback.
             throw unwrap(Objects.requireNonNullElse(e.getCause(), e));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IdentityRegistryUnavailableException("Identity Registry call interrupted", e);
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
             throw new IdentityRegistryUnavailableException("Identity Registry call failed", e);
         }
     }
@@ -107,6 +93,6 @@ public final class ResilientIdentityRegistry implements IdentityRegistry, AutoCl
 
     @Override
     public String toString() {
-        return "ResilientIdentityRegistry[" + delegate + ", " + properties + "]";
+        return "ResilientIdentityRegistry[" + delegate + "]";
     }
 }

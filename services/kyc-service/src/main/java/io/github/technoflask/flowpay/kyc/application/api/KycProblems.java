@@ -45,7 +45,7 @@ final class KycProblems {
      *
      * @param rule says what is wrong, never the value (it is PII)
      */
-    static ProblemDetail invalidField(String field, String rule) {
+    static ResponseEntity<ProblemDetail> invalidField(String field, String rule) {
         ProblemDetail problem =
                 Problems.of(
                         HttpStatus.UNPROCESSABLE_CONTENT,
@@ -53,7 +53,7 @@ final class KycProblems {
                         "The request is not valid.");
         problem.setProperty(
                 Problems.ERRORS, List.of(Violation.atPointer(Violation.pointerFor(field), rule)));
-        return problem;
+        return ResponseEntity.unprocessableContent().body(problem);
     }
 
     private static ResponseEntity<ProblemDetail> conflict(String code, String detail) {

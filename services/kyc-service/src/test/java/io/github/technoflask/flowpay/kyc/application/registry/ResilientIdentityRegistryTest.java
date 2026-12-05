@@ -3,6 +3,11 @@ package io.github.technoflask.flowpay.kyc.application.registry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.resilience4j.core.IntervalFunction;
+import io.github.resilience4j.retry.Retry;
+import io.github.resilience4j.retry.RetryConfig;
+import io.github.resilience4j.timelimiter.TimeLimiter;
+import io.github.resilience4j.timelimiter.TimeLimiterConfig;
 import io.github.technoflask.flowpay.kyc.application.domain.DateOfBirth;
 import io.github.technoflask.flowpay.kyc.application.domain.IdentityDetails;
 import io.github.technoflask.flowpay.kyc.application.domain.LegalName;
@@ -20,10 +25,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class ResilientIdentityRegistryTest {
-
-    /** Fast numbers, same shape as application.yml. */
-    private static final RegistryResilienceProperties RESILIENCE =
-            new RegistryResilienceProperties(Duration.ofMillis(200), 3, Duration.ofMillis(1), 2.0);
 
     private static final IdentityDetails DETAILS =
             new IdentityDetails(
@@ -111,19 +112,6 @@ class ResilientIdentityRegistryTest {
         assertThat(calls).hasValue(1);
     }
 
-    @Test
-    void propertiesNeedSensibleValues() {
-        Duration ms = Duration.ofMillis(1);
-        assertThatThrownBy(() -> new RegistryResilienceProperties(Duration.ZERO, 3, ms, 2.0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new RegistryResilienceProperties(ms, 0, ms, 2.0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new RegistryResilienceProperties(ms, 3, Duration.ZERO, 2.0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new RegistryResilienceProperties(ms, 3, ms, 0.5))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
     private RegistryAnswer down() {
         throw new IdentityRegistryUnavailableException("down");
     }
@@ -154,7 +142,26 @@ class ResilientIdentityRegistryTest {
         };
     }
 
+    /**
+     * application.yml's settings, with fast times; {@code KycServiceApplicationTest} checks those.
+     */
     private static ResilientIdentityRegistry resilient(IdentityRegistry delegate) {
-        return new ResilientIdentityRegistry(delegate, RESILIENCE);
+        return new ResilientIdentityRegistry(
+                delegate,
+                Retry.of(
+                        ResilientIdentityRegistry.NAME,
+                        RetryConfig.custom()
+                                .maxAttempts(3)
+                                .intervalFunction(
+                                        IntervalFunction.ofExponentialBackoff(
+                                                Duration.ofMillis(1), 2.0))
+                                .retryExceptions(IdentityRegistryUnavailableException.class)
+                                .build()),
+                TimeLimiter.of(
+                        ResilientIdentityRegistry.NAME,
+                        TimeLimiterConfig.custom()
+                                .timeoutDuration(Duration.ofMillis(200))
+                                .cancelRunningFuture(true)
+                                .build()));
     }
 }

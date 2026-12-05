@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import io.github.technoflask.flowpay.kyc.application.usecase.KycApplicationSubmitted;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
@@ -55,7 +56,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureTracing
 class OutboxRelayTest {
 
-    private static final String TOPIC = "flowpay.kyc.application";
+    private static final String TOPIC = KycApplicationSubmitted.TOPIC;
     private static final String CONNECTOR = "kyc-outbox";
     private static final double MEGABYTE = 1024 * 1024;
 

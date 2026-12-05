@@ -158,6 +158,16 @@ class KycHistoryTest {
     }
 
     @Test
+    void theLatestIsTheLastSubmittedWhateverTheOrder() {
+        KycApplication older = rejected(days(2));
+        KycApplication newest = submitted(minutes(5));
+
+        assertThat(history(newest, older).latest()).contains(newest);
+        assertThat(history(older, newest).latest()).contains(newest);
+        assertThat(history().latest()).isEmpty();
+    }
+
+    @Test
     void historyIsOneCustomers() {
         KycApplication other =
                 KycApplication.restore(

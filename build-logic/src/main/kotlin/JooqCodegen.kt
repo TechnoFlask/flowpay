@@ -5,6 +5,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.IgnoreEmptyDirectories
@@ -18,6 +19,7 @@ import org.gradle.api.tasks.TaskAction
 import org.jooq.codegen.GenerationTool
 import org.jooq.meta.jaxb.Configuration
 import org.jooq.meta.jaxb.Database
+import org.jooq.meta.jaxb.ForcedType
 import org.jooq.meta.jaxb.Generator
 import org.jooq.meta.jaxb.Target
 import org.postgresql.ds.PGSimpleDataSource
@@ -46,7 +48,24 @@ abstract class JooqCodegen : DefaultTask() {
 
     @get:Input abstract val packageName: Property<String>
 
+    /**
+     * Text columns stored by enum name, mapped to the Java enum: a column regex (as jOOQ matches
+     * it, e.g. `kyc_application\.status`) to the enum's class name. The enum is the service's own
+     * class, compiled with the generated code.
+     */
+    @get:Input abstract val enumColumns: MapProperty<String, String>
+
+    /**
+     * Every `timestamptz` column as `java.time.Instant` instead of `OffsetDateTime`.
+     * Opt-in per service until each one's walkthrough switches it on.
+     */
+    @get:Input abstract val instantTimestamps: Property<Boolean>
+
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    init {
+        instantTimestamps.convention(false)
+    }
 
     @TaskAction
     fun generate() {
@@ -104,6 +123,7 @@ abstract class JooqCodegen : DefaultTask() {
                                 .withName("org.jooq.meta.postgres.PostgresDatabase")
                                 .withInputSchema("public")
                                 .withExcludes("flyway_schema_history")
+                                .withForcedTypes(forcedTypes())
                         )
                         .withTarget(
                             Target()
@@ -114,5 +134,26 @@ abstract class JooqCodegen : DefaultTask() {
         dataSource.connection.use { connection ->
             GenerationTool().apply { setConnection(connection) }.run(configuration)
         }
+    }
+
+    private fun forcedTypes(): List<ForcedType> {
+        val enums =
+            enumColumns.get().map { (column, enumClass) ->
+                ForcedType()
+                    .withUserType(enumClass)
+                    .withEnumConverter(true)
+                    .withIncludeExpression(column)
+            }
+        val instants =
+            if (instantTimestamps.get()) {
+                listOf(
+                    ForcedType()
+                        .withName("INSTANT")
+                        .withIncludeTypes("(?i:timestamp\\ with\\ time\\ zone)")
+                )
+            } else {
+                emptyList()
+            }
+        return enums + instants
     }
 }

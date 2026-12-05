@@ -38,11 +38,17 @@ public final class KycApplication {
         this.status = Objects.requireNonNull(status, "status");
         this.submittedAt = Objects.requireNonNull(submittedAt, "submittedAt");
         // The table's CHECK constraints, so a bad row fails at load, not later.
-        if ((status == KycStatus.REJECTED) != (rejectionReason != null)) {
-            throw new IllegalStateException("A rejection reason goes with REJECTED only");
+        if (status == KycStatus.REJECTED && rejectionReason == null) {
+            throw new IllegalStateException("A rejected application needs a reason");
         }
-        if ((status == KycStatus.SUBMITTED) != (decidedAt == null)) {
-            throw new IllegalStateException("Only a decided application has decidedAt");
+        if (status != KycStatus.REJECTED && rejectionReason != null) {
+            throw new IllegalStateException("Only a rejected application has a reason");
+        }
+        if (status == KycStatus.SUBMITTED && decidedAt != null) {
+            throw new IllegalStateException("A submitted application has no decidedAt");
+        }
+        if (status != KycStatus.SUBMITTED && decidedAt == null) {
+            throw new IllegalStateException("A decided application needs decidedAt");
         }
         this.rejectionReason = rejectionReason;
         this.decidedAt = decidedAt;

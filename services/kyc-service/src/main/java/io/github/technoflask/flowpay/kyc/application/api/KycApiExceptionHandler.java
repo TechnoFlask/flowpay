@@ -19,7 +19,6 @@ class KycApiExceptionHandler {
     /** Not logged: a Customer's typo is not an error of the service. */
     @ExceptionHandler(InvalidIdentityDetailException.class)
     ResponseEntity<ProblemDetail> invalidIdentityDetail(InvalidIdentityDetailException ex) {
-        return ResponseEntity.unprocessableContent()
-                .body(KycProblems.invalidField(ex.field(), ex.rule()));
+        return KycProblems.invalidField(ex.field(), ex.rule());
     }
 }

@@ -2,7 +2,6 @@ package io.github.technoflask.flowpay.kyc.application.usecase;
 
 import io.github.technoflask.flowpay.kyc.application.domain.CooldownSchedule;
 import io.github.technoflask.flowpay.kyc.application.domain.SubmissionRules;
-import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,11 +18,5 @@ class KycUseCaseConfiguration {
         }
         return new SubmissionRules(
                 properties.reviewCap(), new CooldownSchedule(properties.cooldowns()));
-    }
-
-    /** UTC; the use cases convert to India's date where it matters. Tests replace it. */
-    @Bean
-    Clock clock() {
-        return Clock.systemUTC();
     }
 }

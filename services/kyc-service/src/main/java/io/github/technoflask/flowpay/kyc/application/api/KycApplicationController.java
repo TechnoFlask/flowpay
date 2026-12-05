@@ -8,8 +8,6 @@ import io.github.technoflask.flowpay.platform.CurrentCustomerId;
 import io.github.technoflask.flowpay.platform.Problems;
 import jakarta.validation.Valid;
 import java.time.Clock;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -44,20 +42,13 @@ class KycApplicationController {
     ResponseEntity<?> submit(
             @CurrentCustomerId UUID customerId,
             @Valid @RequestBody SubmitKycApplicationRequest request) {
-        LocalDate dateOfBirth;
-        try {
-            dateOfBirth = LocalDate.parse(request.dateOfBirth());
-        } catch (DateTimeParseException e) {
-            // Not chained or logged: the parser's message quotes the input.
-            return ResponseEntity.unprocessableContent()
-                    .body(
-                            KycProblems.invalidField(
-                                    "dateOfBirth", "must be a real date as yyyy-MM-dd"));
-        }
         SubmitKycApplication.Result result =
                 submit.handle(
                         new SubmitKycApplication.Command(
-                                customerId, request.legalName(), dateOfBirth, request.pan()));
+                                customerId,
+                                request.legalName(),
+                                request.dateOfBirth(),
+                                request.pan()));
         return switch (result) {
             case SubmitKycApplication.Submitted(var application) ->
                     ResponseEntity.status(HttpStatus.CREATED)

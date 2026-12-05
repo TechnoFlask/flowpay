@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.kyc.application.domain;
 
 import java.text.Normalizer;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -18,9 +19,7 @@ public record LegalName(String value) {
     private static final Pattern SPACES = Pattern.compile("\\p{Z}+");
 
     public LegalName {
-        if (value == null) {
-            throw new InvalidIdentityDetailException(FIELD, "is required");
-        }
+        Objects.requireNonNull(value, "value");
         if (value.codePoints().anyMatch(c -> Character.getType(c) == Character.CONTROL)) {
             throw new InvalidIdentityDetailException(FIELD, "must not contain control characters");
         }
@@ -39,8 +38,7 @@ public record LegalName(String value) {
 
     /** Tabs and line breaks are control characters, so they are rejected, not collapsed. */
     public static LegalName parse(String raw) {
-        if (raw == null
-                || raw.codePoints().anyMatch(c -> Character.getType(c) == Character.CONTROL)) {
+        if (raw.codePoints().anyMatch(c -> Character.getType(c) == Character.CONTROL)) {
             return new LegalName(raw);
         }
         return new LegalName(normalise(raw));

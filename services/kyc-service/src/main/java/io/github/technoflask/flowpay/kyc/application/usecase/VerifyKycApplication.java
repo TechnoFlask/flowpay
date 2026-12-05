@@ -4,6 +4,7 @@ import io.github.technoflask.flowpay.contracts.events.kyc.KycRejected;
 import io.github.technoflask.flowpay.contracts.events.kyc.KycVerified;
 import io.github.technoflask.flowpay.kyc.application.crypto.EvidenceCipher;
 import io.github.technoflask.flowpay.kyc.application.crypto.EvidenceDecryptionException;
+import io.github.technoflask.flowpay.kyc.application.crypto.PanHmac;
 import io.github.technoflask.flowpay.kyc.application.domain.IdentityDetails;
 import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
 import io.github.technoflask.flowpay.kyc.application.domain.KycHistory;
@@ -54,6 +55,7 @@ public class VerifyKycApplication
     private final KycApplicationRepository applications;
     private final KycEvidenceRepository evidence;
     private final EvidenceCipher cipher;
+    private final PanHmac panHmac;
     private final IdentityRegistry registry;
     private final Outbox outbox;
     private final SubmissionRules rules;
@@ -69,12 +71,16 @@ public class VerifyKycApplication
      * The registry's answer.
      *
      * @param at when it answered: the decision's time (decided in #10)
+     * @param panHmac the PAN's fingerprint, for the duplicate check ({@code handle} has no
+     *     evidence)
      */
-    public record Answered(RegistryAnswer answer, Instant at) implements Prepared {
+    public record Answered(RegistryAnswer answer, Instant at, PanHmac.Digest panHmac)
+            implements Prepared {
 
         public Answered {
             Objects.requireNonNull(answer, "answer");
             Objects.requireNonNull(at, "at");
+            Objects.requireNonNull(panHmac, "panHmac");
         }
     }
 
@@ -96,9 +102,13 @@ public class VerifyKycApplication
         if (!application.isOpen()) {
             return new AlreadyDecided();
         }
-        RegistryAnswer answer = registry.check(details(id));
+        IdentityDetails details = details(id);
+        RegistryAnswer answer = registry.check(details);
         // Postgres keeps microseconds: truncated, the stored decision equals this one.
-        return new Answered(answer, clock.instant().truncatedTo(ChronoUnit.MICROS));
+        return new Answered(
+                answer,
+                clock.instant().truncatedTo(ChronoUnit.MICROS),
+                panHmac.digest(details.pan()));
     }
 
     private IdentityDetails details(UUID applicationId) {
@@ -121,7 +131,7 @@ public class VerifyKycApplication
     @Override
     public void handle(ConsumedEvent<KycApplicationSubmitted> event, Prepared prepared) {
         UUID id = event.payload().applicationId();
-        if (!(prepared instanceof Answered(RegistryAnswer answer, Instant at))) {
+        if (!(prepared instanceof Answered(RegistryAnswer answer, Instant at, var panHmac))) {
             log.info("KYC application {} was already decided; skipping", id);
             return;
         }
@@ -136,7 +146,7 @@ public class VerifyKycApplication
                     case RegistryAnswer.Denied(RejectionReason reason) ->
                             application.reject(reason, at);
                     case RegistryAnswer.Confirmed() ->
-                            applications.panVerifiedElsewhere(id)
+                            applications.panAlreadyVerified(panHmac)
                                     ? application.reject(RejectionReason.DUPLICATE_PAN, at)
                                     : application.verify(at);
                 };
@@ -169,7 +179,7 @@ public class VerifyKycApplication
                                 KycRejected.VERSION,
                                 new KycRejected(decided.customerId(), at)));
                 // Reads this transaction's own update, so the new rejection is counted.
-                KycHistory history = applications.history(decided.customerId());
+                KycHistory history = new KycHistory(applications.history(decided.customerId()));
                 if (history.reachedReviewCap(rules)) {
                     log.info("Customer {} is Review Required", decided.customerId());
                     outbox.append(

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.technoflask.flowpay.kyc.application.crypto.PanHmac;
 import io.github.technoflask.flowpay.kyc.application.domain.CooldownSchedule;
 import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
+import io.github.technoflask.flowpay.kyc.application.domain.KycHistory;
 import io.github.technoflask.flowpay.kyc.application.domain.KycStatus;
 import io.github.technoflask.flowpay.kyc.application.domain.Pan;
 import io.github.technoflask.flowpay.kyc.application.domain.RejectionReason;
@@ -20,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -73,7 +75,7 @@ class KycApplicationRepositoryTest {
 
         assertThat(repository.insertIfNoneOpen(application, pan("ABCPE1234F"))).isTrue();
 
-        KycApplication latest = repository.latest(customer).orElseThrow();
+        KycApplication latest = new KycHistory(repository.history(customer)).latest().orElseThrow();
         assertThat(latest.id()).isEqualTo(application.id());
         assertThat(latest.customerId()).isEqualTo(customer);
         assertThat(latest.status()).isEqualTo(KycStatus.SUBMITTED);
@@ -108,7 +110,8 @@ class KycApplicationRepositoryTest {
 
         assertThat(inserted).isFalse();
         assertThat(openApplications(customer)).isEqualTo(1);
-        assertThat(repository.latest(customer).orElseThrow().id()).isEqualTo(first.id());
+        assertThat(new KycHistory(repository.history(customer)).latest().orElseThrow().id())
+                .isEqualTo(first.id());
     }
 
     @Test
@@ -196,7 +199,7 @@ class KycApplicationRepositoryTest {
     }
 
     @Test
-    void refusesToInsertADecidedApplication() {
+    void theTableChecksRefuseADecidedApplicationInserted() {
         KycApplication rejected =
                 KycApplication.restore(
                         UUID.randomUUID(),
@@ -206,8 +209,9 @@ class KycApplicationRepositoryTest {
                         NOW,
                         NOW.plusSeconds(1));
 
+        // No guard in the repository: the CHECK constraints are the backstop.
         assertThatThrownBy(() -> repository.insertIfNoneOpen(rejected, pan("ABCPE1234F")))
-                .isInstanceOf(IllegalArgumentException.class);
+                .hasMessageContaining("ck_kyc_application_");
     }
 
     @Test
@@ -241,7 +245,7 @@ class KycApplicationRepositoryTest {
 
     @Test
     void latestIsEmptyWithoutApplications() {
-        assertThat(repository.latest(customer)).isEmpty();
+        assertThat(new KycHistory(repository.history(customer)).latest()).isEmpty();
     }
 
     @Test
@@ -264,7 +268,8 @@ class KycApplicationRepositoryTest {
                 NOW.plusSeconds(61),
                 RejectionReason.IDENTITY_MISMATCH);
 
-        KycApplication application = repository.latest(customer).orElseThrow();
+        KycApplication application =
+                new KycHistory(repository.history(customer)).latest().orElseThrow();
 
         assertThat(application.id()).isEqualTo(latest);
         assertThat(application.status()).isEqualTo(KycStatus.REJECTED);
@@ -274,7 +279,7 @@ class KycApplicationRepositoryTest {
 
     @Test
     void historyIsEmptyForANewCustomer() {
-        assertThat(repository.history(customer).checkSubmission(NOW, RULES))
+        assertThat(new KycHistory(repository.history(customer)).checkSubmission(NOW, RULES))
                 .isInstanceOf(SubmissionCheck.Allowed.class);
     }
 
@@ -286,7 +291,7 @@ class KycApplicationRepositoryTest {
                 customer, decided.minusSeconds(60), decided, RejectionReason.IDENTITY_MISMATCH);
 
         // Restored with decidedAt: one rejection 30 minutes ago is still in its 1h Cooldown.
-        assertThat(repository.history(customer).checkSubmission(NOW, RULES))
+        assertThat(new KycHistory(repository.history(customer)).checkSubmission(NOW, RULES))
                 .isEqualTo(new SubmissionCheck.Cooldown(decided.plus(Duration.ofHours(1))));
     }
 
@@ -298,7 +303,7 @@ class KycApplicationRepositoryTest {
             rows.rejected(customer, at, at.plusSeconds(1), RejectionReason.IDENTITY_MISMATCH);
         }
 
-        assertThat(repository.history(customer).checkSubmission(NOW, RULES))
+        assertThat(new KycHistory(repository.history(customer)).checkSubmission(NOW, RULES))
                 .isInstanceOf(SubmissionCheck.ReviewRequired.class);
     }
 
@@ -307,9 +312,9 @@ class KycApplicationRepositoryTest {
         UUID other = UUID.randomUUID();
         new KycRows(dsl).verified(other, NOW.minusSeconds(120), NOW.minusSeconds(60));
 
-        assertThat(repository.history(customer).checkSubmission(NOW, RULES))
+        assertThat(new KycHistory(repository.history(customer)).checkSubmission(NOW, RULES))
                 .isInstanceOf(SubmissionCheck.Allowed.class);
-        assertThat(repository.history(other).checkSubmission(NOW, RULES))
+        assertThat(new KycHistory(repository.history(other)).checkSubmission(NOW, RULES))
                 .isInstanceOf(SubmissionCheck.AlreadyVerified.class);
     }
 
@@ -371,18 +376,20 @@ class KycApplicationRepositoryTest {
     }
 
     @Test
-    void decideRefusesAnOpenApplication() {
+    void decidingAnOpenApplicationFailsBeforeAnySql() {
         KycApplication application = submitted(randomPan());
 
         assertThatThrownBy(() -> repository.decide(application))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(NoSuchElementException.class);
+        assertThat(repository.find(application.id()).orElseThrow().isOpen()).isTrue();
     }
 
     @Test
-    void noOtherVerifiedApplicationHasAFreshPan() {
-        KycApplication application = submitted(randomPan());
+    void aFreshPanIsNotVerified() {
+        String freshPan = randomPan();
+        submitted(freshPan);
 
-        assertThat(repository.panVerifiedElsewhere(application.id())).isFalse();
+        assertThat(repository.panAlreadyVerified(pan(freshPan))).isFalse();
     }
 
     @Test
@@ -390,9 +397,9 @@ class KycApplicationRepositoryTest {
         String samePan = randomPan();
         KycApplication other = submitted(UUID.randomUUID(), samePan);
         repository.decide(other.verify(NOW.plusSeconds(1)));
-        KycApplication application = submitted(samePan);
+        submitted(samePan);
 
-        assertThat(repository.panVerifiedElsewhere(application.id())).isTrue();
+        assertThat(repository.panAlreadyVerified(pan(samePan))).isTrue();
     }
 
     /** Only Verified applications count: a PAN may be Submitted or Rejected more than once. */
@@ -402,9 +409,9 @@ class KycApplicationRepositoryTest {
         KycApplication rejected = submitted(UUID.randomUUID(), samePan);
         repository.decide(rejected.reject(RejectionReason.IDENTITY_MISMATCH, NOW.plusSeconds(1)));
         submitted(UUID.randomUUID(), samePan);
-        KycApplication application = submitted(samePan);
+        submitted(samePan);
 
-        assertThat(repository.panVerifiedElsewhere(application.id())).isFalse();
+        assertThat(repository.panAlreadyVerified(pan(samePan))).isFalse();
     }
 
     /**
@@ -458,6 +465,6 @@ class KycApplicationRepositoryTest {
                 KYC_APPLICATION
                         .CUSTOMER_ID
                         .eq(customerId)
-                        .and(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED.name())));
+                        .and(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED)));
     }
 }

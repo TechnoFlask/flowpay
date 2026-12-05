@@ -14,7 +14,6 @@ import io.github.technoflask.flowpay.kyc.jooq.tables.records.OutboxRecord;
 import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -57,11 +56,11 @@ import tools.jackson.databind.ObjectMapper;
             "flowpay.kafka.retry.max-interval=100ms",
             "flowpay.kyc.identity-registry.simulator.min-latency=0ms",
             "flowpay.kyc.identity-registry.simulator.max-latency=0ms",
-            "flowpay.kyc.identity-registry.resilience.initial-backoff=1ms"
+            "resilience4j.retry.instances.identity-registry.wait-duration=1ms"
         })
 class VerifyKycApplicationAcceptanceTest {
 
-    private static final String TOPIC = KycApplicationEventListener.TOPIC;
+    private static final String TOPIC = KycApplicationSubmitted.TOPIC;
     private static final String DLT = TOPIC + ".DLT";
     private static final Duration WAIT = Duration.ofSeconds(30);
 
@@ -159,7 +158,7 @@ class VerifyKycApplicationAcceptanceTest {
         SubmitKycApplication.Result result =
                 submit.handle(
                         new SubmitKycApplication.Command(
-                                customer, "Ananya Verma", LocalDate.of(1990, 4, 12), pan));
+                                customer, "Ananya Verma", "1990-04-12", pan));
         assertThat(result).isInstanceOf(SubmitKycApplication.Submitted.class);
         return ((SubmitKycApplication.Submitted) result).application().id();
     }

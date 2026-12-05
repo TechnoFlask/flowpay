@@ -1,12 +1,7 @@
 # Loaded on top of src/main/resources/application.yml in every test context (classpath:/config/
-# takes precedence over classpath:/). Test keys only; unit tests generate their own.
+# takes precedence over classpath:/). Test keysets only; unit tests generate their own.
 flowpay:
   kyc:
     crypto:
-      encryption:
-        active-key-id: test1
-        keys:
-          test1: I1xTai4eMISfx8olHCGZwLa36lx3WSmoxWO0YHYmrfY=
-      hmac:
-        key-id: test1
-        key: qKWHuk8aBzObP+4cfmaPIY25meXxbi5iNge1rWJqqAc=
+      evidence-keyset: '{"primaryKeyId":3544557580,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.AesGcmKey","value":"GiCcTbXej/Nc4+CP6QQmHVkkuKYXRWOm1mlw2kp9kQQL4w==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":3544557580,"outputPrefixType":"TINK"}]}'
+      pan-keyset: '{"primaryKeyId":3041642773,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.HmacKey","value":"EgQIAxAgGiA1V9kur3ScFTVVYxqEFY9K7PZlMKfuJxffTcVNuB7gjg==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":3041642773,"outputPrefixType":"TINK"}]}'

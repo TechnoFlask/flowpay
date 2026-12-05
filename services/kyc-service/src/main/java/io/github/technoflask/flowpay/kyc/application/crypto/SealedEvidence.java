@@ -6,9 +6,9 @@ import java.util.Objects;
 /**
  * Encrypted identity details, as stored in {@code kyc_evidence}.
  *
- * @param ciphertext {@code evidence_ciphertext}: 12-byte nonce, then the AES-GCM ciphertext and its
- *     16-byte tag
- * @param keyId {@code evidence_key_id}: the key it was sealed with
+ * @param ciphertext {@code evidence_ciphertext}: Tink's AEAD output (key-id prefix, nonce,
+ *     ciphertext, tag); Tink reads the key from it
+ * @param keyId {@code evidence_key_id}: the Tink key it was sealed with, for people reading the row
  */
 public record SealedEvidence(byte[] ciphertext, String keyId) {
 

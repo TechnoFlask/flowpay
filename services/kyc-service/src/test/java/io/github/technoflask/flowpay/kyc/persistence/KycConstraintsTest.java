@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.kyc.application.persistence;
+package io.github.technoflask.flowpay.kyc.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

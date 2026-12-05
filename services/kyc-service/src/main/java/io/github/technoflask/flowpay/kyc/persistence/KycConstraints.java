@@ -1,4 +1,4 @@
-package io.github.technoflask.flowpay.kyc.application.persistence;
+package io.github.technoflask.flowpay.kyc.persistence;
 
 import static io.github.technoflask.flowpay.platform.constraints.ConstraintCategory.EXPECTED;
 import static io.github.technoflask.flowpay.platform.constraints.ConstraintCategory.INVARIANT_BREACH;

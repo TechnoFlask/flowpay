@@ -1,8 +1,8 @@
 package io.github.technoflask.flowpay.kyc.application.domain;
 
 import java.util.Locale;
+import java.util.Objects;
 import java.util.regex.Pattern;
-import org.jspecify.annotations.Nullable;
 
 /**
  * An individual's Permanent Account Number: five letters, four digits, a check letter. The fourth
@@ -16,7 +16,8 @@ public record Pan(String value) {
     private static final Pattern INDIVIDUAL = Pattern.compile("[A-Z]{3}P[A-Z][0-9]{4}[A-Z]");
 
     public Pan {
-        if (value == null || value.isEmpty()) {
+        Objects.requireNonNull(value, "value");
+        if (value.isEmpty()) {
             throw new InvalidIdentityDetailException(FIELD, "is required");
         }
         if (!INDIVIDUAL.matcher(value).matches()) {
@@ -26,12 +27,9 @@ public record Pan(String value) {
     }
 
     /**
-     * @param raw as the Customer typed it; null when the request left it out
+     * @param raw as the Customer typed it
      */
-    public static Pan parse(@Nullable String raw) {
-        if (raw == null) {
-            throw new InvalidIdentityDetailException(FIELD, "is required");
-        }
+    public static Pan parse(String raw) {
         return new Pan(raw.strip().toUpperCase(Locale.ROOT));
     }
 

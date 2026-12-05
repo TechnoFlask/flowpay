@@ -27,12 +27,10 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: docker,e2e
       KYC_APP_PASSWORD: ${KYC_APP_PASSWORD:?}
-      # The local profile's development keys (kyc-service's application.yml): a throwaway stack
+      # The local profile's development keysets (kyc-service's application.yml): a throwaway stack
       # with made-up Customers. Never use them for real data.
-      FLOWPAY_KYC_CRYPTO_ENCRYPTION_ACTIVE_KEY_ID: dev1
-      FLOWPAY_KYC_CRYPTO_ENCRYPTION_KEYS_DEV1: ptRojDlPAUXTxyZnZqMqx1IQjx/uCHjjMrFcmKC3N9w=
-      FLOWPAY_KYC_CRYPTO_HMAC_KEY_ID: dev1
-      FLOWPAY_KYC_CRYPTO_HMAC_KEY: NB8w5/YYFKEklL2tvcd+tCM3mJnU7nPNHjdQsUrSZs0=
+      FLOWPAY_KYC_CRYPTO_EVIDENCE_KEYSET: '{"primaryKeyId":4011028148,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.AesGcmKey","value":"GiDUaYYSxlhRRP6k7UEwwuKKXi1CW9qEUFQlumaUCtNUaA==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":4011028148,"outputPrefixType":"TINK"}]}'
+      FLOWPAY_KYC_CRYPTO_PAN_KEYSET: '{"primaryKeyId":1495663580,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.HmacKey","value":"EgQIAxAgGiDIuGHYXw766SLc0MiTD/99VZOrt9GdHZL+44RxdQbcyg==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":1495663580,"outputPrefixType":"TINK"}]}'
     ports:
       - "8081:8081"
 

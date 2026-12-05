@@ -4,14 +4,11 @@ import static io.github.technoflask.flowpay.kyc.jooq.tables.KycApplication.KYC_A
 
 import io.github.technoflask.flowpay.kyc.application.crypto.PanHmac;
 import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
-import io.github.technoflask.flowpay.kyc.application.domain.KycHistory;
 import io.github.technoflask.flowpay.kyc.application.domain.KycStatus;
-import io.github.technoflask.flowpay.kyc.application.domain.RejectionReason;
 import io.github.technoflask.flowpay.kyc.jooq.tables.records.KycApplicationRecord;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -35,22 +32,19 @@ public class KycApplicationRepository {
      * usable. Any other violation still throws.
      *
      * @return false if the Customer already has an open application; nothing was inserted
-     * @throws IllegalArgumentException if the application is not open, or a timestamp is finer than
-     *     the column's microseconds (Postgres would round it, and the stored row would differ)
+     * @throws IllegalArgumentException if a timestamp is finer than the column's microseconds
+     *     (Postgres would round it, and the stored row would differ)
      */
     public boolean insertIfNoneOpen(KycApplication application, PanHmac.Digest panHmac) {
-        if (!application.isOpen()) {
-            throw new IllegalArgumentException("Only an open application is inserted");
-        }
         return dsl.insertInto(KYC_APPLICATION)
                         .set(KYC_APPLICATION.ID, application.id())
                         .set(KYC_APPLICATION.CUSTOMER_ID, application.customerId())
-                        .set(KYC_APPLICATION.STATUS, application.status().name())
+                        .set(KYC_APPLICATION.STATUS, application.status())
                         .set(KYC_APPLICATION.PAN_HMAC, panHmac.value())
                         .set(KYC_APPLICATION.PAN_HMAC_KEY_ID, panHmac.keyId())
-                        .set(KYC_APPLICATION.SUBMITTED_AT, column(application.submittedAt()))
+                        .set(KYC_APPLICATION.SUBMITTED_AT, micros(application.submittedAt()))
                         .onConflict(KYC_APPLICATION.CUSTOMER_ID)
-                        .where(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED.name()))
+                        .where(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED))
                         .doNothing()
                         .execute()
                 == 1;
@@ -70,82 +64,62 @@ public class KycApplicationRepository {
      *
      * <p>Verifying a PAN that is already Verified for another application violates {@code
      * uq_kyc_application_verified_pan}. That only happens when two verifications race past {@link
-     * #panVerifiedElsewhere}: the violation propagates and aborts the transaction, so the event is
+     * #panAlreadyVerified}: the violation propagates and aborts the transaction, so the event is
      * retried, and the retry's check finds the winner and rejects with {@code DUPLICATE_PAN}.
      *
      * @return false if the application was no longer Submitted; nothing was changed
-     * @throws IllegalArgumentException if the application is still open, or a timestamp is finer
-     *     than the column's microseconds
+     * @throws IllegalArgumentException if a timestamp is finer than the column's microseconds
      */
     public boolean decide(KycApplication decided) {
-        if (decided.isOpen()) {
-            throw new IllegalArgumentException("Only a decided application is saved as decided");
-        }
         return dsl.update(KYC_APPLICATION)
-                        .set(KYC_APPLICATION.STATUS, decided.status().name())
+                        .set(KYC_APPLICATION.STATUS, decided.status())
                         .set(
                                 KYC_APPLICATION.REJECTION_REASON,
-                                decided.rejectionReason().map(Enum::name).orElse(null))
-                        .set(KYC_APPLICATION.DECIDED_AT, column(decided.decidedAt().orElseThrow()))
+                                decided.rejectionReason().orElse(null))
+                        .set(KYC_APPLICATION.DECIDED_AT, micros(decided.decidedAt().orElseThrow()))
                         .where(KYC_APPLICATION.ID.eq(decided.id()))
-                        .and(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED.name()))
+                        .and(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED))
                         .execute()
                 == 1;
     }
 
     /**
-     * Whether another application with the same PAN (compared by HMAC) is Verified. Checked before
+     * Whether an application with this PAN (compared by HMAC) is Verified. Checked before
      * verifying, so a duplicate is a normal rejection rather than a violation in the common case.
+     * The application being verified is Submitted, so it never matches itself.
      */
-    public boolean panVerifiedElsewhere(UUID applicationId) {
-        // var: the jOOQ table class shares its name with the domain's KycApplication.
-        var other = KYC_APPLICATION.as("other");
-        var self = KYC_APPLICATION.as("self");
+    public boolean panAlreadyVerified(PanHmac.Digest panHmac) {
         return dsl.fetchExists(
-                dsl.selectOne()
-                        .from(other)
-                        .join(self)
-                        .on(other.PAN_HMAC.eq(self.PAN_HMAC))
-                        .where(self.ID.eq(applicationId))
-                        .and(other.ID.ne(applicationId))
-                        .and(other.STATUS.eq(KycStatus.VERIFIED.name())));
+                KYC_APPLICATION,
+                KYC_APPLICATION
+                        .PAN_HMAC
+                        .eq(panHmac.value())
+                        .and(KYC_APPLICATION.STATUS.eq(KycStatus.VERIFIED)));
     }
 
-    /** Every application of the Customer, for the submission checks. */
-    public KycHistory history(UUID customerId) {
-        return new KycHistory(
-                dsl.selectFrom(KYC_APPLICATION)
-                        .where(KYC_APPLICATION.CUSTOMER_ID.eq(customerId))
-                        .fetch(KycApplicationRepository::toDomain));
-    }
-
-    /** The Customer's most recently submitted application. */
-    public Optional<KycApplication> latest(UUID customerId) {
+    /** Every application of the Customer, in no particular order. */
+    public List<KycApplication> history(UUID customerId) {
         return dsl.selectFrom(KYC_APPLICATION)
                 .where(KYC_APPLICATION.CUSTOMER_ID.eq(customerId))
-                // UUIDv7 ids sort by creation, so they break a tie in submitted_at.
-                .orderBy(KYC_APPLICATION.SUBMITTED_AT.desc(), KYC_APPLICATION.ID.desc())
-                .limit(1)
-                .fetchOptional(KycApplicationRepository::toDomain);
+                .fetch(KycApplicationRepository::toDomain);
     }
 
     private static KycApplication toDomain(KycApplicationRecord row) {
         return KycApplication.restore(
                 row.getId(),
                 row.getCustomerId(),
-                KycStatus.valueOf(row.getStatus()),
-                row.getRejectionReason() == null
-                        ? null
-                        : RejectionReason.valueOf(row.getRejectionReason()),
-                row.getSubmittedAt().toInstant(),
-                row.getDecidedAt() == null ? null : row.getDecidedAt().toInstant());
+                row.getStatus(),
+                row.getRejectionReason(),
+                row.getSubmittedAt(),
+                row.getDecidedAt());
     }
 
-    private static OffsetDateTime column(Instant instant) {
+    /** Postgres keeps microseconds and would round anything finer, so the row would differ. */
+    private static Instant micros(Instant instant) {
         if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
             throw new IllegalArgumentException(
                     "Timestamps are stored to the microsecond; truncate before saving");
         }
-        return instant.atOffset(ZoneOffset.UTC);
+        return instant;
     }
 }

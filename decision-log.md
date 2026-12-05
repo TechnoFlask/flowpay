@@ -1931,6 +1931,12 @@ Package by package: `api`, `crypto`, `domain`, `persistence`, `usecase`, `regist
 - **S-37.14** Contract records have no validation (`KycVerified{}`: NPE, retries, DLT).
 - **S-37.15** The duplicate-PAN race has no end-to-end test.
 
+**Where they go (2026-12-05, you, on Claude's suggestion):** S-37.8 with #71's design. S-37.9 to .12 to the deploy-readiness review before the gateway (production config, secrets, retention). S-37.14 is decided once for every service, in the wallet walkthrough (wallet and payment have the same contract records). S-37.13 and .15 are decided now, before the wallet walkthrough.
+
+**S-37.13 decided (you): `Pan.toString` shows nothing: `Pan[***]`.** A PAN is mostly predictable (the fourth letter is the holder type), and no use needs a partial value: kyc never logs one, and support has no screen. Rejected: keeping the last 5 (half the value), the last 4 (still a partial identifier, with no reader).
+
+**S-37.15 decided (you): a service test forces the duplicate-PAN race with a barrier.** Two applications with the same PAN, both Confirmed: each `handle` runs in its own transaction, and a spy on `panAlreadyVerified` holds both at a barrier after the check, so both pass it. One commits VERIFIED; the other's `decide` hits `uq_kyc_application_verified_pan` and rolls back with nothing announced; its retry is REJECTED `DUPLICATE_PAN`. Fast, runs on every build. Rejected: e2e (slow, and it can't force the timing); leaving it to the two halves already tested (the joining step is what would break silently). The retry is called directly, as the dispatcher would: Kafka's retry itself is `EventConsumerTest`'s.
+
 **While reading the code:**
 
 **S-37.16 `KycProblems.invalidField` returns `ResponseEntity<ProblemDetail>`, like `refused`.** The status is set in one place and callers stop wrapping it.
@@ -3409,6 +3415,7 @@ Verification so far:
 - Two fixed vectors: a PAN digest from the test keyset, **checked independently with openssl** (`01`, key id, HMAC-SHA256 with the keyset's raw key), and evidence sealed once with the test keyset that must keep opening.
 - Swapped keysets fail startup ("is not a Aead keyset"): one key for two purposes can't be configured.
 - Not done: guards broken on purpose (I-39 did) (e2e done, green).
+- Follow-up, 2026-12-05 (S-37.13, S-37.15): `Pan.toString` is `Pan[***]`; `PanTest` and `IdentityDetailsTest` (which pinned the old mask, and now also refuses `1234F`) follow. New `VerifyKycApplicationRaceTest`: a `@MockitoSpyBean` repository whose `panAlreadyVerified` calls the real query, then waits at a `CyclicBarrier(2)`; the two `handle`s run on their own threads in their own transactions. The loser's `DataIntegrityViolationException` names `uq_kyc_application_verified_pan`, it stays SUBMITTED with no decision event, and its retry (spy reset) is REJECTED `DUPLICATE_PAN` with one `KycRejected`. Its thread helper is inline: wallet's `TestBarriers` is wallet-only (moving it to platform's test fixtures is a wallet-walkthrough candidate). kyc `check` green: 245.
 - Who: Claude (build), on the user's decisions.
 
 ## Changelog

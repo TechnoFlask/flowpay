@@ -1897,6 +1897,87 @@ The user wanted reporting cleared first ("i would like to clear up the reporting
 - `Events` splits into building and talking to Kafka, and the two listener tests into one per listener (as S-35.12).
 - Who: Claude (you: no objection).
 
+## S-37. Walkthrough: kyc-service (2026-12-05)
+
+Package by package: `api`, `crypto`, `domain`, `persistence`, `usecase`, `registry`; tests and docs skipped (you). S-37.n is the walkthrough's K-n. Items 1 to 15 were listed first (earlier decisions that apply to kyc, and the review's kyc findings); 16 on came up while reading. Checked and not applying to kyc: S-32.7 (one module), S-35.8 (kyc never reads `ce_time`), S-35.12 (the JSON in `EventConsumerTest` is the platform's own test events), S-35.14 (`insertIfNoneOpen` already names its columns and the partial index's `WHERE`).
+
+**Earlier decisions, applied to kyc:**
+
+**S-37.1 (S-31.6) `KycConstraints` moves to a service-level `kyc.persistence`,** as notification's and reporting's.
+
+**S-37.2 (S-32.5) The listener takes its topic from a constant.** `KycApplicationSubmitted` is internal (ADR-0011), so it stays in kyc and gets `TOPIC = KycVerified.TOPIC`: one string in `libs/contracts` for the topic all three event types share. `OutboxRelayTest` uses it too.
+- Who: rule, you (S-32.5); the constant's place, Claude.
+
+**S-37.3 (S-34.1) The `Clock` bean leaves `KycUseCaseConfiguration` for `kyc.shared.ClockConfiguration`,** as reporting's.
+
+**S-37.4 Controllers are endpoints only: `DateOfBirth.parse(String raw, LocalDate today)` in the domain,** like `Pan.parse` and `LegalName.parse`. It throws `InvalidIdentityDetailException` (never echoing the value), so the controller's `try` and inline 422 go and the advice is the one 422 path. `Command.dateOfBirth` becomes a `String`.
+- Asked (you): why not a `LocalDate` in the DTO? A bad date would be Jackson's generic 400 ("Failed to read request"), not a 422 on the field, and Jackson's message would quote the PII. Why a narrow `try`? So a `DateTimeParseException` from deeper code isn't reported as the client's 422.
+- With it: evidence decryption needs the date without the age rules (old evidence stays valid), so it keeps going through the constructor.
+- Who: you.
+
+**S-37.5 (Lombok) `KycApplicationEventListener` keeps its hand-written constructor, with a comment saying why,** as notification's listeners (I-39): the dispatcher is built there from the routes, not injected, so Lombok has nothing to generate. Listed as a Lombok gap at first; corrected when building (Claude). Confirmed (you): "its not just assignment and bean injection, rather separate logic inside constructor". The Lombok rule covers constructors that only assign.
+
+**S-37.6 Unused catch variables become `_`** (controller, `KycCryptoProperties`, `EvidenceCipher` ×2; the crypto ones go with S-37.17).
+
+**S-37.7 `docs/schema.md` loses "M1" from its title** (as S-35.10).
+
+**From the whole-project review, not decided (open):**
+- **S-37.8 (R16)** A dead-lettered verification leaves the application SUBMITTED, so every resubmit answers 409. With #71.
+- **S-37.9 (R14)** The dev crypto keys ship in the jar (`local` profile in `application.yml`).
+- **S-37.10 (R14)** The registry simulator is wired in every profile.
+- **S-37.11 (R14)** Nothing notices an HMAC key change. Partly answered by S-37.17 and S-37.23 (Tink's key-id prefix is part of the digest).
+- **S-37.12 (R14)** Evidence PII is kept forever; no purge.
+- **S-37.13 (R15)** `Pan.toString` shows 5 of 10 characters.
+- **S-37.14** Contract records have no validation (`KycVerified{}`: NPE, retries, DLT).
+- **S-37.15** The duplicate-PAN race has no end-to-end test.
+
+**While reading the code:**
+
+**S-37.16 `KycProblems.invalidField` returns `ResponseEntity<ProblemDetail>`, like `refused`.** The status is set in one place and callers stop wrapping it.
+- Who: you.
+
+**S-37.17 Google Tink replaces the hand-built crypto: `Aead` for the evidence, `Mac` for the PAN fingerprint.** `EvidenceCipher` and `PanHmac` become thin adapters; the nonce, byte layout, key-id map, `decodeKey` (with its int flag) and the byte-array records' layout code go. Keys become Tink keysets; the dev keys are regenerated; nothing to migrate (no deployed data).
+- Why (you): "aren't there much much better security libraries for java? … why roll our own security code". Only AES-GCM and HMAC came from the JDK; the envelope around them was ours, and that is what Tink is built for: misuse-resistant (no nonce or layout to choose), tested against Project Wycheproof, keysets with rotation.
+- Rejected: Guava `Hashing.hmacSha256` / Commons Codec `HmacUtils` (HMAC only; the key handling stays ours), Commons Crypto (low level, no rotation), keeping the hand-built code (correct and tested by 27 tests, but against itself: no known-answer vectors).
+- HMAC too, for consistency (you): the JDK HMAC was fine, but two ways to load keys side by side would be odd. Tink's 5-byte key-id prefix makes a digest from another key not match.
+- Cost: a dependency; digests grow from 32 to 37 bytes; the crypto tests are rewritten. Tink protects the algorithm, not the keys: S-37.9, .11 and .12 stay open.
+- Who: you (Tink, for both); Claude (how).
+
+**S-37.18 Domain null checks: `Objects.requireNonNull` in constructors; `parse` takes a non-null `String`; "required" belongs to `@NotBlank`.**
+- Why (you): IntelliJ flags `value == null` as always false. kyc's packages are all `@NullMarked` and NullAway fails `compileJava`, so our code can't pass null. Nulls arrive only through reflection (Jackson, jOOQ, config binding), and the API's `@Valid @NotBlank` already refuses a missing field before `parse`.
+- Cost: a null that does get through is a 500 (NPE), not a 422: right, as it can only be a bug.
+- Kept: the empty-after-trimming checks (a domain rule; the domain doesn't rely on the API having run).
+- Who: you (the question); Claude (where it ends).
+
+**S-37.19 `KycApplication`'s "if and only if" checks become two plain checks each,** with their own messages, instead of `(status == REJECTED) != (rejectionReason != null)`.
+- Who: you.
+
+**S-37.20 `KycHistory` filters the rejected applications once,** in a private `rejected()`.
+- Who: you.
+
+**S-37.21 jOOQ `forcedType` converters for kyc's two enum columns.** And one rule in the shared codegen convention mapping `timestamptz` to `Instant` for every service, which changes every repository: a common item, built in each service's walkthrough batch.
+- Why: every service maps enums and times by hand (`name()`/`valueOf`, null ternaries, `OffsetDateTime`).
+- Who: you (converters); Claude (the timestamp rule's scope).
+
+**S-37.22 Persistence returns facts: `history()` returns `List<KycApplication>`, the use case builds `KycHistory`; the `isOpen()` guards leave `insertIfNoneOpen` and `decide`.**
+- Why (you, layer seams): domain rules don't belong in a repository. The guards were also redundant: a decided application inserted breaks `ck_kyc_application_decided_at` (an invariant breach), and `decide` on an open one fails at `decidedAt().orElseThrow()`.
+- Who: you.
+
+**S-37.23 `panAlreadyVerified(Digest)`: `WHERE pan_hmac = ? AND status = 'VERIFIED'`, no self-join.** The join only existed to look up the application's own digest. `prepare` already opens the evidence, so it computes the digest and passes it to `handle` in `Answered`. `id <> ?` goes too: the application being checked is SUBMITTED and can't match.
+- Who: you (no join); Claude (no id exclusion, where the digest comes from).
+
+**S-37.24 `GetCurrentKycApplication` reads `history()` once and takes the newest in Java;** REPEATABLE READ goes, since one read can't disagree with itself.
+- Who: Claude (found); you (yes).
+
+**S-37.25 The Resilience4j Spring Boot starter replaces the hand-wired `Retry` and `TimeLimiter`.** Settings move to `resilience4j.retry.instances.identity-registry` and `resilience4j.timelimiter.instances.identity-registry`; `RegistryResilienceProperties` goes; `check()` stays synchronous (the starter's instances are injected, not `@TimeLimiter`, which needs a `CompletableFuture`).
+- Rejected: Spring Framework 7's `@Retryable` (no timeout); keeping the core modules by hand.
+- Cost: the project is on Boot 4.1, so the starter must support it; if it doesn't, back to you.
+- Who: you (starter); Claude (injected instances).
+
+Also looked at and left as is (you: "the rest is okay"): three ways of building outbox events; time cut to microseconds in two use cases; "missing application" handled two ways in the verifier; the registry is a stand-in, so it wasn't read in depth (its tests pass).
+
+**Walkthrough complete (2026-12-05).** The suite was green before the batch: kyc 245 tests. Open: S-37.8 to S-37.15. **Built** the same day (I-40), uncommitted.
+
 ---
 
 
@@ -3311,6 +3392,25 @@ Verification so far:
 - **Not tested:** that a failing topic no longer holds up the others (S-35.4's reason). It follows from the three groups and containers; nothing in the suite would notice them being merged again.
 - Who: Claude (build), on the user's decisions.
 
+## I-40. kyc walkthrough batch (S-37, branch `m4/kyc-walkthrough`, stacked on `m4/notification-walkthrough`)
+
+**Built 2026-12-05, uncommitted.** Every decided item of S-37 (1 to 7, 16 to 25); 8 to 15 stay open. No migration: no column has a length check, and nothing is deployed. kyc `check` green: 244 tests (245 before; the crypto configuration tests went from 12 key-format cases to 6 keyset cases, and 6 tests were added). Every module compiles and passes Spotless. **e2e not run.**
+- Order: the mechanical items first (250 green), then K21 and K23 (250), K25 (250), K17 Tink (244).
+- S-37.1/.3: `kyc.persistence.KycConstraints` (and its test) and `kyc.shared.ClockConfiguration`, each with a `package-info`.
+- S-37.2: `KycApplicationSubmitted.TOPIC = KycVerified.TOPIC`; the listener and `OutboxRelayTest` use it.
+- S-37.4: `DateOfBirth.parse(raw, today)` rejects anything but ISO `yyyy-MM-dd` (a test covers `1990-02-30`, `1990-4-12`, a time part), unchained. `Command.dateOfBirth` is a `String`; the controller only maps.
+- S-37.18: the domain's null tests became "a null is a bug" (NPE); `@NullSource` left `PanTest` and `LegalNameTest`.
+- S-37.22: the two guard tests now prove the backstops: inserting a decided application fails on `ck_kyc_application_*`, and deciding an open one throws before any SQL and leaves the row open.
+- S-37.24: `KycHistory.latest()` (submitted time, then UUIDv7 id); the repository's `latest()` is gone.
+- S-37.21: `JooqCodegen` gained `enumColumns` (column regex to enum class, jOOQ's `EnumConverter`) and an opt-in `instantTimestamps` (`timestamptz` as `SQLDataType.INSTANT`); only kyc sets them. The repository's `column()` became `micros()`, still refusing sub-microsecond times.
+- S-37.23: `panAlreadyVerified(Digest)`; `Answered` carries the digest, computed in `prepare` from the opened evidence.
+- S-37.25: `resilience4j-spring-boot4` 2.4.0 (it exists for Boot 4; no AOP, no annotations). `RegistryResilienceProperties` is gone; the settings are `resilience4j.*` YAML, `retry-exceptions` included. `KycServiceApplicationTest` checks the starter read them (attempts, 200/400 ms backoff, which exceptions, 2 s, cancel). The catch ladder catches `InterruptedException` on its own.
+- S-37.17: Tink 1.24.0. `Keysets` (package-private) parses a JSON keyset with `RegistryConfiguration` (the deprecated overloads would fail `-Werror`) and returns the primitive with the primary key id; a parse failure is unchained. `EvidenceCipher` and `PanHmac` are adapters over `Aead` and `Mac`; `KycCryptoProperties` is two masked strings (`evidence-keyset`, `pan-keyset`), so `requireKeyId`, `decodeKey` and its int flag are gone. Stored key ids are Tink's primary key ids (unsigned decimal). New dev, test and e2e keysets; `application.yml` says to generate with Tinkey.
+- Two fixed vectors: a PAN digest from the test keyset, **checked independently with openssl** (`01`, key id, HMAC-SHA256 with the keyset's raw key), and evidence sealed once with the test keyset that must keep opening.
+- Swapped keysets fail startup ("is not a Aead keyset"): one key for two purposes can't be configured.
+- Not done: guards broken on purpose (I-39 did); e2e.
+- Who: Claude (build), on the user's decisions.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -3406,3 +3506,4 @@ Verification so far:
 - 2026-12-01: S-36 added and built (I-38): reporting's second admin guard and audit record (R11, corrects I-35.2), `requiredTime()` moved here from S-35's batch, the missing tests, and the rebuild docs (ADR-0014 and ADR-0009 amended).
 - 2026-12-01: the S-35 notification batch built on `m4/notification-walkthrough` (uncommitted): I-39. e2e 10/10 green.
 - 2026-12-04: reporting and notification walkthroughs closed. The notification batch committed as 040e628; `m4/reporting-walkthrough` (051950e, 3b0d120) and `m4/notification-walkthrough` pushed, no PRs. Next walkthrough: kyc.
+- 2026-12-05: walkthrough, kyc-service: S-37 added (earlier rules applied to kyc, `DateOfBirth.parse`, Tink for the evidence and the PAN fingerprint, null checks left to NullAway and `@NotBlank`, jOOQ converters, persistence returns facts, the duplicate-PAN query without a join, one read for `/current`, the Resilience4j starter). The review's eight kyc findings logged as open (S-37.8 to S-37.15). Then built on `m4/kyc-walkthrough` (uncommitted): I-40. S-37.5 corrected while building (the listener keeps its constructor, as notification's).

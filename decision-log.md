@@ -3394,7 +3394,7 @@ Verification so far:
 
 ## I-40. kyc walkthrough batch (S-37, branch `m4/kyc-walkthrough`, stacked on `m4/notification-walkthrough`)
 
-**Built 2026-12-05, uncommitted.** Every decided item of S-37 (1 to 7, 16 to 25); 8 to 15 stay open. No migration: no column has a length check, and nothing is deployed. kyc `check` green: 244 tests (245 before; the crypto configuration tests went from 12 key-format cases to 6 keyset cases, and 6 tests were added). Every module compiles and passes Spotless. **e2e not run.**
+**Built 2026-12-05, committed as f2497a2 on `m4/kyc-walkthrough` (pushed).** Every decided item of S-37 (1 to 7, 16 to 25); 8 to 15 stay open. No migration: no column has a length check, and nothing is deployed. kyc `check` green: 244 tests (245 before; the crypto configuration tests went from 12 key-format cases to 6 keyset cases, and 6 tests were added). Every module compiles and passes Spotless. `:e2e:e2eTest` green after the commit: 10 tests (TopUp 5, Reporting 3, ReportingRebuild 2).
 - Order: the mechanical items first (250 green), then K21 and K23 (250), K25 (250), K17 Tink (244).
 - S-37.1/.3: `kyc.persistence.KycConstraints` (and its test) and `kyc.shared.ClockConfiguration`, each with a `package-info`.
 - S-37.2: `KycApplicationSubmitted.TOPIC = KycVerified.TOPIC`; the listener and `OutboxRelayTest` use it.
@@ -3408,7 +3408,7 @@ Verification so far:
 - S-37.17: Tink 1.24.0. `Keysets` (package-private) parses a JSON keyset with `RegistryConfiguration` (the deprecated overloads would fail `-Werror`) and returns the primitive with the primary key id; a parse failure is unchained. `EvidenceCipher` and `PanHmac` are adapters over `Aead` and `Mac`; `KycCryptoProperties` is two masked strings (`evidence-keyset`, `pan-keyset`), so `requireKeyId`, `decodeKey` and its int flag are gone. Stored key ids are Tink's primary key ids (unsigned decimal). New dev, test and e2e keysets; `application.yml` says to generate with Tinkey.
 - Two fixed vectors: a PAN digest from the test keyset, **checked independently with openssl** (`01`, key id, HMAC-SHA256 with the keyset's raw key), and evidence sealed once with the test keyset that must keep opening.
 - Swapped keysets fail startup ("is not a Aead keyset"): one key for two purposes can't be configured.
-- Not done: guards broken on purpose (I-39 did); e2e.
+- Not done: guards broken on purpose (I-39 did) (e2e done, green).
 - Who: Claude (build), on the user's decisions.
 
 ## Changelog

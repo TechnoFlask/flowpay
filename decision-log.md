@@ -1984,6 +1984,62 @@ Also looked at and left as is (you: "the rest is okay"): three ways of building 
 
 **Walkthrough complete (2026-12-05).** The suite was green before the batch: kyc 245 tests. Open: S-37.8 to S-37.15. **Built** the same day (I-40), uncommitted.
 
+## S-38. Walkthrough: wallet-service (2026-12-06)
+
+wallet-service package by package, smallest first (you): `activity` → `limit` → `ledger` → `wallet` → `funding` → `dispute` → `transfer`. Tests and docs skipped (you). Before it, Temporal's deprecated `workers-auto-discovery.packages` was replaced in wallet and payment (`register-activity-beans`, plus `workflow-packages` in payment; main 9e77ef2).
+
+### `activity`
+
+Earlier decisions, applied:
+- **W-1 (S-37.21)** `ActivityPaging` takes `Field<Instant>`; `Timestamps.toColumn` goes. Built with wallet's codegen change.
+- **W-2 (S-37.19)** `ActivityItem`'s two "if and only if" checks become two plain checks each, with their own messages. You noticed them first as IntelliJ's "double negation".
+- **W-3 (S-37.6)** The unused catch variable in `ActivityCursor.decode` becomes `_`.
+- **W-4 (S-37.18, the other side)** `ValidCursor.Validator.isValid` takes `@Nullable String`: Bean Validation passes null for a missing parameter, so the check is right and the type was wrong.
+- **W-5 (review, doc drift)** `ActivityPosition`'s javadoc stops claiming every id is wallet's own UUIDv7 (Funding ids come from payment's `StartTopUp`). The order is total because the ids are unique, not because they are v7.
+
+Settled earlier and not reopened: the third not-provisioned advice (I-16.2), REPEATABLE READ (the review: "held up"), a late-committed earlier-dated movement skipped while scrolling (0.24).
+
+Asked (you): what `ActivityPosition` is for. Claude explained that it is where a page stopped. An offset would repeat items when new ones arrive. The id breaks ties on equal timestamps. The unsigned UUID order makes the merge in Java match Postgres's `ORDER BY id`. You also learned that Spring injects every bean of a type into a `List<T>` constructor parameter, which is how `ReadActivity` gets the four sources.
+
+**S-38.1 `ActivityPage.fetchSize` goes; `limit + 1` is inlined** in `ReadActivity` and `merge`.
+- Why (you): a method for `+ 1` hides nothing. Its positivity check repeated the controller's `@Min(1)`.
+- Cost: two places must agree on the `+ 1`; `merge`'s javadoc says so.
+- Who: you.
+
+**S-38.2 `ActivityFilter` becomes an enum: `DEFAULT`, `WITH_CANCELLED`.**
+- Why (you): it is one boolean. Only `FundingActivity` reads it; the transfer and dispute sources take it and ignore it. Claude's view: this isn't a Liskov break, since those movements can never be Cancelled and so they keep the port's contract, but the parameter means something to only one source. Kept centralised, so the API's one spelling doesn't drift.
+- Gain: `FundingActivity.statusesFor` becomes an exhaustive `switch`, so a new value breaks the build there instead of being silently ignored.
+- Rejected: the record, whose case was combining future flags freely; none are planned.
+- Who: you (enum, names).
+
+**S-38.3 `ActivityItem.Status` splits: `sealed interface Status permits MovementStatus, HoldStatus`.**
+- `MovementStatus` is PENDING, COMPLETED, DECLINED, CANCELLED. `HoldStatus` is HELD, RELEASED, LOST.
+- `sent` and `funding` take `MovementStatus` and `disputeHold` takes `HoldStatus`, so passing the wrong family is a compile error. `disputeHold`'s own check and `isHoldOutcome()` go.
+- The constructor keeps one rule: a `HoldStatus` only on a DISPUTE_HOLD OUT item. It depends on kind and direction, since a release is DISPUTE_HOLD IN with COMPLETED, so the type alone can't carry it.
+- Asked (you): "how can you even model Status differently?" Your proposal was a base type with two implementing enums, as with sealed interfaces and records. Claude confirmed that Java enums can implement a sealed interface.
+- Rejected: one flat enum with a runtime rule (the factories accept the wrong family); splitting `ActivityItem` itself into sealed variants (too much change for one rule).
+- Who: you (split, names).
+
+**S-38.4 `ActivityPaging` stays in `activity.persistence`, and its javadoc says why:** it isn't a repository but the SQL form of `ActivityPosition`'s order, which every source query must use.
+- Asked (you): a persistence class of static methods returning jOOQ pieces is "so strange". Claude's answer: persistence means the code that speaks SQL, not only repositories.
+- Rejected: moving it into `ActivityPosition` (the domain would import jOOQ); inlining it in the four queries (four copies of the paging rule, which drift into skipped or repeated items); a generic `KeysetPaging` in `libs/platform` (only one user).
+- Who: Claude (recommended), you ("a naming feeling weird doesn't exactly mean its wrong").
+
+**S-38.5 The API's enum strings are spelled out:** `ActivityResponse` maps `kind`, `direction` and `status` through exhaustive `switch`es that return literals, not `.name()`.
+- Why: renaming a Java constant no longer changes the API (as the review's `HttpStatus.name()` finding), and a new constant breaks the build until it is given a string. `Status` needs no `name()`.
+- Cost: none on the wire; the strings are today's.
+- Who: you.
+
+**S-38.6 `ActivityCursor` moves from `api.dto` to `activity.api`,** next to `ValidCursor`.
+- Why: it is a codec between the cursor string and `ActivityPosition`, not a payload shape.
+- Cost: `dto.ActivityResponse.Page` imports `api.ActivityCursor`, a subpackage depending on its parent. That's harmless within one feature. Rejected: having the controller encode `next` (mapping in the controller, against S-37.4).
+- Who: you (move); Claude (where); you (confirmed `activity.api`).
+
+**S-38.7 `filterOf(include)` stays in the controller:** turning a request parameter into the filter is endpoint work.
+- Who: you.
+
+**Flow:** `GET /v1/wallets/me/activity` → `ActivityController` (`@ValidCursor` decodes the cursor; `filterOf`; `limit` 1–50) → `ReadActivity.page`, one REPEATABLE READ read-only transaction. The wallet is found by the token's `sub`, or the request is answered 404 not-provisioned. Each of the four `ActivitySource`s (sent and received Transfers, Fundings, dispute holds) is asked for `limit + 1` items older than the cursor. Each source's query uses `ActivityPaging` on its own table, and Transfers pass through the policy (`ShownTransfers`). → `ActivityPage.merge` sorts newest first and keeps `limit`. If anything is left, the last item shown becomes `next`. → `ActivityResponse.Page`, with `next` encoded by `ActivityCursor`.
+
 ---
 
 
@@ -3514,3 +3570,4 @@ Verification so far:
 - 2026-12-01: the S-35 notification batch built on `m4/notification-walkthrough` (uncommitted): I-39. e2e 10/10 green.
 - 2026-12-04: reporting and notification walkthroughs closed. The notification batch committed as 040e628; `m4/reporting-walkthrough` (051950e, 3b0d120) and `m4/notification-walkthrough` pushed, no PRs. Next walkthrough: kyc.
 - 2026-12-05: walkthrough, kyc-service: S-37 added (earlier rules applied to kyc, `DateOfBirth.parse`, Tink for the evidence and the PAN fingerprint, null checks left to NullAway and `@NotBlank`, jOOQ converters, persistence returns facts, the duplicate-PAN query without a join, one read for `/current`, the Resilience4j starter). The review's eight kyc findings logged as open (S-37.8 to S-37.15). Then built on `m4/kyc-walkthrough` (uncommitted): I-40. S-37.5 corrected while building (the listener keeps its constructor, as notification's).
+- 2026-12-06: walkthrough, wallet-service started (smallest package first). S-38 added with `activity`: earlier rules applied (W-1 to W-5), `limit + 1` inlined, `ActivityFilter` an enum, `Status` split into `MovementStatus` and `HoldStatus`, `ActivityPaging` kept in persistence, API enum strings spelled out, `ActivityCursor` to `activity.api`. Not built yet.

@@ -2040,6 +2040,28 @@ Asked (you): what `ActivityPosition` is for. Claude explained that it is where a
 
 **Flow:** `GET /v1/wallets/me/activity` → `ActivityController` (`@ValidCursor` decodes the cursor; `filterOf`; `limit` 1–50) → `ReadActivity.page`, one REPEATABLE READ read-only transaction. The wallet is found by the token's `sub`, or the request is answered 404 not-provisioned. Each of the four `ActivitySource`s (sent and received Transfers, Fundings, dispute holds) is asked for `limit + 1` items older than the cursor. Each source's query uses `ActivityPaging` on its own table, and Transfers pass through the policy (`ShownTransfers`). → `ActivityPage.merge` sorts newest first and keeps `limit`. If anything is left, the last item shown becomes `next`. → `ActivityResponse.Page`, with `next` encoded by `ActivityCursor`.
 
+### `limit`
+
+**Earlier rules applied:**
+- W-6: a codegen forcedType maps the `currency` column to the `Currency` enum, wallet-wide, so `Currency.valueOf(row.getCurrency())` goes from every repository (the same move S-37.21 made for `timestamptz`).
+
+**Review findings, routed elsewhere:** nothing in `limit` is a money-path finding; the review found the limit races sound.
+- The `LocalLimitsGuard` profile check (Tier 4, "profile guards check only the profile name") goes to the deploy-readiness pass with the other profile guards.
+- M1, the `pendingTotal` scan, is funding's. L2, `GetMyWallet` not being one snapshot, is wallet's.
+
+**S-38.8 `LimitTier.wouldExceed` moves to `Money` as `exceeds(Money limit)`:** `compareTo(limit) > 0`, so reaching a limit exactly is allowed and scale is ignored; a currency mismatch throws, as `compareTo` does.
+- Callers: `soFar.plus(amount).exceeds(limit)` for windowed limits; `amount.exceeds(maximum)` for single-movement maximums, which drops the `Money.zero` padding in `TransferChecks` and `OpenFunding`.
+- Why: comparing two amounts is `Money`'s job; a static three-argument helper on a tier record hid that.
+- Rejected: keeping the static on `LimitTier` (callers pad with zero to reuse it).
+- Who: you (move to `Money`); Claude (instance-method shape).
+
+**S-38.9 a jOOQ converter maps `interval` to `Duration`:** a forcedType in the shared `JooqCodegen.kt`, its converter with the platform jOOQ helpers. It refuses an interval with years or months, since a month has no fixed length.
+- `LimitTierRepository.window()` goes; `LimitTier` takes the `Duration` straight from the record.
+- Why: type mapping is codegen's job, and one converter serves any later `interval` column.
+- Who: you (converter); Claude (shared, months refused there).
+
+**Flow:** `GET /v1/wallets/me` → `GetMyWallet` → `ReadWalletLimits.of(walletId, tierName)`, read-only. `LimitTierRepository.get` loads the tier; `windowStart(now)` from the `Clock`. Transfer persistence answers `WindowTotals` (outflow, inflow since the window start); funding persistence answers `FundingWindowTotals` and `BalanceCapReservations`; `Ledger.held` adds held money. → `LimitUse`s and a `BalanceCapUse`, remaining clamped at zero, bundled as `WalletLimits`. These sums take no locks, so they are display-only. The deciding reads happen in `TransferChecks` and `OpenFunding`, through the same ports, after the wallet's ledger accounts are locked.
+
 ---
 
 
@@ -3571,3 +3593,4 @@ Verification so far:
 - 2026-12-04: reporting and notification walkthroughs closed. The notification batch committed as 040e628; `m4/reporting-walkthrough` (051950e, 3b0d120) and `m4/notification-walkthrough` pushed, no PRs. Next walkthrough: kyc.
 - 2026-12-05: walkthrough, kyc-service: S-37 added (earlier rules applied to kyc, `DateOfBirth.parse`, Tink for the evidence and the PAN fingerprint, null checks left to NullAway and `@NotBlank`, jOOQ converters, persistence returns facts, the duplicate-PAN query without a join, one read for `/current`, the Resilience4j starter). The review's eight kyc findings logged as open (S-37.8 to S-37.15). Then built on `m4/kyc-walkthrough` (uncommitted): I-40. S-37.5 corrected while building (the listener keeps its constructor, as notification's).
 - 2026-12-06: walkthrough, wallet-service started (smallest package first). S-38 added with `activity`: earlier rules applied (W-1 to W-5), `limit + 1` inlined, `ActivityFilter` an enum, `Status` split into `MovementStatus` and `HoldStatus`, `ActivityPaging` kept in persistence, API enum strings spelled out, `ActivityCursor` to `activity.api`. Not built yet.
+- 2026-12-07: S-38 `limit`: W-6 currency converter, `wouldExceed` to `Money.exceeds` (S-38.8), `interval` → `Duration` converter (S-38.9); guard finding routed to deploy-readiness. Not built yet.

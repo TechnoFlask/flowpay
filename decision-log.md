@@ -2062,6 +2062,44 @@ Asked (you): what `ActivityPosition` is for. Claude explained that it is where a
 
 **Flow:** `GET /v1/wallets/me` → `GetMyWallet` → `ReadWalletLimits.of(walletId, tierName)`, read-only. `LimitTierRepository.get` loads the tier; `windowStart(now)` from the `Clock`. Transfer persistence answers `WindowTotals` (outflow, inflow since the window start); funding persistence answers `FundingWindowTotals` and `BalanceCapReservations`; `Ledger.held` adds held money. → `LimitUse`s and a `BalanceCapUse`, remaining clamped at zero, bundled as `WalletLimits`. These sums take no locks, so they are display-only. The deciding reads happen in `TransferChecks` and `OpenFunding`, through the same ports, after the wallet's ledger accounts are locked.
 
+### `ledger`
+
+**Earlier rules applied:**
+- W-2 (S-37.19): `LedgerAccount`'s `kind.isCustomer() != (walletId != null)` becomes two plain checks with their own messages.
+- W-6 and S-37.21: converters for `currency` and `kind` (`LedgerAccountKind`), and `timestamptz` → `Instant`; `valueOf`, `Timestamps.toColumn` and `.toInstant()` leave both repositories.
+
+**Review findings:** the review found no way to corrupt balances (double entry, lock order and `Money` held). R17's ledger half is S-38.15; the `CONTEXT.md` Ledger Account definition missing the Disputed account goes to the doc sweep; R7's "any IllegalArgumentException is non-retryable" (the ledger throws it for caller bugs) is decided with `funding`.
+
+**Model, as taught (for the interview):** Postings are the money moving (signed, per Ledger Account); a Journal Entry is the ledger's own key grouping postings that sum to zero, knowing nothing of the business; `transfer`, `funding` and `dispute_hold` point to it (`journal_entry_id`), so the business → ledger reference gives each feature one real foreign key, the ledger never migrates for a new feature, a Declined outcome is a business row with no entry, and a dispute hold can own two entries. "The ledger records what happened to the money; the business tables record why."
+
+**S-38.10 `Ledger` splits in three, all in `ledger/protocol`; `ledger/usecase` goes.** `ReadLedger` (`mainBalance`, `disputedBalance`, `held`: unlocked, display only), `PostToLedger` (`mainBalanceId`, `systemAccountId`, `lock`, `lockWithWholeWallet`, `post`), `OpenLedgerAccounts` (S-38.12).
+- Why: `Ledger` was a noun in a `usecase` package and mixed "never decide on this" balances with the locked protocol; one class offered both, so a caller could take the wrong one. Nothing in the ledger is an entry point; every class is an operation other features call, which is what `protocol` names.
+- Rule set here, for every package from now on: `usecase` holds only verb-named use cases; anything else gets a name for its job (preferably a verb) and a package for its role. Open in wallet: the four `*Activity` sources, the three `*Events` mappers, `ShownTransfers`, `LimitTierPolicy`, `WalletUseCaseConfiguration`, each raised with its package.
+- `PostToLedger` over `UpdateLedger`: a ledger is posted to, append-only; "update" reads as CRUD.
+- Cost: ArchUnit's `onlyTheLedgerBuildsLockedAccounts` names `PostToLedger`.
+- Who: you (split, verb names, `protocol`, all three there); Claude (`PostToLedger`, the lookups go with the protocol, `ReadLedger` not a use case either).
+
+**S-38.11 The lock takes the currency.** `lock(ids, currency)`, `lockWithWholeWallet(walletId, others, currency)`; `LockedLedgerAccounts` gets one constructor `(accounts, wholeWallets, currency)` that refuses an account in another currency. `requireCurrency` and its four call sites go; `heldBy(walletId)` loses its currency parameter.
+- Why: a check four callers had to remember becomes part of the step they can't skip; the duplicated constructor existed only to dodge the ArchUnit rule's count of `this(…)`.
+- Who: you (one constructor, fold into lock); Claude (the currency on the snapshot, `heldBy`).
+
+**S-38.12 `OpenLedgerAccounts.forWallet(walletId, currency, now)`** opens the Main Balance and the Disputed account, `MANDATORY`, in `ProvisionWallet`'s transaction. A new ArchUnit rule: only `ledger..` uses `ledger.persistence`.
+- Why: `ProvisionWallet` was the one feature reaching into the ledger's repository.
+- Who: you (a ledger operation); Claude (name, rule).
+
+**S-38.13 Small:** `JournalEntry.currency()` goes (unused); `PostToLedger.post` returns `void` (no caller used the list); `@Transactional` at class level: `PostToLedger` and `OpenLedgerAccounts` `MANDATORY` (the id lookups are step 1 of the protocol), `ReadLedger` `readOnly`.
+- Who: Claude; you (agreed).
+
+**S-38.14 Persistence:** `sumCustomerBalances` filters `currency = ?` (it labelled a sum of every account with the asked currency); `findSystemAccountId`'s Customer-kind guard moves to `PostToLedger.systemAccountId` (S-37.22, persistence returns facts).
+- Who: Claude; you (agreed).
+
+**S-38.15 The ledger reconciliation (R17, S-11.1, S-11.11) is built in wallet's batch:** a scheduled job compares each account's `balance` with the sum of its Postings, inserts each mismatch into `ledger_discrepancy`, publishes a metric, never corrects. The alert rule comes with the alerting baseline.
+- Why: it is what makes storing the balance twice safe ("how do you know your balances are right?"), and the table and grants already wait for it.
+- Rejected: dropping the table and recording it deferred.
+- Who: you.
+
+**Flow:** `POST /v1/transfers` → `SendTransfer`, one transaction: `PostToLedger.mainBalanceId` ×2 → `lockWithWholeWallet(recipient, [sender's Main Balance], INR)` (`lock_timeout` 2s unless set; `FOR UPDATE ORDER BY id`; the wallet's ids read before and under the lock) → the use case checks balance, limits and the recipient's cap (`heldBy`) and, if one fails, records Declined with no entry → `JournalEntry.move` → `post`: `apply` in memory (never negative), insert entry and postings (deferred triggers check the sum at commit), `balance = balance + x RETURNING` compared with the snapshot → `transfer` row with `journal_entry_id`, outbox event. Display: `GetMyWallet` → `ReadLedger`, unlocked. Provisioning: `ProvisionWallet` → `OpenLedgerAccounts`.
+
 ---
 
 
@@ -3594,3 +3632,4 @@ Verification so far:
 - 2026-12-05: walkthrough, kyc-service: S-37 added (earlier rules applied to kyc, `DateOfBirth.parse`, Tink for the evidence and the PAN fingerprint, null checks left to NullAway and `@NotBlank`, jOOQ converters, persistence returns facts, the duplicate-PAN query without a join, one read for `/current`, the Resilience4j starter). The review's eight kyc findings logged as open (S-37.8 to S-37.15). Then built on `m4/kyc-walkthrough` (uncommitted): I-40. S-37.5 corrected while building (the listener keeps its constructor, as notification's).
 - 2026-12-06: walkthrough, wallet-service started (smallest package first). S-38 added with `activity`: earlier rules applied (W-1 to W-5), `limit + 1` inlined, `ActivityFilter` an enum, `Status` split into `MovementStatus` and `HoldStatus`, `ActivityPaging` kept in persistence, API enum strings spelled out, `ActivityCursor` to `activity.api`. Not built yet.
 - 2026-12-07: S-38 `limit`: W-6 currency converter, `wouldExceed` to `Money.exceeds` (S-38.8), `interval` → `Duration` converter (S-38.9); guard finding routed to deploy-readiness. Not built yet.
+- 2026-12-07: S-38 `ledger`: `Ledger` split into `ReadLedger`, `PostToLedger`, `OpenLedgerAccounts` in `ledger/protocol` (S-38.10, with the rule that `usecase` holds only use cases), currency folded into the lock (S-38.11), `OpenLedgerAccounts` (S-38.12), small cleanups (S-38.13, S-38.14), ledger reconciliation built in wallet's batch (S-38.15). Not built yet.

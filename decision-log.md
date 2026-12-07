@@ -68,6 +68,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.38 | S-29.8 and issue #65: dispute events "keyed by dispute id" | The outbox's key (`aggregate_id`, `OutboxEvent.aggregateId`) is a `uuid`, and Stripe's `dp_…` isn't one; keyed by the disputed Top-up instead | **Fixed**: S-29.8 amended (2026-11-26); issue #65's body updated. |
 | 0.39 | S-29.6: "the primary key is the dedup, so no separate inbox table" | `libs/platform`'s `EventDispatcher`, which reporting needs for skipping, the DLT and validation, records every event in the `inbox` table | **Fixed** (you, 2026-11-26): S-29.6 amended; reporting keeps the inbox, the PKs stay as a second guard. Issue #67's body updated. |
 | 0.40 | Issue #66 AC: "`docker compose up` starts reporting-service with its migrations applied" | `infra/compose.yaml` runs no service, only infrastructure and the `migrate-*` jobs; services run with `bootRun` (local) or in `e2e/compose.e2e.yaml`. `up` applies reporting's migrations (`migrate-reporting`) and the service starts with `bootRun`; its e2e container comes with #70 | **Accepted** (Claude, 2026-11-26): same as every other service. Issue text not edited. |
+| 0.41 | S-38.34: "an admin endpoint cancels" a stale Funding | ADR-0010 keeps `admin` read-only; money-state actions are `ops`'s | **Fixed** (you, 2026-12-07): `ops` endpoint; S-38.34 corrected in place. |
 
 ---
 
@@ -1937,6 +1938,11 @@ Package by package: `api`, `crypto`, `domain`, `persistence`, `usecase`, `regist
 
 **S-37.15 decided (you): a service test forces the duplicate-PAN race with a barrier.** Two applications with the same PAN, both Confirmed: each `handle` runs in its own transaction, and a spy on `panAlreadyVerified` holds both at a barrier after the check, so both pass it. One commits VERIFIED; the other's `decide` hits `uq_kyc_application_verified_pan` and rolls back with nothing announced; its retry is REJECTED `DUPLICATE_PAN`. Fast, runs on every build. Rejected: e2e (slow, and it can't force the timing); leaving it to the two halves already tested (the joining step is what would break silently). The retry is called directly, as the dispatcher would: Kafka's retry itself is `EventConsumerTest`'s.
 
+**S-37.14 decided (you, 2026-12-07, in the wallet walkthrough): every contract record checks its required fields in a compact constructor,** `Objects.requireNonNull` per component that isn't `@Nullable`, events and Temporal activity requests/results alike, for every service. A producer fails before it writes a bad one. A consumer's dispatcher can't build one: Jackson wraps the NPE as a `JacksonException`, which `EventDispatcher` already turns into `NonRetryableEventException`, so the event goes to the DLT at once instead of failing deep in a handler (or, for `KycVerified` without `verifiedAt`, provisioning from half an event). An activity request with a null now fails in the payment workflow that builds it; one arriving anyway (contract skew between deployments) fails at Temporal decode and is retried, showing up as a stuck activity.
+- Rejected: Bean Validation `@NotNull` on the components (the dispatcher would name the field, but `libs/contracts` needs `jakarta.validation-api` and producers aren't checked unless they validate too); leaving it as is and documenting it (a malformed record costs a few retries before the DLT).
+- Cost: notification-service reads its own tolerant payload records, so the check doesn't reach it (by design: it reads only what it shows).
+- Who: you (compact constructors); Claude (offered the options).
+
 **While reading the code:**
 
 **S-37.16 `KycProblems.invalidField` returns `ResponseEntity<ProblemDetail>`, like `refused`.** The status is set in one place and callers stop wrapping it.
@@ -2198,6 +2204,7 @@ You set the baseline in `activity` to `wallet` and asked Claude to sweep the las
 **S-38.34 R6: a PENDING Funding older than 1h raises a metric and an alert, and an admin endpoint cancels one** after the operator checks Stripe. The payment window is 5m, so an hour-old PENDING means its workflow is gone. The alert rule itself comes with the alerting baseline (R17).
 - Rejected: an auto-expiry sweeper (a charged card would be cancelled silently, caught only by the next day's Stripe reconciliation); alert only (no ops path but SQL).
 - Who: you.
+- **Corrected 2026-12-07 (you): `ops`, not `admin`.** ADR-0010 keeps `admin` read-only ("moves no money") and gives money-state actions to `ops`; cancelling a Funding is one. `POST /v1/ops/fundings/{id}/cancel`, code `WALLET_OPS_ONLY`. Rejected: amending ADR-0010 so admin takes one action; deferring the endpoint. Claude found the conflict while building.
 
 **S-38.35 Three migrations in wallet's batch:**
 - A unique index on `dispute_hold (funding_id)`: one dispute per Funding (R7, the unbounded total). Stripe allows one dispute per charge, and a top-up is one charge.
@@ -3645,6 +3652,26 @@ Verification so far:
 - Follow-up, 2026-12-05 (S-37.13, S-37.15): `Pan.toString` is `Pan[***]`; `PanTest` and `IdentityDetailsTest` (which pinned the old mask, and now also refuses `1234F`) follow. New `VerifyKycApplicationRaceTest`: a `@MockitoSpyBean` repository whose `panAlreadyVerified` calls the real query, then waits at a `CyclicBarrier(2)`; the two `handle`s run on their own threads in their own transactions. The loser's `DataIntegrityViolationException` names `uq_kyc_application_verified_pan`, it stays SUBMITTED with no decision event, and its retry (spy reset) is REJECTED `DUPLICATE_PAN` with one `KycRejected`. Its thread helper is inline: wallet's `TestBarriers` is wallet-only (moving it to platform's test fixtures is a wallet-walkthrough candidate). kyc `check` green: 245.
 - Who: Claude (build), on the user's decisions.
 
+## I-41. Wallet walkthrough batch (S-38, W-1 to W-6, S-37.14; branch `m4/wallet-walkthrough`, stacked on `m4/kyc-walkthrough`)
+
+**Built 2026-12-05 to 2026-12-07, committed as a68b590 on `m4/wallet-walkthrough` (pushed).** Every item of S-38 (1 to 36) and W-1 to W-6, plus S-37.14 for every service. Migration V8 (S-38.35). `./gradlew check` green on every module: wallet 433, payment 250, kyc 245, platform 144, reporting 81, notification 77, money 15. E2E: green, all 10 (`:e2e:e2eTest`).
+- Order as the plan (`notes/build/wallet-batch-plan.md`): mechanical and shared first (jOOQ forced types, `Timestamps.stored`, `TestBarriers` to platform test fixtures), then activity, ledger, wallet, limit, funding, dispute and transfer sweeps, then ArchUnit, then the new behaviour, then docs.
+- jOOQ: enum and value converters for every status, kind and decline-reason column, `Currency`, `Instant` timestamps, `LimitTierName`; `ledger_discrepancy.kind` too. Typed getters replaced every string comparison.
+- Ledger (S-38.10 to .15): `ReadLedger` (readOnly), `PostToLedger` (MANDATORY at class level, so `mainBalanceId` and `systemAccountId` need a caller's transaction; tests go through a `TestLedger` helper), `OpenLedgerAccounts`; the lock takes the currency.
+- S-38.15 built: `LedgerDiscrepancyRepository` runs S-11.11's three checks (account balance vs its Postings, Journal Entry sums, each currency's balances) as one `INSERT … SELECT … ON CONFLICT DO NOTHING` each, so one statement sees one snapshot and a check found again (or by two replicas) stays one open row. `ReconcileLedger` (no transaction of its own) logs at ERROR when it finds something new; `LedgerSchedules` runs it hourly (`flowpay.ledger.reconciliation.interval`) on platform's new `FixedDelaySchedule` (generic `SmartLifecycle`, which `RetentionPurgeSchedule` now extends); gauge `flowpay.ledger.discrepancies.open{kind}` reads the open rows per scrape. A Journal Entry that doesn't sum to zero can't be written (deferred trigger), so that check isn't provoked in tests.
+- S-38.34 built (ops, see the correction): `Funding.STALE_AFTER` (1h) and `isStale(now)` (strict), shared by the gauge `flowpay.funding.pending.stale` (`StaleFundingMetrics`) and `CancelStaleFunding` (policy `CANCEL_STALE_FUNDING`, reuses `CancelFunding` under the row lock; already Cancelled answers 200; settled or younger than an hour is 409 `WALLET_FUNDING_NOT_STALE`). `WalletOps` declares the gate. Consequence: payment-service's Top-up is not told; it stays as its dead workflow left it (the next day's Stripe reconciliation still sees the PaymentIntent).
+- S-37.14 built: compact constructors on all 22 contract records; the `events` and `activities` package docs say what a missing field does. Test: `WalletAcceptanceTest.aKycVerifiedMissingAFieldProvisionsNothing`.
+- Consequences and Claude's calls while building:
+  - A second dispute id on the same Funding is a non-retryable `DISPUTE_HOLD_MISMATCH`, checked under the Wallet lock before the insert (else `uq_dispute_hold_funding` would raise a `DuplicateKeyException` that Temporal retries forever). `HoldForDisputeTest` covers it; `ResolveDisputeHoldTest`'s lost dispute uses a second top-up.
+  - The dispute id is checked in the adapter's parse step (`DisputeHold.checkedDisputeId`): an empty one is refused, not retried. Only `IllegalArgumentException` from a parse step is non-retryable; `OpenFunding`'s currency mismatch, thrown inside the use case, is now retried (a bug, not a bad request).
+  - `FundingLimitTotals` and `TransferWindowTotals` own which statuses count; the repositories take the status. `SettledFundings` is a package-private helper in `funding.usecase`.
+  - The recipient-tier read before the locks went (both tiers come from `FindLimitTier.named`); `TransferChecks` order: sender status, maximum, main balance, outflow, then recipient status, inflow, cap.
+  - `SenderDecline.Reason.code()` is the wire mapping; `ActivityPage.merge` refuses `limit < 1`.
+  - ArchUnit: `ownPersistenceOnly` for every feature, `ownTableOnly` for `wallet` and `handle`; the cycle rule ignores dependencies from the generated `jooq` package (its converters name every feature's enums).
+  - The transfer customer-id columns have composite FKs to `wallet (id, customer_id)` (`uq_wallet_id_customer`).
+- Docs: CONTEXT.md (Disputed account, stale Pending Funding, Ledger discrepancy), schema.md V8, Bruno `/me` shows 409 `WALLET_NOT_PROVISIONED`.
+- Who: Claude (build), on the user's decisions.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -3746,3 +3773,4 @@ Verification so far:
 - 2026-12-07: S-38 `ledger`: `Ledger` split into `ReadLedger`, `PostToLedger`, `OpenLedgerAccounts` in `ledger/protocol` (S-38.10, with the rule that `usecase` holds only use cases), currency folded into the lock (S-38.11), `OpenLedgerAccounts` (S-38.12), small cleanups (S-38.13, S-38.14), ledger reconciliation built in wallet's batch (S-38.15). Not built yet.
 - 2026-12-07: S-38 `wallet`: `FindWallet` in `wallet/protocol` (S-38.16), `MoneyResponse` and `WalletProblems` to `shared.api` (S-38.17, S-38.18), `ChooseLimitTier` and `HandleGeneratorConfiguration` (S-38.19), 409 `WALLET_NOT_PROVISIONED` for `/me` (S-38.20), small fixes (S-38.21); L2 and L7 fixed. Not built yet.
 - 2026-12-07: S-38 sweep of `funding`, `dispute`, `transfer` by Claude against the baseline (S-38.22 to S-38.33): protocols for ActivitySources, limit ports, `FindLimitTier`, `FindFunding`; `outbox` and `policy` role packages; R7 adapter fix; cancelled replay; sender status before the maximum. Then yours: R6 alert + admin cancel (S-38.34), three migrations (S-38.35), `ActivityPaging` to `activity/protocol` (S-38.36). Not built yet.
+- 2026-12-07: S-37.14 decided (compact constructors on every contract record); S-38.34 corrected to ops (0.41). Wallet batch built on `m4/wallet-walkthrough`: I-41.

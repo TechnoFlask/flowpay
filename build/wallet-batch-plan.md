@@ -83,10 +83,9 @@ Read S-38 in full before starting; this file is only the order of work and the g
 
 ## Progress
 
-State at 2026-12-07 (session paused for the usage limit). **Nothing committed yet**: all work is
-uncommitted in `main/` on `m4/wallet-walkthrough`. Steps 1–11 done; `./gradlew check` for platform +
-wallet green (433 wallet tests); the full `./gradlew check` was running at pause, so its result is unknown.
-Rerun it first.
+**DONE 2026-12-07.** All 13 steps complete: full `./gradlew check` green, e2e green (10/10), committed as
+a68b590 on `m4/wallet-walkthrough` and pushed; logged as I-41. The notes below are the record of the
+last session.
 
 Done this session, on top of steps 1–8 and 10:
 - S-37.14: compact constructors in all 22 contract records; `events`/`activities` package-info explain

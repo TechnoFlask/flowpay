@@ -2195,6 +2195,20 @@ You set the baseline in `activity` to `wallet` and asked Claude to sweep the las
 - Javadoc: `requireCurrency` mentions in `FundWallet` and `SendTransfer`, `TransferChecks`' `wouldExceed` link, `OpenFunding`'s step list (amount and currency checks), Pots in `ActivitySource` and `ActivityItem`. Applied migrations (V3's Pots comment) are left alone.
 - Kept on purpose: `ResolveDisputeHold`'s two entry points (one use case, two symmetric outcomes); `Funding.decline`'s `limitValue` (the domain invariant needs it); the ignored `ActivityFilter` parameters (the port's shape, explained in place); `SendTransfer`'s fail-fast amount and self-transfer checks ahead of the locks (commented as such).
 
+**S-38.34 R6: a PENDING Funding older than 1h raises a metric and an alert, and an admin endpoint cancels one** after the operator checks Stripe. The payment window is 5m, so an hour-old PENDING means its workflow is gone. The alert rule itself comes with the alerting baseline (R17).
+- Rejected: an auto-expiry sweeper (a charged card would be cancelled silently, caught only by the next day's Stripe reconciliation); alert only (no ops path but SQL).
+- Who: you.
+
+**S-38.35 Three migrations in wallet's batch:**
+- A unique index on `dispute_hold (funding_id)`: one dispute per Funding (R7, the unbounded total). Stripe allows one dispute per charge, and a top-up is one charge.
+- `transfer` snapshots `sender_customer_id` and `recipient_customer_id` (immutable, like the handles), backfilled from `wallet`; `TransferParties` stops joining `wallet`'s table.
+- A partial index `funding (wallet_id) INCLUDE (amount) WHERE status = 'PENDING'` (M1): `pendingTotal` stops scanning a wallet's whole funding history on every Transfer, top-up and limits read.
+- Rejected for the second: a batch `FindWallet` lookup per list page (an extra round trip on every Activity page).
+- Who: you (all three); Claude (recommended).
+
+**S-38.36 `ActivityPaging` moves to `activity/protocol`; S-38.4 amended.** It is part of the contract for implementing an `ActivitySource`, so it sits with the port, and the "no feature uses another's persistence" rule holds without exceptions.
+- Who: you.
+
 **Not changed, routed:** the Handle-existence oracle (404 on an unknown Handle) is the trade-off already decided in `TransferChecks`; a per-customer rate limit on `POST /v1/transfers` goes to the gateway.
 
 ---
@@ -3731,4 +3745,4 @@ Verification so far:
 - 2026-12-07: S-38 `limit`: W-6 currency converter, `wouldExceed` to `Money.exceeds` (S-38.8), `interval` → `Duration` converter (S-38.9); guard finding routed to deploy-readiness. Not built yet.
 - 2026-12-07: S-38 `ledger`: `Ledger` split into `ReadLedger`, `PostToLedger`, `OpenLedgerAccounts` in `ledger/protocol` (S-38.10, with the rule that `usecase` holds only use cases), currency folded into the lock (S-38.11), `OpenLedgerAccounts` (S-38.12), small cleanups (S-38.13, S-38.14), ledger reconciliation built in wallet's batch (S-38.15). Not built yet.
 - 2026-12-07: S-38 `wallet`: `FindWallet` in `wallet/protocol` (S-38.16), `MoneyResponse` and `WalletProblems` to `shared.api` (S-38.17, S-38.18), `ChooseLimitTier` and `HandleGeneratorConfiguration` (S-38.19), 409 `WALLET_NOT_PROVISIONED` for `/me` (S-38.20), small fixes (S-38.21); L2 and L7 fixed. Not built yet.
-- 2026-12-07: S-38 sweep of `funding`, `dispute`, `transfer` by Claude against the baseline (S-38.22 to S-38.33): protocols for ActivitySources, limit ports, `FindLimitTier`, `FindFunding`; `outbox` and `policy` role packages; R7 adapter fix; cancelled replay; sender status before the maximum. Open with you: R6, three migrations, `ActivityPaging`. Not built yet.
+- 2026-12-07: S-38 sweep of `funding`, `dispute`, `transfer` by Claude against the baseline (S-38.22 to S-38.33): protocols for ActivitySources, limit ports, `FindLimitTier`, `FindFunding`; `outbox` and `policy` role packages; R7 adapter fix; cancelled replay; sender status before the maximum. Then yours: R6 alert + admin cancel (S-38.34), three migrations (S-38.35), `ActivityPaging` to `activity/protocol` (S-38.36). Not built yet.

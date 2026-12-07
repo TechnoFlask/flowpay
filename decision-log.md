@@ -3664,13 +3664,22 @@ Verification so far:
 - Consequences and Claude's calls while building:
   - A second dispute id on the same Funding is a non-retryable `DISPUTE_HOLD_MISMATCH`, checked under the Wallet lock before the insert (else `uq_dispute_hold_funding` would raise a `DuplicateKeyException` that Temporal retries forever). `HoldForDisputeTest` covers it; `ResolveDisputeHoldTest`'s lost dispute uses a second top-up.
   - The dispute id is checked in the adapter's parse step (`DisputeHold.checkedDisputeId`): an empty one is refused, not retried. Only `IllegalArgumentException` from a parse step is non-retryable; `OpenFunding`'s currency mismatch, thrown inside the use case, is now retried (a bug, not a bad request).
-  - `FundingLimitTotals` and `TransferWindowTotals` own which statuses count; the repositories take the status. `SettledFundings` is a package-private helper in `funding.usecase`.
+  - `FundingLimitTotals` and `TransferWindowTotals` own which statuses count; the repositories take the status. `SettledFundings` was a package-private helper in `funding.usecase` (moved by the review, below).
   - The recipient-tier read before the locks went (both tiers come from `FindLimitTier.named`); `TransferChecks` order: sender status, maximum, main balance, outflow, then recipient status, inflow, cap.
   - `SenderDecline.Reason.code()` is the wire mapping; `ActivityPage.merge` refuses `limit < 1`.
   - ArchUnit: `ownPersistenceOnly` for every feature, `ownTableOnly` for `wallet` and `handle`; the cycle rule ignores dependencies from the generated `jooq` package (its converters name every feature's enums).
   - The transfer customer-id columns have composite FKs to `wallet (id, customer_id)` (`uq_wallet_id_customer`).
 - Docs: CONTEXT.md (Disputed account, stale Pending Funding, Ledger discrepancy), schema.md V8, Bruno `/me` shows 409 `WALLET_NOT_PROVISIONED`.
 - Who: Claude (build), on the user's decisions.
+- **Review (2026-12-07, two-axis code review: standards and spec; the user said "fix them all"), fixed in 8b05903:**
+  - Spec: no money, locking or V8 defects found. Open: payment-service's Top-up isn't told of an ops cancel (above); `LEDGER_NOT_ZERO` keeps one open row per kind, not per currency (`uq_ledger_discrepancy_open` has no currency), harmless while INR is the only currency; whether Postgres uses `ix_funding_wallet_pending` with a bound `status` parameter is not checked (no EXPLAIN test).
+  - `SettledFundings` (noun helper in `usecase`, against the usecase-only rule) → `funding/protocol/SettleFunding`, a MANDATORY bean: the last step of the lock → find Pending → settle protocol. Rejected: the reviewer's "move the check onto `FundingRepository`" (persistence returns facts and enforces no rule; the throw is the use case's invariant).
+  - The 409 moved to `FundingNotStaleProblem` (code `WALLET_FUNDING_NOT_STALE`); its text and the stale gauge's description come from `Funding.STALE_AFTER`, not a written "an hour". `StaleFundingMetrics` reads the clock through `Timestamps.now`.
+  - Duplication: `DisputeHoldActivitiesAdapter` release and forfeit share one failure mapping; `ledger/protocol/MissingLedgerAccount` builds the "Wallet has no …" invariant error for `ReadLedger` and `PostToLedger`. The `switch` inside `new CancelFundingResult(...)` became a named method.
+  - All five authz `*Policies` use `@NoArgsConstructor(access = PRIVATE)`.
+  - `ReconcileLedgerTest` now provokes `JOURNAL_ENTRY_UNBALANCED`: as `wallet_migrator` (the owner) it updates a stored Posting, which the insert-only trigger doesn't see. Wallet tests 434.
+  - Kept: `WalletOps` at the service root (same place as `ReportingAdmin`); the `Find*` protocol delegates (ADR-0005); the dispute-hold data clump and `FixedDelaySchedule`'s inheritance (judgement calls, not worth the churn).
+  - Found outside the branch: about 165 files on main cite decision-log ids (older work); a separate session was proposed to strip them.
 
 ## Changelog
 
@@ -3774,3 +3783,4 @@ Verification so far:
 - 2026-12-07: S-38 `wallet`: `FindWallet` in `wallet/protocol` (S-38.16), `MoneyResponse` and `WalletProblems` to `shared.api` (S-38.17, S-38.18), `ChooseLimitTier` and `HandleGeneratorConfiguration` (S-38.19), 409 `WALLET_NOT_PROVISIONED` for `/me` (S-38.20), small fixes (S-38.21); L2 and L7 fixed. Not built yet.
 - 2026-12-07: S-38 sweep of `funding`, `dispute`, `transfer` by Claude against the baseline (S-38.22 to S-38.33): protocols for ActivitySources, limit ports, `FindLimitTier`, `FindFunding`; `outbox` and `policy` role packages; R7 adapter fix; cancelled replay; sender status before the maximum. Then yours: R6 alert + admin cancel (S-38.34), three migrations (S-38.35), `ActivityPaging` to `activity/protocol` (S-38.36). Not built yet.
 - 2026-12-07: S-37.14 decided (compact constructors on every contract record); S-38.34 corrected to ops (0.41). Wallet batch built on `m4/wallet-walkthrough`: I-41.
+- 2026-12-07: I-41 review: standards and spec review of the wallet batch, fixes in 8b05903.

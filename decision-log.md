@@ -2143,6 +2143,60 @@ Asked (you): what `ActivityPosition` is for. Claude explained that it is where a
 - Reading: `GET /v1/wallets/me` → `WalletController` (customer from the token's `sub`) → `GetMyWallet`, REPEATABLE READ: `FindWallet.ofCustomer` (none → 409) → `ReadLedger` ×2 → `ReadWalletLimits` → `WalletResponse`.
 - For other features: `FindWallet`, and `WalletProblems.notProvisioned()` for the HTTP answer.
 
+### `funding`, `dispute`, `transfer` (Claude's sweep)
+
+You set the baseline in `activity` to `wallet` and asked Claude to sweep the last three packages against it, deciding structure itself and bringing you only behaviour, money and schema calls. Three read-only analyses (one per package), each finding spot-checked against the code before deciding.
+
+**S-38.22 Protocols and port implementations (S-38.10's rule).**
+- `ActivitySource` implementations move to their feature's `protocol`, named for the role: `funding/protocol/FundingActivitySource`, `dispute/protocol/DisputeHoldActivitySource`, `transfer/protocol/SentTransfersActivitySource`, `ReceivedTransfersActivitySource`. Activity calls them; they are what each feature offers it.
+- Limit port implementations, same reasoning: `funding/persistence/FundingLimitTotals` → `funding/protocol/FundingLimitTotals` (it states which statuses count, a business meaning, not a row fact); `transfer/persistence/TransferWindowTotals` → `transfer/protocol/TransferWindowTotals`.
+- `limit/protocol/FindLimitTier.named(LimitTierName)`: `ProvisionWallet`, `OpenFunding`, `SendTransfer` used `limit.persistence.LimitTierRepository` directly. `SendTransfer.recipientTier`'s skip-the-second-read optimisation goes (tiers are a handful of rows).
+- `funding/protocol/FindFunding.byId(topUpId)` → `Optional`; `HoldForDispute` and `ResolveDisputeHold` stop using `funding.persistence.FundingRepository`. `FundingNotFoundException` moves to `funding/protocol` (dispute throws and catches it), as S-38.18 did for `WalletNotProvisionedException`.
+- S-38.16 amended: `FindWallet.byId` returns `Wallet` and throws `IllegalStateException` (Wallets are never deleted). All three callers (`FundWallet`, `HoldForDispute`, `ResolveDisputeHold`) threw that themselves; their `walletOf` copies go.
+- ArchUnit: no class outside a feature uses its `persistence` package (one rule for every feature, replacing the per-table ones), plus `ownTableOnly` for `wallet` and `handle`.
+- Who: Claude.
+
+**S-38.23 Outbox mappers get a `outbox` role package; names stay.** `funding/outbox/FundingEvents`, `dispute/outbox/DisputeHoldEvents`, `transfer/outbox/TransferEvents`, public now that the use cases are in another package. The class names already say their job (the events of X); the package says the role. The three copies of `AGGREGATE_TYPE = "wallet"` (and `ProvisionWallet`'s) become one `shared.outbox.WalletAggregate.TYPE`.
+- Rejected: verb names (`MapTransferEvents`) for a static mapper; renaming without a gain.
+- Who: Claude.
+
+**S-38.24 `ShownTransfers` → `transfer/policy/TransferVisibility`,** holding the one `resourceOf(TransferWithParties)` that `GetTransfer` and `ShownTransfers` each copied; `GetTransfer` uses it too. `ReceivedTransfersQuery`'s javadoc stops calling its `status = COMPLETED` filter "the VIEW_TRANSFER rule": it is a fact the partial index serves; the policy still decides every row.
+- Who: Claude.
+
+**S-38.25 Exceptions:** `FundingMismatchException` → `funding/usecase/exception`; dispute's three (`Conflict`, `NotFound`, `Mismatch`) → `dispute/usecase/exception`.
+- Who: Claude.
+
+**S-38.26 Persistence returns facts (S-37.22):** `FundingRepository.settle` and `DisputeHoldRepository.resolve` lose their "still PENDING/HELD" guards: the domain only produces settled values, and the `WHERE status = …` plus the boolean already cover it. The duplicated "left Pending under its own row lock" check in `FundWallet` and `CancelFunding` becomes one helper in the use cases' package.
+- Who: Claude.
+
+**S-38.27 R7 (IllegalArgumentException non-retryable), fixed:** the funding and dispute adapters parse the request in its own step, and only that step's `IllegalArgumentException` becomes `INVALID_*_REQUEST`. Anything the use case throws propagates and Temporal retries it, as the adapters' javadoc already claimed. Their duplicated `failure(...)` and `amountOf(...)` become one `shared/temporal/ActivityRequests` (parse) and `NonRetryable.failure(cause, type)`.
+- Why: a missing ledger account or a currency bug inside the transaction is not a bad request; answering it as one stopped retries and hid an invariant breach.
+- Who: Claude (the review's fix direction).
+
+**S-38.28 `OpenFunding.replay` answers a CANCELLED Funding explicitly.** It said `Opened` for anything not DECLINED, so a re-run Open Funding after a Cancel would tell the workflow to charge the card. Now an exhaustive switch: PENDING/COMPLETED → `Opened`, DECLINED → `Declined`, CANCELLED → non-retryable `FUNDING_CANCELLED`, the broken-invariant failure `FundWallet` already uses.
+- Who: Claude (unreachable in the normal workflow; fail loudly rather than charge).
+
+**S-38.29 A FROZEN or CLOSED sender gets `WALLET_SENDER_NOT_OPEN`, not the Transfer Maximum reason** (review L7). The maximum moves into `TransferChecks.firstFailure`, after the sender status, under the locks; `beforeLocks` and `SendTransfer.checkBeforeLocking` go.
+- Why: the first reason a sender sees should be the one that is true of them. Cost: an over-maximum Transfer now takes its locks before declining (milliseconds, and such requests are rare).
+- Who: Claude.
+
+**S-38.30 Domain (W-2 / S-37.19):** the "if and only if" checks split into plain checks with their own messages: `Funding` (three), `DisputeHold` (three, including the `held ? … : …` one), `Transfer` (two), `TransferDecline` (one).
+
+**S-38.31 Wire strings (S-38.5, extended to every wire):** exhaustive switches instead of `.name()` in `FundingResponse`, `TransferResponse`, `TransferDeclinedProblem`, the three event mappers, the activity reasons and the Temporal adapter results. `FundingDeclineReason` gets one shared mapping used by all of them.
+
+**S-38.32 Converters (W-6, S-37.21):** `status` and `decline_reason` columns of `funding`, `transfer`, `dispute_hold` get enum converters, `currency` and `timestamptz` as already decided; the `declineReason(...)`, `settledAt(...)`, `resolvedAt(...)` helpers and every `valueOf`/`.name()`/`Timestamps.toColumn` in the three repositories go.
+
+**S-38.33 Redundancy and small fixes:**
+- `TransferDeclineReason.side()` and `Side` go (no main use; `SenderDeclineTest` lists the recipient reasons itself).
+- `TransferNote.MAX_CHARACTERS` and `Transfer.decline()` become private.
+- `SendTransfer`'s `decline`/`complete` share one `record(transfer, event)` tail.
+- `FundingActivitiesAdapter`'s unused `catch (WalletNotProvisionedException e)` → `_`.
+- Lombok: the utility classes' private constructors become `@NoArgsConstructor(access = PRIVATE)`; `TransferController` uses `access = PACKAGE` like every other bean.
+- Javadoc: `requireCurrency` mentions in `FundWallet` and `SendTransfer`, `TransferChecks`' `wouldExceed` link, `OpenFunding`'s step list (amount and currency checks), Pots in `ActivitySource` and `ActivityItem`. Applied migrations (V3's Pots comment) are left alone.
+- Kept on purpose: `ResolveDisputeHold`'s two entry points (one use case, two symmetric outcomes); `Funding.decline`'s `limitValue` (the domain invariant needs it); the ignored `ActivityFilter` parameters (the port's shape, explained in place); `SendTransfer`'s fail-fast amount and self-transfer checks ahead of the locks (commented as such).
+
+**Not changed, routed:** the Handle-existence oracle (404 on an unknown Handle) is the trade-off already decided in `TransferChecks`; a per-customer rate limit on `POST /v1/transfers` goes to the gateway.
+
 ---
 
 
@@ -3677,3 +3731,4 @@ Verification so far:
 - 2026-12-07: S-38 `limit`: W-6 currency converter, `wouldExceed` to `Money.exceeds` (S-38.8), `interval` → `Duration` converter (S-38.9); guard finding routed to deploy-readiness. Not built yet.
 - 2026-12-07: S-38 `ledger`: `Ledger` split into `ReadLedger`, `PostToLedger`, `OpenLedgerAccounts` in `ledger/protocol` (S-38.10, with the rule that `usecase` holds only use cases), currency folded into the lock (S-38.11), `OpenLedgerAccounts` (S-38.12), small cleanups (S-38.13, S-38.14), ledger reconciliation built in wallet's batch (S-38.15). Not built yet.
 - 2026-12-07: S-38 `wallet`: `FindWallet` in `wallet/protocol` (S-38.16), `MoneyResponse` and `WalletProblems` to `shared.api` (S-38.17, S-38.18), `ChooseLimitTier` and `HandleGeneratorConfiguration` (S-38.19), 409 `WALLET_NOT_PROVISIONED` for `/me` (S-38.20), small fixes (S-38.21); L2 and L7 fixed. Not built yet.
+- 2026-12-07: S-38 sweep of `funding`, `dispute`, `transfer` by Claude against the baseline (S-38.22 to S-38.33): protocols for ActivitySources, limit ports, `FindLimitTier`, `FindFunding`; `outbox` and `policy` role packages; R7 adapter fix; cancelled replay; sender status before the maximum. Open with you: R6, three migrations, `ActivityPaging`. Not built yet.

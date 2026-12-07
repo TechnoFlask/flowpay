@@ -2100,6 +2100,49 @@ Asked (you): what `ActivityPosition` is for. Claude explained that it is where a
 
 **Flow:** `POST /v1/transfers` → `SendTransfer`, one transaction: `PostToLedger.mainBalanceId` ×2 → `lockWithWholeWallet(recipient, [sender's Main Balance], INR)` (`lock_timeout` 2s unless set; `FOR UPDATE ORDER BY id`; the wallet's ids read before and under the lock) → the use case checks balance, limits and the recipient's cap (`heldBy`) and, if one fails, records Declined with no entry → `JournalEntry.move` → `post`: `apply` in memory (never negative), insert entry and postings (deferred triggers check the sum at commit), `balance = balance + x RETURNING` compared with the snapshot → `transfer` row with `journal_entry_id`, outbox event. Display: `GetMyWallet` → `ReadLedger`, unlocked. Provisioning: `ProvisionWallet` → `OpenLedgerAccounts`.
 
+### `wallet`
+
+**Earlier rules applied:**
+- S-37.1: `WalletConstraints` (every table's constraints, not wallet's) moves to a service-level `io…wallet.persistence`.
+- S-37.3: the `Clock` bean moves to `wallet.shared.ClockConfiguration` (also a review nit).
+- S-37.2: `KycEventListener.TOPIC` becomes `KycVerified.TOPIC`. S-37.5: it keeps its hand-written constructor (it builds the dispatcher), with a comment saying why.
+- W-6 and S-37.21: converters for `wallet.status` (`WalletStatus`) and `timestamptz`. S-38.5: `WalletResponse.status` through an exhaustive switch.
+- S-38.12: `ProvisionWallet` calls `OpenLedgerAccounts.forWallet`.
+
+**Review findings:**
+- L2: `GetMyWallet` runs REPEATABLE READ, so the wallet, both balances and the limit sums come from one snapshot (as `ReadActivity`).
+- L7: `ProvisionWallet.provision` gets `@Transactional(MANDATORY)`; its javadoc already said "must run in a transaction".
+- `WalletProblems` borrowing `OpenFundingResult.WALLET_NOT_PROVISIONED`: S-38.18.
+- V5 has no backfill (a pre-V5 wallet has no Disputed account, so `/me` 500s): routed to deploy-readiness as "migrations assume a fresh database".
+
+**S-38.16 Other features reach a Wallet through `wallet/protocol/FindWallet`,** not `wallet.persistence.WalletRepository`: `provisionedFor(customerId)` (the Wallet or `WalletNotProvisionedException`, the line four use cases repeated), `ofCustomer` (`Optional`, for `GetMyWallet` and `GetFunding`), `byId`, `byCurrentHandle`, `statusOf` (read after locking). ArchUnit: only `wallet..` uses `wallet.persistence`; `ownTableOnly` covers `wallet` and `handle`.
+- Why: wallet is the kernel the other five features build on, and they were reaching into its repository: the same seam S-38.12 closed for the ledger. One class, since everything they need is a read.
+- Who: you (protocol package); Claude (`FindWallet`, its methods, the rules).
+
+**S-38.17 `MoneyResponse` moves to `io…wallet.shared.api`.** It is the API's money shape (ADR-0004), used by activity, transfer and funding; `shared` is where S-37.3's `ClockConfiguration` goes. `WalletResponse` and `LimitsResponse` stay in `wallet.api.dto` (only `/me`).
+- Who: you (shared api package); Claude (`shared.api`).
+
+**S-38.18 Split by what each is:** `WalletNotProvisionedException` → `wallet/protocol` (what `FindWallet.provisionedFor` throws); `WalletProblems` → `shared.api` (the HTTP answer every money feature gives), with its own `WALLET_NOT_PROVISIONED` constant instead of `OpenFundingResult`'s. Same string on the wire.
+- Why: an HTTP problem code and a Temporal activity contract change for different reasons; equal strings are a coincidence, not a dependency.
+- Who: Claude; you (agreed).
+
+**S-38.19 Non-use-cases out of `wallet/usecase` (S-38.10's rule):** `LimitTierPolicy` → `wallet/policy/ChooseLimitTier.forVerified(KycVerified)`: a business decision rule, a bean so it can change, reading a published contract, so neither a use case nor pure domain; `policy` is also where `ShownTransfers` can go with transfer. `WalletUseCaseConfiguration` (only `HandleGenerator` left once the Clock leaves) → `wallet/config/HandleGeneratorConfiguration`: a `@Configuration` names what it wires, the one place a noun is right.
+- Who: Claude (you asked for a recommendation).
+
+**S-38.20 "No Wallet yet" is 409 `WALLET_NOT_PROVISIONED` everywhere, `GET /v1/wallets/me` included** (was a plain 404 `Problems.notFound()`).
+- Why: `WalletProblems`' own javadoc argued it: a 404 reads as a wrong URL, and `/me` is the call the app polls while KYC finishes, the one place it most needs to tell "not yet" from "wrong". `GET /wallets/me/activity` already answered 409, so a GET answering 409 had precedent. RFC 9110's 409 is a conflict with the target resource's current state, which fits "your Wallet doesn't exist yet".
+- Rejected: 404 with the `WALLET_NOT_PROVISIONED` code (REST-ier, but two statuses for one condition).
+- Cost: the API docs and Bruno's `/me` before-KYC case change; a client branching on 404 there must switch.
+- Who: you.
+
+**S-38.21 Small:** W1 `WalletRepository.statusOf` returns `Optional`, `FindWallet.statusOf` throws (S-37.22); W2 a converter `limit_tier` → `LimitTierName` (S-38.9's reasoning); W3 Pots leave the `LimitsResponse.balanceCap` and `WalletResponse.mainBalance` javadocs (Main Balance and Disputed).
+- Who: Claude; you (agreed).
+
+**Flow:**
+- Provisioning: kyc's `KycVerified` → Kafka → `KycEventListener` → inbox (a redelivery is skipped) → `ProvisionWallet`, one transaction: `ChooseLimitTier` → insert the wallet `ON CONFLICT (customer_id)` (a second event is a no-op) → claim a Handle `ON CONFLICT (handle)`, regenerated up to 5 times → `OpenLedgerAccounts.forWallet` → `WalletProvisioned` to the outbox → commit. Naming each `ON CONFLICT` column keeps `uq_handle_current_wallet` a failure, not a silent skip.
+- Reading: `GET /v1/wallets/me` → `WalletController` (customer from the token's `sub`) → `GetMyWallet`, REPEATABLE READ: `FindWallet.ofCustomer` (none → 409) → `ReadLedger` ×2 → `ReadWalletLimits` → `WalletResponse`.
+- For other features: `FindWallet`, and `WalletProblems.notProvisioned()` for the HTTP answer.
+
 ---
 
 
@@ -3633,3 +3676,4 @@ Verification so far:
 - 2026-12-06: walkthrough, wallet-service started (smallest package first). S-38 added with `activity`: earlier rules applied (W-1 to W-5), `limit + 1` inlined, `ActivityFilter` an enum, `Status` split into `MovementStatus` and `HoldStatus`, `ActivityPaging` kept in persistence, API enum strings spelled out, `ActivityCursor` to `activity.api`. Not built yet.
 - 2026-12-07: S-38 `limit`: W-6 currency converter, `wouldExceed` to `Money.exceeds` (S-38.8), `interval` → `Duration` converter (S-38.9); guard finding routed to deploy-readiness. Not built yet.
 - 2026-12-07: S-38 `ledger`: `Ledger` split into `ReadLedger`, `PostToLedger`, `OpenLedgerAccounts` in `ledger/protocol` (S-38.10, with the rule that `usecase` holds only use cases), currency folded into the lock (S-38.11), `OpenLedgerAccounts` (S-38.12), small cleanups (S-38.13, S-38.14), ledger reconciliation built in wallet's batch (S-38.15). Not built yet.
+- 2026-12-07: S-38 `wallet`: `FindWallet` in `wallet/protocol` (S-38.16), `MoneyResponse` and `WalletProblems` to `shared.api` (S-38.17, S-38.18), `ChooseLimitTier` and `HandleGeneratorConfiguration` (S-38.19), 409 `WALLET_NOT_PROVISIONED` for `/me` (S-38.20), small fixes (S-38.21); L2 and L7 fixed. Not built yet.

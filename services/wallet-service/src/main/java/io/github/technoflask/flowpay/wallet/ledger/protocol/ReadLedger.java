@@ -29,10 +29,7 @@ public class ReadLedger {
      */
     public Money mainBalance(UUID walletId) {
         return accounts.findMainBalance(walletId)
-                .orElseThrow(
-                        () ->
-                                new IllegalStateException(
-                                        "Wallet " + walletId + " has no Main Balance"))
+                .orElseThrow(() -> MissingLedgerAccount.of(walletId, "Main Balance"))
                 .balance();
     }
 
@@ -44,10 +41,7 @@ public class ReadLedger {
      */
     public Money disputedBalance(UUID walletId) {
         return accounts.findDisputed(walletId)
-                .orElseThrow(
-                        () ->
-                                new IllegalStateException(
-                                        "Wallet " + walletId + " has no Disputed account"))
+                .orElseThrow(() -> MissingLedgerAccount.of(walletId, "Disputed account"))
                 .balance();
     }
 

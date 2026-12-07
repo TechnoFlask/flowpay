@@ -1,9 +1,11 @@
 package io.github.technoflask.flowpay.platform.authz;
 
-/** Who may read the admin summary (ADR-0010). */
-final class SummaryPolicies {
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
-    private SummaryPolicies() {}
+/** Who may read the admin summary (ADR-0010). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+final class SummaryPolicies {
 
     /** Only {@code admin} may read it; {@code ops} sits beside it, not above it. */
     static Decision view(AuthzContext context) {

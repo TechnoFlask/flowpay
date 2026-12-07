@@ -18,6 +18,7 @@ import io.github.technoflask.flowpay.wallet.shared.temporal.ActivityRequests;
 import io.github.technoflask.flowpay.wallet.shared.temporal.NonRetryable;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.spring.boot.ActivityImpl;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -62,19 +63,18 @@ public class DisputeHoldActivitiesAdapter implements DisputeHoldActivities {
 
     @Override
     public DisputeHoldResult releaseDisputeHold(DisputeHoldRequest request) {
-        try {
-            return result(resolveDisputeHold.release(request.disputeId()));
-        } catch (DisputeHoldNotFoundException e) {
-            throw NonRetryable.failure(e, WalletActivityFailures.DISPUTE_HOLD_NOT_FOUND);
-        } catch (DisputeHoldConflictException e) {
-            throw NonRetryable.failure(e, WalletActivityFailures.DISPUTE_HOLD_CONFLICT);
-        }
+        return resolved(() -> resolveDisputeHold.release(request.disputeId()));
     }
 
     @Override
     public DisputeHoldResult forfeitDisputeHold(DisputeHoldRequest request) {
+        return resolved(() -> resolveDisputeHold.forfeit(request.disputeId()));
+    }
+
+    /** Runs a release or forfeit, mapping the broken invariants both can meet. */
+    private static DisputeHoldResult resolved(Supplier<DisputeHold> resolve) {
         try {
-            return result(resolveDisputeHold.forfeit(request.disputeId()));
+            return result(resolve.get());
         } catch (DisputeHoldNotFoundException e) {
             throw NonRetryable.failure(e, WalletActivityFailures.DISPUTE_HOLD_NOT_FOUND);
         } catch (DisputeHoldConflictException e) {

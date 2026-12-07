@@ -91,18 +91,22 @@ public class FundingActivitiesAdapter implements WalletActivities {
     public CancelFundingResult cancelFunding(CancelFundingRequest request) {
         try {
             Funding funding = cancelFunding.cancel(request.topUpId());
-            return new CancelFundingResult(
-                    switch (funding.status()) {
-                        case CANCELLED -> CancelFundingResult.Outcome.CANCELLED;
-                        case COMPLETED -> CancelFundingResult.Outcome.COMPLETED;
-                        case DECLINED -> CancelFundingResult.Outcome.DECLINED;
-                        case PENDING ->
-                                throw new IllegalStateException(
-                                        "Funding " + funding.id() + " is still Pending");
-                    });
+            return new CancelFundingResult(cancelOutcome(funding));
         } catch (FundingNotFoundException e) {
             throw NonRetryable.failure(e, WalletActivityFailures.FUNDING_NOT_FOUND);
         }
+    }
+
+    /** Where Cancel Funding left it: Cancelled now, or the outcome it had already settled to. */
+    private static CancelFundingResult.Outcome cancelOutcome(Funding funding) {
+        return switch (funding.status()) {
+            case CANCELLED -> CancelFundingResult.Outcome.CANCELLED;
+            case COMPLETED -> CancelFundingResult.Outcome.COMPLETED;
+            case DECLINED -> CancelFundingResult.Outcome.DECLINED;
+            case PENDING ->
+                    throw new IllegalStateException(
+                            "Funding " + funding.id() + " is still Pending");
+        };
     }
 
     private static String declineCode(Funding declined) {

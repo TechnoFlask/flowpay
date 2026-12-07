@@ -69,10 +69,7 @@ public class PostToLedger {
      */
     public UUID mainBalanceId(UUID walletId) {
         return accounts.findMainBalance(walletId)
-                .orElseThrow(
-                        () ->
-                                new IllegalStateException(
-                                        "Wallet " + walletId + " has no Main Balance"))
+                .orElseThrow(() -> MissingLedgerAccount.of(walletId, "Main Balance"))
                 .id();
     }
 

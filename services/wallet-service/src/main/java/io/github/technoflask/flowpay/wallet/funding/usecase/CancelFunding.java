@@ -4,6 +4,7 @@ import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
 import io.github.technoflask.flowpay.wallet.funding.protocol.FundingNotFoundException;
+import io.github.technoflask.flowpay.wallet.funding.protocol.SettleFunding;
 import java.time.Clock;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -36,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CancelFunding {
 
     private final FundingRepository fundings;
+    private final SettleFunding settleFunding;
     private final Clock clock;
 
     /**
@@ -52,7 +54,7 @@ public class CancelFunding {
             return funding;
         }
         Funding cancelled = funding.cancel(Timestamps.now(clock));
-        SettledFundings.write(fundings, cancelled);
+        settleFunding.settle(cancelled);
         log.info("Funding {} to Wallet {} cancelled", topUpId, cancelled.walletId());
         return cancelled;
     }

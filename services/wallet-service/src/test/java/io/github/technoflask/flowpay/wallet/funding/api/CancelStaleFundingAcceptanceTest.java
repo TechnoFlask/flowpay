@@ -100,7 +100,7 @@ class CancelStaleFundingAcceptanceTest {
         assertThat(conflict)
                 .bodyJson()
                 .extractingPath("$.code")
-                .isEqualTo(FundingOpsController.NOT_STALE);
+                .isEqualTo(FundingNotStaleProblem.CODE);
         assertThat(status(pending.id())).isEqualTo(FundingStatus.PENDING);
     }
 

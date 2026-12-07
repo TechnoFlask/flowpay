@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.wallet.funding.metrics;
 
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
 import io.micrometer.core.instrument.Gauge;
@@ -32,13 +33,17 @@ public class StaleFundingMetrics implements MeterBinder {
     @Override
     public void bindTo(MeterRegistry registry) {
         Gauge.builder(METRIC, this::stale)
-                .description("Fundings still Pending more than an hour after opening")
+                .description(
+                        "Fundings still Pending more than "
+                                + Funding.STALE_AFTER.toMinutes()
+                                + " minutes after opening")
                 .register(registry);
     }
 
     double stale() {
         try {
-            return fundings.countPendingOpenedBefore(clock.instant().minus(Funding.STALE_AFTER));
+            return fundings.countPendingOpenedBefore(
+                    Timestamps.now(clock).minus(Funding.STALE_AFTER));
         } catch (RuntimeException e) {
             log.warn("Could not count stale Pending Fundings", e);
             return Double.NaN;

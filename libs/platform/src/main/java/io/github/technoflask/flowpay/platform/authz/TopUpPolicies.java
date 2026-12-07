@@ -1,9 +1,11 @@
 package io.github.technoflask.flowpay.platform.authz;
 
-/** Who may do what with a Top-up (ADR-0010). */
-final class TopUpPolicies {
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
-    private TopUpPolicies() {}
+/** Who may do what with a Top-up (ADR-0010). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+final class TopUpPolicies {
 
     /** Only {@code ops} may record that a failed refund was paid back outside Stripe (S-21.9). */
     static Decision settleManually(AuthzContext context) {

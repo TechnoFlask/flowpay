@@ -8,6 +8,7 @@ import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
 import io.github.technoflask.flowpay.wallet.funding.outbox.FundingEvents;
 import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
 import io.github.technoflask.flowpay.wallet.funding.protocol.FundingNotFoundException;
+import io.github.technoflask.flowpay.wallet.funding.protocol.SettleFunding;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
@@ -60,6 +61,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class FundWallet {
 
     private final FundingRepository fundings;
+    private final SettleFunding settleFunding;
     private final FindWallet wallets;
     private final PostToLedger ledger;
     private final Outbox outbox;
@@ -143,7 +145,7 @@ public class FundWallet {
                         now);
         ledger.post(accounts.locked(), entry);
         Funding completed = pending.complete(entry.id(), now);
-        SettledFundings.write(fundings, completed);
+        settleFunding.settle(completed);
         outbox.append(FundingEvents.completed(completed, wallet));
         log.info(
                 "Funding {} added {} to Wallet {}",
@@ -156,7 +158,7 @@ public class FundWallet {
     /** Marks the Funding Declined (the Wallet is not open) and appends its event; nothing moves. */
     private Declined decline(Funding pending, Wallet wallet, Instant now) {
         Funding declined = pending.decline(FundingDeclineReason.WALLET_NOT_OPEN, null, now);
-        SettledFundings.write(fundings, declined);
+        settleFunding.settle(declined);
         outbox.append(FundingEvents.declined(declined, wallet));
         log.info(
                 "Funding {} to Wallet {} declined: the Wallet is not open",

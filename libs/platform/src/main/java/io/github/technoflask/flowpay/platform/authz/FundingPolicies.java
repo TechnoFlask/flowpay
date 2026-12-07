@@ -1,9 +1,11 @@
 package io.github.technoflask.flowpay.platform.authz;
 
-/** Who may do what with a Funding (ADR-0010). */
-final class FundingPolicies {
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
-    private FundingPolicies() {}
+/** Who may do what with a Funding (ADR-0010). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+final class FundingPolicies {
 
     /** Only {@code ops} may cancel a stale Pending Funding, after checking Stripe. */
     static Decision cancelStale(AuthzContext context) {

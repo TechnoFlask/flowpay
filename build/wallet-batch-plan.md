@@ -76,10 +76,45 @@ Read S-38 in full before starting; this file is only the order of work and the g
 
 ## Still open (ask the user; do not decide alone)
 
-- **S-37.14** contract record validation (`KycVerified{}` → NPE, retries, DLT), "decided once for every
-  service in the wallet walkthrough". Not yet decided. Ask before step 8 ends; it affects wallet's
-  `KycEventListener`/`ProvisionWallet` and the shared contracts.
+- None. **S-37.14 decided 2026-12-07 by the user: compact constructors** (`Objects.requireNonNull` per
+  non-`@Nullable` component in every `libs/contracts` record, events and activity requests/results).
+- **S-38.34 role decided 2026-12-07 by the user: ops, not admin** (S-38.34 said "admin"; ADR-0010 keeps
+  admin read-only). Log it as a correction of S-38.34.
 
 ## Progress
 
-(Update as steps finish: step, commit, test count.)
+State at 2026-12-07 (session paused for the usage limit). **Nothing committed yet**: all work is
+uncommitted in `main/` on `m4/wallet-walkthrough`. Steps 1–11 done; `./gradlew check` for platform +
+wallet green (433 wallet tests); the full `./gradlew check` was running at pause, so its result is unknown.
+Rerun it first.
+
+Done this session, on top of steps 1–8 and 10:
+- S-37.14: compact constructors in all 22 contract records; `events`/`activities` package-info explain
+  it. A null in an activity request now fails in the workflow that builds it; one arriving anyway fails
+  at Temporal decode and is retried (documented). Test: `WalletAcceptanceTest.aKycVerifiedMissingAFieldProvisionsNothing`.
+  (notification-service reads its own payload records, so the contract check doesn't reach it.)
+- Platform: `platform.schedule.FixedDelaySchedule` (generic SmartLifecycle); `RetentionPurgeSchedule`
+  now extends it. `Ops.WALLET_DENIED = WALLET_OPS_ONLY`, `FundingResource`, `FundingPolicies`,
+  `Action.CANCEL_STALE_FUNDING`, `FundingPoliciesTest`; StaffRole javadoc lists stale-Funding cancels.
+- S-38.15: `ledger/domain/LedgerDiscrepancyKind` (jOOQ enum mapping added), `ledger/persistence/
+  LedgerDiscrepancyRepository` (three INSERT…SELECT ON CONFLICT DO NOTHING checks, S-11.11's three),
+  `ledger/usecase/ReconcileLedger`, `ledger/schedule/LedgerSchedules` (hourly, `flowpay.ledger.
+  reconciliation.interval`), `ledger/metrics/LedgerDiscrepancyMetrics` (gauge
+  `flowpay.ledger.discrepancies.open{kind}`). Test `ReconcileLedgerTest`.
+- S-38.34: `Funding.STALE_AFTER` (1h) + `isStale(now)` (strict); `FundingRepository.countPendingOpenedBefore`;
+  `funding/metrics/StaleFundingMetrics` (gauge `flowpay.funding.pending.stale`); `CancelStaleFunding`
+  (ops policy, reuses `CancelFunding`, repeat = 200, not stale/settled = 409 `WALLET_FUNDING_NOT_STALE`);
+  `FundingOpsController` `POST /v1/ops/fundings/{id}/cancel`; `WalletOps` gate bean. Tests
+  `StaleFundingMetricsTest`, `CancelStaleFundingAcceptanceTest`.
+  Consequence to log: payment-service's Top-up row is not told of an ops cancel (stays as its dead
+  workflow left it).
+- Docs: CONTEXT.md (Disputed account, stale Pending Funding, Ledger discrepancy); Bruno
+  `onboarding/03-my-wallet.bru` + `folder.bru` show 409 `WALLET_NOT_PROVISIONED`; schema.md handling of
+  `uq_dispute_hold_funding`.
+
+Remaining: step 12 (full `./gradlew check`, then e2e); step 13 (I-41 entry + changelog, S-37.14 entry,
+S-38.34 ops correction, consequences listed in the session summary: Timestamps.stored, SettledFundings,
+OpenFunding currency-mismatch retried, totals own status rules, TestLedger, recipient-tier optimisation
+dropped, second dispute = DISPUTE_HOLD_MISMATCH, ActivityPage.merge guard, Reason.code(), ArchUnit jooq
+exclusion + ownPersistenceOnly; commit with explicit paths, never `bruno/collection.bru`, no Claude
+trailer; push branch + notes; update memory walkthrough-order).

@@ -7,6 +7,7 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +28,6 @@ class JournalEntryTest {
 
         assertThat(entry.id()).isNotNull();
         assertThat(entry.postedAt()).isEqualTo(NOW);
-        assertThat(entry.currency()).isEqualTo(Currency.INR);
         assertThat(entry.postings())
                 .containsExactly(new Posting(A, inr("-500")), new Posting(B, inr("500")));
     }
@@ -78,7 +78,8 @@ class JournalEntryTest {
         LedgerAccount main =
                 new LedgerAccount(
                         B, LedgerAccountKind.MAIN_BALANCE, UUID.randomUUID(), inr("100"), NOW);
-        LockedLedgerAccounts locked = new LockedLedgerAccounts(List.of(clearing, main));
+        LockedLedgerAccounts locked =
+                new LockedLedgerAccounts(List.of(clearing, main), Set.of(), Currency.INR);
 
         List<LedgerAccount> after = locked.apply(JournalEntry.move(inr("25.50"), A, B, NOW));
 
@@ -92,7 +93,8 @@ class JournalEntryTest {
     void lockedAccountsRefuseAnEntryOnAnAccountTheyDoNotHold() {
         LedgerAccount clearing =
                 new LedgerAccount(A, LedgerAccountKind.FUNDING_CLEARING, null, inr("0"), NOW);
-        LockedLedgerAccounts locked = new LockedLedgerAccounts(List.of(clearing));
+        LockedLedgerAccounts locked =
+                new LockedLedgerAccounts(List.of(clearing), Set.of(), Currency.INR);
 
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> locked.apply(JournalEntry.move(inr("1"), A, B, NOW)));

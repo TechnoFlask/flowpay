@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.contracts.activities.wallet;
 
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,6 +20,10 @@ public record OpenFundingResult(Outcome outcome, @Nullable String declineCode) {
      * wallet-service's HTTP problem uses it too.
      */
     public static final String WALLET_NOT_PROVISIONED = "WALLET_NOT_PROVISIONED";
+
+    public OpenFundingResult {
+        Objects.requireNonNull(outcome, "outcome");
+    }
 
     public enum Outcome {
         OPENED,

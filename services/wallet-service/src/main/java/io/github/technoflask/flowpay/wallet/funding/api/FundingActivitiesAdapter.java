@@ -8,42 +8,42 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingRequ
 import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingResult;
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivityFailures;
-import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
+import io.github.technoflask.flowpay.wallet.funding.protocol.FundingNotFoundException;
 import io.github.technoflask.flowpay.wallet.funding.usecase.CancelFunding;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundingMismatchException;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundingNotFoundException;
 import io.github.technoflask.flowpay.wallet.funding.usecase.OpenFunding;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
+import io.github.technoflask.flowpay.wallet.funding.usecase.exception.FundingMismatchException;
+import io.github.technoflask.flowpay.wallet.shared.temporal.ActivityRequests;
+import io.github.technoflask.flowpay.wallet.shared.temporal.NonRetryable;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.WalletNotProvisionedException;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.spring.boot.ActivityImpl;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
  * wallet-service's side of {@link WalletActivities}: maps each request to its use case and the
- * answer back (S-17.5). Idempotency on the top-up id lives in the use cases, so a retried activity
- * gets the first run's answer.
+ * answer back. Idempotency on the top-up id lives in the use cases, so a retried activity gets the
+ * first run's answer.
  *
- * <p>Three kinds of answer (S-18.5):
+ * <p>Three kinds of answer:
  *
  * <ul>
  *   <li>a business outcome (opened, completed, declined, cancelled) is a result value;
  *   <li>a broken invariant (an unknown top-up id, a retry with different input, a request that
- *       can't describe a Funding, a FundWallet after the Funding was cancelled) is a non-retryable
- *       {@link ApplicationFailure}, typed from {@link WalletActivityFailures}, since retrying would
- *       only fail again;
- *   <li>anything else (the database unreachable, a lock timeout) propagates, and Temporal retries
- *       it.
+ *       can't describe a Funding, a Funding asked to open or fund after it was cancelled) is a
+ *       non-retryable {@link ApplicationFailure}, typed from {@link WalletActivityFailures}, since
+ *       retrying would only fail again. A request that can't describe a Funding is caught only
+ *       while it is read, before the use case runs;
+ *   <li>anything else (the database unreachable, a lock timeout, a bug inside the use case)
+ *       propagates, and Temporal retries it.
  * </ul>
  */
 @Component
 @ActivityImpl(taskQueues = WalletActivities.TASK_QUEUE)
 @RequiredArgsConstructor
-@Slf4j
 public class FundingActivitiesAdapter implements WalletActivities {
 
     private final OpenFunding openFunding;
@@ -52,20 +52,23 @@ public class FundingActivitiesAdapter implements WalletActivities {
 
     @Override
     public OpenFundingResult openFunding(OpenFundingRequest request) {
+        Money amount =
+                ActivityRequests.parse(
+                        () -> ActivityRequests.positiveAmount(request.amount(), request.currency()),
+                        WalletActivityFailures.INVALID_FUNDING_REQUEST);
         try {
             OpenFunding.Result result =
-                    openFunding.open(request.topUpId(), request.customerId(), amountOf(request));
+                    openFunding.open(request.topUpId(), request.customerId(), amount);
             return switch (result) {
                 case OpenFunding.Opened _ -> OpenFundingResult.opened();
                 case OpenFunding.Declined declined ->
                         OpenFundingResult.declined(declineCode(declined.funding()));
+                case OpenFunding.Cancelled cancelled -> throw cancelledFailure(cancelled.funding());
             };
-        } catch (WalletNotProvisionedException e) {
+        } catch (WalletNotProvisionedException _) {
             return OpenFundingResult.declined(OpenFundingResult.WALLET_NOT_PROVISIONED);
         } catch (FundingMismatchException e) {
-            throw failure(e, WalletActivityFailures.FUNDING_MISMATCH);
-        } catch (IllegalArgumentException e) {
-            throw failure(e, WalletActivityFailures.INVALID_FUNDING_REQUEST);
+            throw NonRetryable.failure(e, WalletActivityFailures.FUNDING_MISMATCH);
         }
     }
 
@@ -77,15 +80,10 @@ public class FundingActivitiesAdapter implements WalletActivities {
                 case FundWallet.Completed _ -> FundWalletResult.completed();
                 case FundWallet.Declined declined ->
                         FundWalletResult.declined(declineCode(declined.funding()));
-                // The workflow cancels only after Stripe confirmed no charge (S-18.10), so funding
-                // afterwards is a broken invariant: fail loudly, not a quiet decline.
-                case FundWallet.Cancelled cancelled ->
-                        throw failure(
-                                "Funding " + cancelled.funding().id() + " was cancelled",
-                                WalletActivityFailures.FUNDING_CANCELLED);
+                case FundWallet.Cancelled cancelled -> throw cancelledFailure(cancelled.funding());
             };
         } catch (FundingNotFoundException e) {
-            throw failure(e, WalletActivityFailures.FUNDING_NOT_FOUND);
+            throw NonRetryable.failure(e, WalletActivityFailures.FUNDING_NOT_FOUND);
         }
     }
 
@@ -103,28 +101,22 @@ public class FundingActivitiesAdapter implements WalletActivities {
                                         "Funding " + funding.id() + " is still Pending");
                     });
         } catch (FundingNotFoundException e) {
-            throw failure(e, WalletActivityFailures.FUNDING_NOT_FOUND);
+            throw NonRetryable.failure(e, WalletActivityFailures.FUNDING_NOT_FOUND);
         }
     }
 
-    /**
-     * @throws IllegalArgumentException if the currency is unknown or the amount doesn't parse
-     */
-    private static Money amountOf(OpenFundingRequest request) {
-        return Money.parse(request.amount(), Currency.valueOf(request.currency()));
-    }
-
     private static String declineCode(Funding declined) {
-        return declined.requireDeclineReason().name();
+        return declined.requireDeclineReason().code();
     }
 
-    private static ApplicationFailure failure(RuntimeException cause, String type) {
-        log.warn("Wallet activity failed, not retryable ({}): {}", type, cause.getMessage());
-        return ApplicationFailure.newNonRetryableFailureWithCause(cause.getMessage(), type, cause);
-    }
-
-    private static ApplicationFailure failure(String message, String type) {
-        log.warn("Wallet activity failed, not retryable ({}): {}", type, message);
-        return ApplicationFailure.newNonRetryableFailure(message, type);
+    /**
+     * The workflow cancels only after Stripe confirmed no charge, and never opens or funds a top-up
+     * after that, so meeting a Cancelled Funding there is a broken invariant: fail loudly, never a
+     * quiet answer.
+     */
+    private static ApplicationFailure cancelledFailure(Funding cancelled) {
+        return NonRetryable.failure(
+                "Funding " + cancelled.id() + " was cancelled",
+                WalletActivityFailures.FUNDING_CANCELLED);
     }
 }

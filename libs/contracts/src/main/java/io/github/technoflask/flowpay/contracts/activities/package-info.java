@@ -19,6 +19,11 @@
  * </ul>
  *
  * <p>Amounts travel as plain decimal strings in the currency's scale (ADR-0004), as in events.
+ *
+ * <p>Each record's compact constructor refuses a missing required field, so the workflow that
+ * builds a bad request fails there, in its own code, before anything is scheduled. A request that
+ * still arrives without one (a contract mismatch between deployments) fails while Temporal decodes
+ * it, before the activity runs; that failure is retried, and shows up as a stuck activity.
  */
 @NullMarked
 package io.github.technoflask.flowpay.contracts.activities;

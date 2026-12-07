@@ -6,19 +6,19 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.DisputeHoldResu
 import io.github.technoflask.flowpay.contracts.activities.wallet.HoldForDisputeRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivityFailures;
-import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHold;
-import io.github.technoflask.flowpay.wallet.dispute.usecase.DisputeHoldConflictException;
-import io.github.technoflask.flowpay.wallet.dispute.usecase.DisputeHoldMismatchException;
-import io.github.technoflask.flowpay.wallet.dispute.usecase.DisputeHoldNotFoundException;
 import io.github.technoflask.flowpay.wallet.dispute.usecase.HoldForDispute;
 import io.github.technoflask.flowpay.wallet.dispute.usecase.ResolveDisputeHold;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundingNotFoundException;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldConflictException;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldMismatchException;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldNotFoundException;
+import io.github.technoflask.flowpay.wallet.funding.protocol.FundingNotFoundException;
+import io.github.technoflask.flowpay.wallet.shared.temporal.ActivityRequests;
+import io.github.technoflask.flowpay.wallet.shared.temporal.NonRetryable;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.spring.boot.ActivityImpl;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,13 +28,14 @@ import org.springframework.stereotype.Component;
  *
  * <p>A broken invariant (an unknown top-up or hold, a request that contradicts the Funding or the
  * stored hold, a release of a forfeited hold, a request that can't describe a hold) is a
- * non-retryable {@link ApplicationFailure}, typed from {@link WalletActivityFailures}. Anything
- * else (the database unreachable, a lock timeout) propagates, and Temporal retries it.
+ * non-retryable {@link ApplicationFailure}, typed from {@link WalletActivityFailures}. A request
+ * that can't describe a hold is caught only while it is read, before the use case runs. Anything
+ * else (the database unreachable, a lock timeout, a bug inside the use case) propagates, and
+ * Temporal retries it.
  */
 @Component
 @ActivityImpl(taskQueues = WalletActivities.TASK_QUEUE)
 @RequiredArgsConstructor
-@Slf4j
 public class DisputeHoldActivitiesAdapter implements DisputeHoldActivities {
 
     private final HoldForDispute holdForDispute;
@@ -42,15 +43,20 @@ public class DisputeHoldActivitiesAdapter implements DisputeHoldActivities {
 
     @Override
     public DisputeHoldResult holdForDispute(HoldForDisputeRequest request) {
+        String disputeId =
+                ActivityRequests.parse(
+                        () -> DisputeHold.checkedDisputeId(request.disputeId()),
+                        WalletActivityFailures.INVALID_DISPUTE_HOLD_REQUEST);
+        Money disputed =
+                ActivityRequests.parse(
+                        () -> ActivityRequests.positiveAmount(request.amount(), request.currency()),
+                        WalletActivityFailures.INVALID_DISPUTE_HOLD_REQUEST);
         try {
-            return result(
-                    holdForDispute.hold(request.disputeId(), request.topUpId(), amountOf(request)));
+            return result(holdForDispute.hold(disputeId, request.topUpId(), disputed));
         } catch (FundingNotFoundException e) {
-            throw failure(e, WalletActivityFailures.FUNDING_NOT_FOUND);
+            throw NonRetryable.failure(e, WalletActivityFailures.FUNDING_NOT_FOUND);
         } catch (DisputeHoldMismatchException e) {
-            throw failure(e, WalletActivityFailures.DISPUTE_HOLD_MISMATCH);
-        } catch (IllegalArgumentException e) {
-            throw failure(e, WalletActivityFailures.INVALID_DISPUTE_HOLD_REQUEST);
+            throw NonRetryable.failure(e, WalletActivityFailures.DISPUTE_HOLD_MISMATCH);
         }
     }
 
@@ -59,9 +65,9 @@ public class DisputeHoldActivitiesAdapter implements DisputeHoldActivities {
         try {
             return result(resolveDisputeHold.release(request.disputeId()));
         } catch (DisputeHoldNotFoundException e) {
-            throw failure(e, WalletActivityFailures.DISPUTE_HOLD_NOT_FOUND);
+            throw NonRetryable.failure(e, WalletActivityFailures.DISPUTE_HOLD_NOT_FOUND);
         } catch (DisputeHoldConflictException e) {
-            throw failure(e, WalletActivityFailures.DISPUTE_HOLD_CONFLICT);
+            throw NonRetryable.failure(e, WalletActivityFailures.DISPUTE_HOLD_CONFLICT);
         }
     }
 
@@ -70,26 +76,14 @@ public class DisputeHoldActivitiesAdapter implements DisputeHoldActivities {
         try {
             return result(resolveDisputeHold.forfeit(request.disputeId()));
         } catch (DisputeHoldNotFoundException e) {
-            throw failure(e, WalletActivityFailures.DISPUTE_HOLD_NOT_FOUND);
+            throw NonRetryable.failure(e, WalletActivityFailures.DISPUTE_HOLD_NOT_FOUND);
         } catch (DisputeHoldConflictException e) {
-            throw failure(e, WalletActivityFailures.DISPUTE_HOLD_CONFLICT);
+            throw NonRetryable.failure(e, WalletActivityFailures.DISPUTE_HOLD_CONFLICT);
         }
-    }
-
-    /**
-     * @throws IllegalArgumentException if the currency is unknown or the amount doesn't parse
-     */
-    private static Money amountOf(HoldForDisputeRequest request) {
-        return Money.parse(request.amount(), Currency.valueOf(request.currency()));
     }
 
     private static DisputeHoldResult result(DisputeHold hold) {
         return new DisputeHoldResult(
                 hold.heldAmount().toPlainString(), hold.heldAmount().currency().name());
-    }
-
-    private static ApplicationFailure failure(RuntimeException cause, String type) {
-        log.warn("Dispute hold activity failed, not retryable ({}): {}", type, cause.getMessage());
-        return ApplicationFailure.newNonRetryableFailureWithCause(cause.getMessage(), type, cause);
     }
 }

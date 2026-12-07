@@ -11,16 +11,18 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
-import io.github.technoflask.flowpay.wallet.TestBarriers;
+import io.github.technoflask.flowpay.platform.testing.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestDisputes;
 import io.github.technoflask.flowpay.wallet.TestFundings;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHold;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHoldStatus;
 import io.github.technoflask.flowpay.wallet.dispute.persistence.DisputeHoldRepository;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldConflictException;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldNotFoundException;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
@@ -56,7 +58,7 @@ class ResolveDisputeHoldTest {
     @Autowired private TestFundings testFundings;
     @Autowired private TestDisputes disputes;
     @Autowired private SendTransfer sendTransfer;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
@@ -106,8 +108,10 @@ class ResolveDisputeHoldTest {
     @Test
     void announcesTheOutcomeOnceEvenWhenRetried() {
         holdForDispute.hold(disputeId, topUp.id(), inr("300"));
+        // One dispute per top-up, so the lost one is on a second.
+        Funding second = testFundings.topUp(wallet, "100");
         String lost = "du_" + UuidV7.generate();
-        holdForDispute.hold(lost, topUp.id(), inr("100"));
+        holdForDispute.hold(lost, second.id(), inr("100"));
 
         resolve.release(disputeId);
         resolve.release(disputeId);

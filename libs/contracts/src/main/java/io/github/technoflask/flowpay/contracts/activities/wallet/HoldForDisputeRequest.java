@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.contracts.activities.wallet;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -13,4 +14,11 @@ import java.util.UUID;
  * @param currency ISO 4217, e.g. {@code INR}
  */
 public record HoldForDisputeRequest(
-        String disputeId, UUID topUpId, String amount, String currency) {}
+        String disputeId, UUID topUpId, String amount, String currency) {
+    public HoldForDisputeRequest {
+        Objects.requireNonNull(disputeId, "disputeId");
+        Objects.requireNonNull(topUpId, "topUpId");
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(currency, "currency");
+    }
+}

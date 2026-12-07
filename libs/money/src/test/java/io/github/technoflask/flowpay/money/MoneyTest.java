@@ -72,6 +72,14 @@ class MoneyTest {
     }
 
     @Test
+    void exceedsALimitOnlyWhenOverIt() {
+        Money limit = Money.parse("100", Currency.INR);
+        assertThat(Money.parse("100.01", Currency.INR).exceeds(limit)).isTrue();
+        assertThat(Money.parse("100", Currency.INR).exceeds(limit)).isFalse();
+        assertThat(Money.parse("99.99", Currency.INR).exceeds(limit)).isFalse();
+    }
+
+    @Test
     void showsAsPlainDigitsWithTheCurrency() {
         assertThat(Money.parse("1500", Currency.INR)).hasToString("1500.00 INR");
     }

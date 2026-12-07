@@ -21,7 +21,10 @@ import lombok.experimental.Accessors;
 @Accessors(fluent = true)
 @RequiredArgsConstructor
 public enum StaffRole {
-    /** Money operations: manual settlements, refund retries, dispute money steps. */
+    /**
+     * Money operations: manual settlements, refund retries, dispute money steps, cancelling stale
+     * Fundings.
+     */
     OPS(Ops.ROLE, Ops.PATH_PREFIX),
 
     /** Reads the reporting dashboards; moves no money. */

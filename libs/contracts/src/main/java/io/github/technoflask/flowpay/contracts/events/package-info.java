@@ -10,6 +10,10 @@
  *
  * <p>Payloads never carry PII. Amounts travel as JSON strings (ADR-0004). A breaking change is a
  * new version of the type ({@code ce_eventversion}), not an edit of an existing record.
+ *
+ * <p>Each record's compact constructor refuses a missing required field: a producer fails before it
+ * writes one, and a consumer's dispatcher can't build one, so the event goes to the DLT at once
+ * instead of failing later, deep in a handler. Optional fields are {@code @Nullable}.
  */
 @NullMarked
 package io.github.technoflask.flowpay.contracts.events;

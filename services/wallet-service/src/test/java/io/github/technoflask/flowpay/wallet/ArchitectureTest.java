@@ -3,7 +3,9 @@ package io.github.technoflask.flowpay.wallet;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaCall;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.properties.HasName;
 import com.tngtech.archunit.core.domain.properties.HasOwner;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -61,10 +63,9 @@ class ArchitectureTest {
 
     /**
      * Activity reads money movements only through its {@code ActivitySource} port, which each
-     * feature implements: it never sees their tables, statuses or decline rules. It may use {@code
-     * wallet} (to find the caller's Wallet, and its {@code Handle}, {@code MoneyResponse} and
-     * not-provisioned problem), as every money feature does. A denylist: a new money feature is
-     * added here.
+     * feature implements in its {@code protocol}: it never sees their tables, statuses or decline
+     * rules. It may use {@code wallet} (to find the caller's Wallet, and its {@code Handle}), as
+     * every money feature does. A denylist: a new money feature is added here.
      */
     @ArchTest
     static final ArchRule activityKnowsNoMoneyFeature =
@@ -83,19 +84,47 @@ class ArchitectureTest {
                     .because("movements reach Activity through the port their owners implement");
 
     /**
-     * A feature never reads another feature's tables (ADR-0005): only {@code transfer} touches the
-     * generated {@code transfer} table and record, only {@code funding} the {@code funding} ones.
-     * Others reach them through a port the owner implements ({@code WindowTotals}, {@code
-     * ActivitySource}).
+     * A feature's {@code persistence} is its own (ADR-0005): another feature reaches its data only
+     * through what it offers in its {@code protocol} ({@code FindWallet}, {@code PostToLedger},
+     * {@code WindowTotals}, an {@code ActivitySource}), never its repositories or queries.
      */
-    @ArchTest
-    static final ArchRule onlyTransferReadsTransferTable = ownTableOnly("transfer", "Transfer");
+    @ArchTest static final ArchRule onlyActivityUsesItsPersistence = ownPersistenceOnly("activity");
 
-    @ArchTest
-    static final ArchRule onlyFundingReadsFundingTable = ownTableOnly("funding", "Funding");
+    @ArchTest static final ArchRule onlyDisputeUsesItsPersistence = ownPersistenceOnly("dispute");
 
-    @ArchTest
-    static final ArchRule onlyDisputeReadsDisputeHoldTable = ownTableOnly("dispute", "DisputeHold");
+    @ArchTest static final ArchRule onlyFundingUsesItsPersistence = ownPersistenceOnly("funding");
+
+    @ArchTest static final ArchRule onlyLedgerUsesItsPersistence = ownPersistenceOnly("ledger");
+
+    @ArchTest static final ArchRule onlyLimitUsesItsPersistence = ownPersistenceOnly("limit");
+
+    @ArchTest static final ArchRule onlyTransferUsesItsPersistence = ownPersistenceOnly("transfer");
+
+    @ArchTest static final ArchRule onlyWalletUsesItsPersistence = ownPersistenceOnly("wallet");
+
+    private static ArchRule ownPersistenceOnly(String feature) {
+        String home = "io.github.technoflask.flowpay.wallet." + feature;
+        return noClasses()
+                .that()
+                .resideOutsideOfPackage(home + "..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage(home + ".persistence..")
+                .allowEmptyShould(true)
+                .because(
+                        "only "
+                                + feature
+                                + " uses its persistence; others go through its protocol");
+    }
+
+    /**
+     * The {@code wallet} and {@code handle} tables are the wallet feature's: every other feature
+     * finds a Wallet through {@code FindWallet}, never by reading them, even outside a {@code
+     * persistence} package.
+     */
+    @ArchTest static final ArchRule onlyWalletReadsWalletTable = ownTableOnly("wallet", "Wallet");
+
+    @ArchTest static final ArchRule onlyWalletReadsHandleTable = ownTableOnly("wallet", "Handle");
 
     private static ArchRule ownTableOnly(String feature, String table) {
         return noClasses()
@@ -112,23 +141,31 @@ class ArchitectureTest {
                 .because("only " + feature + " reads its table; others go through its port");
     }
 
-    /** The feature packages depend on each other in one direction only. */
+    /**
+     * The feature packages depend on each other in one direction only. The generated jOOQ classes
+     * are left out: they name the features' enums and value types (the converters), so every
+     * feature that reads a table would close a loop through them.
+     */
     @ArchTest
     static final ArchRule featuresAreFreeOfCycles =
             slices().matching("io.github.technoflask.flowpay.wallet.(*)..")
                     .should()
-                    .beFreeOfCycles();
+                    .beFreeOfCycles()
+                    .ignoreDependency(
+                            JavaClass.Predicates.resideInAPackage(
+                                    "io.github.technoflask.flowpay.wallet.jooq.."),
+                            DescribedPredicate.alwaysTrue());
 
     /**
-     * Locked accounts are only ever what {@code Ledger.lock} read under {@code FOR UPDATE}; a
-     * snapshot built anywhere else would let a business check run against unlocked balances.
+     * Locked accounts are only ever what {@code PostToLedger}'s lock read under {@code FOR UPDATE};
+     * a snapshot built anywhere else would let a business check run against unlocked balances.
      */
     @ArchTest
     static final ArchRule onlyTheLedgerBuildsLockedAccounts =
             noClasses()
                     .that()
                     .doNotHaveFullyQualifiedName(
-                            "io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger")
+                            "io.github.technoflask.flowpay.wallet.ledger.protocol.PostToLedger")
                     .should()
                     .callConstructorWhere(
                             JavaCall.Predicates.target(

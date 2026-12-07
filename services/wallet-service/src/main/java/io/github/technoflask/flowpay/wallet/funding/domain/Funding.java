@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.wallet.funding.domain;
 
 import io.github.technoflask.flowpay.money.Money;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -47,24 +48,38 @@ public record Funding(
             throw new IllegalArgumentException("A Funding adds money; its amount is positive");
         }
         // ck_funding_outcome
-        if ((status == FundingStatus.COMPLETED) != (journalEntryId != null)
-                || (status == FundingStatus.DECLINED) != (declineReason != null)) {
-            throw new IllegalArgumentException(
-                    "Only a Completed Funding has a Journal Entry, and only a Declined one has a"
-                            + " reason");
+        boolean completed = status == FundingStatus.COMPLETED;
+        if (completed && journalEntryId == null) {
+            throw new IllegalArgumentException("A Completed Funding has a Journal Entry");
+        }
+        if (!completed && journalEntryId != null) {
+            throw new IllegalArgumentException("Only a Completed Funding has a Journal Entry");
+        }
+        boolean declined = status == FundingStatus.DECLINED;
+        if (declined && declineReason == null) {
+            throw new IllegalArgumentException("A Declined Funding has a reason");
+        }
+        if (!declined && declineReason != null) {
+            throw new IllegalArgumentException("Only a Declined Funding has a reason");
         }
         // ck_funding_limit_value
-        if ((limitValue != null) != (declineReason != null && declineReason.isLimit())) {
-            throw new IllegalArgumentException(
-                    "A Funding has a limit value exactly when a Limit declined it");
+        boolean limitDecline = declineReason != null && declineReason.isLimit();
+        if (limitDecline && limitValue == null) {
+            throw new IllegalArgumentException("A Limit decline records the Limit's value");
+        }
+        if (!limitDecline && limitValue != null) {
+            throw new IllegalArgumentException("Only a Limit decline has a limit value");
         }
         if (limitValue != null && limitValue.currency() != amount.currency()) {
             throw new IllegalArgumentException("The limit value is in the Funding's currency");
         }
         // ck_funding_settled_at
-        if ((status == FundingStatus.PENDING) != (settledAt == null)) {
-            throw new IllegalArgumentException(
-                    "A Funding has a settled time exactly when it is no longer Pending");
+        boolean pending = status == FundingStatus.PENDING;
+        if (pending && settledAt != null) {
+            throw new IllegalArgumentException("A Pending Funding has no settled time");
+        }
+        if (!pending && settledAt == null) {
+            throw new IllegalArgumentException("A settled Funding has a settled time");
         }
     }
 
@@ -101,6 +116,17 @@ public record Funding(
     public boolean isPending() {
         return status == FundingStatus.PENDING;
     }
+
+    /**
+     * Still Pending more than {@link #STALE_AFTER} after opening. A top-up's payment window is
+     * minutes, so its workflow is gone: only an operator, after checking Stripe, settles it now.
+     */
+    public boolean isStale(Instant now) {
+        return isPending() && createdAt.plus(STALE_AFTER).isBefore(now);
+    }
+
+    /** How long a Pending Funding waits before it counts as stale. */
+    public static final Duration STALE_AFTER = Duration.ofHours(1);
 
     /** This Funding, Completed by the Journal Entry that moved its money. */
     public Funding complete(UUID journalEntryId, Instant now) {

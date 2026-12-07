@@ -1,6 +1,5 @@
 package io.github.technoflask.flowpay.wallet.activity.api;
 
-import io.github.technoflask.flowpay.wallet.activity.api.dto.ActivityCursor;
 import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -9,6 +8,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A cursor a previous Activity page handed out (null means the first page). Checked by Bean
@@ -28,8 +28,9 @@ import java.lang.annotation.Target;
 
     class Validator implements ConstraintValidator<ValidCursor, String> {
 
+        /** Bean Validation passes null for a missing parameter: the first page. */
         @Override
-        public boolean isValid(String value, ConstraintValidatorContext context) {
+        public boolean isValid(@Nullable String value, ConstraintValidatorContext context) {
             return value == null || ActivityCursor.decode(value).isPresent();
         }
     }

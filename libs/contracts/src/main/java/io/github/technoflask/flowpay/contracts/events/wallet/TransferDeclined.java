@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.contracts.events.wallet;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -31,4 +32,14 @@ public record TransferDeclined(
     public static final String TOPIC = "flowpay.wallet.transfer";
 
     public static final int VERSION = 1;
+
+    public TransferDeclined {
+        Objects.requireNonNull(transferId, "transferId");
+        Objects.requireNonNull(senderWalletId, "senderWalletId");
+        Objects.requireNonNull(senderCustomerId, "senderCustomerId");
+        Objects.requireNonNull(recipientHandle, "recipientHandle");
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(currency, "currency");
+        Objects.requireNonNull(reason, "reason");
+    }
 }

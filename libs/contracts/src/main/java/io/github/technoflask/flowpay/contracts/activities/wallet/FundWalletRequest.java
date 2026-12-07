@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.contracts.activities.wallet;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -8,4 +9,8 @@ import java.util.UUID;
  *
  * @param topUpId the top-up whose PENDING Funding is completed
  */
-public record FundWalletRequest(UUID topUpId) {}
+public record FundWalletRequest(UUID topUpId) {
+    public FundWalletRequest {
+        Objects.requireNonNull(topUpId, "topUpId");
+    }
+}

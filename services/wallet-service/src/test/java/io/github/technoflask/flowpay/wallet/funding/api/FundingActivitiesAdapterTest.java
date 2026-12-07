@@ -9,9 +9,9 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingRequ
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import io.temporal.activity.ActivityOptions;
@@ -61,7 +61,7 @@ class FundingActivitiesAdapterTest {
     @Autowired private FundingActivitiesAdapter adapter;
     @Autowired private WorkerFactory springWorkers;
     @Autowired private FundingRepository fundings;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
 

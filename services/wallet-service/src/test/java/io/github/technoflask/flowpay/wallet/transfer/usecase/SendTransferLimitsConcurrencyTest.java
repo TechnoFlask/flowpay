@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
-import static io.github.technoflask.flowpay.wallet.TestBarriers.runAtOnce;
+import static io.github.technoflask.flowpay.platform.testing.TestBarriers.runAtOnce;
 import static io.github.technoflask.flowpay.wallet.TestMoney.inr;
 import static org.assertj.core.api.Assertions.assertThat;
 

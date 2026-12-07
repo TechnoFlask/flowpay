@@ -1,7 +1,6 @@
 package io.github.technoflask.flowpay.wallet.activity.api;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
-import io.github.technoflask.flowpay.wallet.activity.api.dto.ActivityCursor;
 import io.github.technoflask.flowpay.wallet.activity.api.dto.ActivityResponse;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityFilter;
 import io.github.technoflask.flowpay.wallet.activity.usecase.ReadActivity;

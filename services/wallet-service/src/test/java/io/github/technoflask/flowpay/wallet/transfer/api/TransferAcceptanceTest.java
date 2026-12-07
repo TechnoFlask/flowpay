@@ -5,13 +5,14 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.Transfer.TRANSFER
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.testing.TestBarriers;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
-import io.github.technoflask.flowpay.wallet.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestFundings;
 import io.github.technoflask.flowpay.wallet.TestHttp;
 import io.github.technoflask.flowpay.wallet.TestHttp.Response;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
@@ -55,7 +56,7 @@ class TransferAcceptanceTest {
     @LocalServerPort private int port;
     @Autowired private ProvisionWallet provision;
     @Autowired private TestFundings testFundings;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
     @Autowired private ObjectMapper json;
@@ -162,7 +163,7 @@ class TransferAcceptanceTest {
                 .isEqualTo(id.toString());
         assertThat(dsl.fetchCount(TRANSFER, TRANSFER.SENDER_WALLET_ID.eq(asha.id()))).isEqualTo(1);
         assertThat(dsl.fetchSingle(TRANSFER, TRANSFER.ID.eq(id)).getDeclineReason())
-                .isEqualTo("WALLET_RECIPIENT_NOT_OPEN");
+                .isEqualTo(TransferDeclineReason.WALLET_RECIPIENT_NOT_OPEN);
 
         Response asSender = get(asha, id);
         assertThat(asSender.status()).isEqualTo(200);

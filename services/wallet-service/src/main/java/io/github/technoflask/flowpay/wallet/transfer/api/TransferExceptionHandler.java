@@ -1,10 +1,10 @@
 package io.github.technoflask.flowpay.wallet.transfer.api;
 
 import io.github.technoflask.flowpay.platform.Problems;
+import io.github.technoflask.flowpay.wallet.shared.api.WalletProblems;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.exception.HandleNotFoundException;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.exception.SelfTransferException;
-import io.github.technoflask.flowpay.wallet.wallet.api.WalletProblems;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.WalletNotProvisionedException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;

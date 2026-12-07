@@ -2,11 +2,11 @@ package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
 import io.github.technoflask.flowpay.platform.Authorizer;
 import io.github.technoflask.flowpay.platform.authz.Action;
-import io.github.technoflask.flowpay.platform.authz.TransferResource;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferWithParties;
+import io.github.technoflask.flowpay.wallet.transfer.policy.TransferVisibility;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.util.Objects;
 import java.util.Optional;
@@ -80,16 +80,8 @@ public class GetTransfer {
             return Optional.empty();
         }
         TransferWithParties transfer = found.get();
-        authorizer.enforce(Action.VIEW_TRANSFER, resourceOf(transfer));
+        authorizer.enforce(Action.VIEW_TRANSFER, TransferVisibility.resourceOf(transfer));
         return Optional.of(view(transfer, customerId));
-    }
-
-    /** What the {@link Action#VIEW_TRANSFER} policy decides on. */
-    private static TransferResource resourceOf(TransferWithParties found) {
-        return new TransferResource(
-                found.senderCustomerId(),
-                found.recipientCustomerId(),
-                found.transfer().isCompleted());
     }
 
     private static View view(TransferWithParties found, UUID customerId) {

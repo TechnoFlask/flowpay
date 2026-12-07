@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.contracts.events.wallet;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -25,4 +26,14 @@ public record DisputeHoldForfeited(
     public static final String TOPIC = "flowpay.wallet.wallet";
 
     public static final int VERSION = 1;
+
+    public DisputeHoldForfeited {
+        Objects.requireNonNull(fundingId, "fundingId");
+        Objects.requireNonNull(walletId, "walletId");
+        Objects.requireNonNull(customerId, "customerId");
+        Objects.requireNonNull(heldAmount, "heldAmount");
+        Objects.requireNonNull(currency, "currency");
+        Objects.requireNonNull(fundingAmount, "fundingAmount");
+        Objects.requireNonNull(fundingOpenedAt, "fundingOpenedAt");
+    }
 }

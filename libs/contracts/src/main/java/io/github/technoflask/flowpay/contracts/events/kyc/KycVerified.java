@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.contracts.events.kyc;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -19,4 +20,9 @@ public record KycVerified(UUID customerId, Instant verifiedAt) {
     public static final String TOPIC = "flowpay.kyc.application";
 
     public static final int VERSION = 1;
+
+    public KycVerified {
+        Objects.requireNonNull(customerId, "customerId");
+        Objects.requireNonNull(verifiedAt, "verifiedAt");
+    }
 }

@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.contracts.events.kyc;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -21,4 +22,9 @@ public record KycRejected(UUID customerId, Instant rejectedAt) {
     public static final String TOPIC = "flowpay.kyc.application";
 
     public static final int VERSION = 1;
+
+    public KycRejected {
+        Objects.requireNonNull(customerId, "customerId");
+        Objects.requireNonNull(rejectedAt, "rejectedAt");
+    }
 }

@@ -1,16 +1,18 @@
 package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doAnswer;
 
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
-import io.github.technoflask.flowpay.wallet.TestBarriers;
+import io.github.technoflask.flowpay.platform.testing.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestFundings;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.ledger.protocol.PostToLedger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.util.List;
@@ -38,7 +40,8 @@ class SendTransferLockOrderTest {
         ServicePostgres.register(registry, "wallet");
     }
 
-    @MockitoSpyBean private Ledger ledger;
+    @MockitoSpyBean private PostToLedger ledger;
+    @Autowired private TestLedger testLedger;
     @Autowired private SendTransfer sendTransfer;
     @Autowired private TestFundings testFundings;
     @Autowired private ProvisionWallet provision;
@@ -50,7 +53,7 @@ class SendTransferLockOrderTest {
         Wallet ravi = TestWallets.provision(provision, tx);
         testFundings.fund(asha, "100");
         testFundings.fund(ravi, "100");
-        // Stubbed inside a transaction: the call passes Ledger's own transaction advice
+        // Stubbed inside a transaction: the call passes PostToLedger's own transaction advice
         // (MANDATORY) before it reaches Mockito.
         tx.executeWithoutResult(
                 status ->
@@ -61,15 +64,15 @@ class SendTransferLockOrderTest {
                                             return locked;
                                         })
                                 .when(ledger)
-                                .lock(anyCollection()));
+                                .lockWithWholeWallet(any(), anyCollection(), any()));
 
         List<SendTransfer.Result> results =
                 TestBarriers.runAtOnce(List.of(() -> send(asha, ravi), () -> send(ravi, asha)));
 
         assertThat(results)
                 .allSatisfy(r -> assertThat(r).isInstanceOf(SendTransfer.Completed.class));
-        assertThat(ledger.mainBalance(asha.id())).isEqualTo(inr("100"));
-        assertThat(ledger.mainBalance(ravi.id())).isEqualTo(inr("100"));
+        assertThat(testLedger.mainBalance(asha.id())).isEqualTo(inr("100"));
+        assertThat(testLedger.mainBalance(ravi.id())).isEqualTo(inr("100"));
     }
 
     private SendTransfer.Result send(Wallet from, Wallet to) {

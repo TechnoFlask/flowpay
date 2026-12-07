@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.contracts.activities.wallet;
 
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -11,6 +12,10 @@ import org.jspecify.annotations.Nullable;
  *     DECLINED}. Callers treat an unknown code as a generic decline.
  */
 public record FundWalletResult(Outcome outcome, @Nullable String declineCode) {
+
+    public FundWalletResult {
+        Objects.requireNonNull(outcome, "outcome");
+    }
 
     public enum Outcome {
         COMPLETED,

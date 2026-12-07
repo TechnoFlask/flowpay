@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.contracts.events.payment;
 
+import java.util.Objects;
+
 /**
  * Payload of {@code flowpay.payment.DisputeLost} v1, on topic {@code flowpay.payment.dispute}. A
  * dispute was decided against FlowPay, and its hold has been forfeited. It isn't always final: a
@@ -17,4 +19,10 @@ public record DisputeLost(String disputeId, String amount, String currency) {
     public static final String TOPIC = "flowpay.payment.dispute";
 
     public static final int VERSION = 1;
+
+    public DisputeLost {
+        Objects.requireNonNull(disputeId, "disputeId");
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(currency, "currency");
+    }
 }

@@ -172,6 +172,24 @@ The migrations are [V5__disputed_ledger_account.sql](../src/main/resources/db/mi
 |---|---|
 | `dispute_hold` | SELECT, INSERT, UPDATE (status, resolution_journal_entry_id, resolved_at): a hold is resolved once, out of HELD, guarded by `WHERE status = 'HELD'`. What was disputed and held stays immutable. |
 
+## One dispute per Funding, Transfer Customers, pending index
+
+The migration is [V8__dispute_per_funding_and_transfer_customers.sql](../src/main/resources/db/migration/V8__dispute_per_funding_and_transfer_customers.sql). It backfills the new `transfer` columns from `wallet`.
+
+| Table | Change |
+|---|---|
+| `dispute_hold` | `uq_dispute_hold_funding`: one dispute per Funding. Stripe allows one dispute per charge, and a top-up is one charge, so a second dispute id for a Funding is a bug, never a second hold. |
+| `wallet` | `uq_wallet_id_customer`, so a Transfer's foreign keys can name the Wallet's Customer too. |
+| `transfer` | `sender_customer_id` and `recipient_customer_id`, copied from the two Wallets when the Transfer is made. A Wallet's Customer never changes; the composite foreign keys make sure the copy matches. Listing Transfers with their parties no longer joins `wallet`. |
+| `funding` | `ix_funding_wallet_pending (wallet_id) INCLUDE (amount) WHERE status = 'PENDING'`: the PENDING total that every Transfer, top-up and limits read sums no longer scans the Wallet's whole funding history. |
+
+### Constraint registry (ADR-0007), additions
+
+| Constraint | Category | Fires when | Handling |
+|---|---|---|---|
+| `uq_dispute_hold_funding` | Invariant breach | A second dispute id for one Funding | Checked first under the Wallet lock: non-retryable `DISPUTE_HOLD_MISMATCH`. The index is the backstop: 500, alert |
+| `uq_wallet_id_customer`, `fk_transfer_sender_customer`, `fk_transfer_recipient_customer` | Invariant breach | A Transfer's Customer that is not its Wallet's | 500, alert |
+
 ## Deferred
 
 - **Wallet status changes** (freeze, unfreeze, close): who sets them, the allowed transitions, and closing a Wallet that still holds money (a System Ledger Account for seized funds, under a legal process). "Close only when empty" spans tables, so it will be Java under a lock, not a CHECK. Also freezing an account on a ledger discrepancy.

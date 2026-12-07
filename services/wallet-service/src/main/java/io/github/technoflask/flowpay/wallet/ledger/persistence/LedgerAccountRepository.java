@@ -37,11 +37,11 @@ public class LedgerAccountRepository {
     public void insert(LedgerAccount account) {
         dsl.insertInto(LEDGER_ACCOUNT)
                 .set(LEDGER_ACCOUNT.ID, account.id())
-                .set(LEDGER_ACCOUNT.KIND, account.kind().name())
+                .set(LEDGER_ACCOUNT.KIND, account.kind())
                 .set(LEDGER_ACCOUNT.WALLET_ID, account.walletId())
-                .set(LEDGER_ACCOUNT.CURRENCY, account.currency().name())
+                .set(LEDGER_ACCOUNT.CURRENCY, account.currency())
                 .set(LEDGER_ACCOUNT.BALANCE, account.balance().amount())
-                .set(LEDGER_ACCOUNT.CREATED_AT, Timestamps.toColumn(account.createdAt()))
+                .set(LEDGER_ACCOUNT.CREATED_AT, Timestamps.stored(account.createdAt()))
                 .execute();
     }
 
@@ -58,7 +58,7 @@ public class LedgerAccountRepository {
     private Optional<LedgerAccount> findCustomerAccount(UUID walletId, LedgerAccountKind kind) {
         return dsl.selectFrom(LEDGER_ACCOUNT)
                 .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
-                .and(LEDGER_ACCOUNT.KIND.eq(kind.name()))
+                .and(LEDGER_ACCOUNT.KIND.eq(kind))
                 .fetchOptional(LedgerAccountRepository::account);
     }
 
@@ -74,28 +74,29 @@ public class LedgerAccountRepository {
     }
 
     /**
-     * What the Wallet holds: the sum of its Customer Ledger Accounts as last committed, unlocked.
-     * Zero if it has none.
+     * What the Wallet holds in the currency: the sum of its Customer Ledger Accounts in it, as last
+     * committed, unlocked. Zero if it has none.
      */
     public Money sumCustomerBalances(UUID walletId, Currency currency) {
         BigDecimal sum =
                 dsl.select(DSL.coalesce(DSL.sum(LEDGER_ACCOUNT.BALANCE), BigDecimal.ZERO))
                         .from(LEDGER_ACCOUNT)
                         .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
+                        .and(LEDGER_ACCOUNT.CURRENCY.eq(currency))
                         .fetchSingle()
                         .value1();
         return new Money(sum, currency);
     }
 
-    /** The System Ledger Account of a kind in a currency ({@code uq_ledger_account_system}). */
+    /**
+     * The account of this kind with no Wallet, in the currency ({@code uq_ledger_account_system}
+     * allows one).
+     */
     public Optional<UUID> findSystemAccountId(LedgerAccountKind kind, Currency currency) {
-        if (kind.isCustomer()) {
-            throw new IllegalArgumentException(kind + " is not a System kind");
-        }
         return dsl.select(LEDGER_ACCOUNT.ID)
                 .from(LEDGER_ACCOUNT)
-                .where(LEDGER_ACCOUNT.KIND.eq(kind.name()))
-                .and(LEDGER_ACCOUNT.CURRENCY.eq(currency.name()))
+                .where(LEDGER_ACCOUNT.KIND.eq(kind))
+                .and(LEDGER_ACCOUNT.CURRENCY.eq(currency))
                 .and(LEDGER_ACCOUNT.WALLET_ID.isNull())
                 .fetchOptional(LEDGER_ACCOUNT.ID);
     }
@@ -137,7 +138,7 @@ public class LedgerAccountRepository {
         return dsl.update(LEDGER_ACCOUNT)
                 .set(LEDGER_ACCOUNT.BALANCE, LEDGER_ACCOUNT.BALANCE.plus(amount.amount()))
                 .where(LEDGER_ACCOUNT.ID.eq(id))
-                .and(LEDGER_ACCOUNT.CURRENCY.eq(amount.currency().name()))
+                .and(LEDGER_ACCOUNT.CURRENCY.eq(amount.currency()))
                 .returning(LEDGER_ACCOUNT.BALANCE)
                 .fetchOptional(row -> new Money(row.getBalance(), amount.currency()));
     }
@@ -145,9 +146,9 @@ public class LedgerAccountRepository {
     private static LedgerAccount account(LedgerAccountRecord row) {
         return new LedgerAccount(
                 row.getId(),
-                LedgerAccountKind.valueOf(row.getKind()),
+                row.getKind(),
                 row.getWalletId(),
-                new Money(row.getBalance(), Currency.valueOf(row.getCurrency())),
-                row.getCreatedAt().toInstant());
+                new Money(row.getBalance(), row.getCurrency()),
+                row.getCreatedAt());
     }
 }

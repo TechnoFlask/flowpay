@@ -44,10 +44,7 @@ public record DisputeHold(
         Objects.requireNonNull(heldAmount, "heldAmount");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(heldAt, "heldAt");
-        // ck_dispute_hold_dispute_id
-        if (disputeId.isEmpty() || disputeId.length() > 255) {
-            throw new IllegalArgumentException("A dispute id is 1 to 255 characters");
-        }
+        checkedDisputeId(disputeId);
         // ck_dispute_hold_disputed_positive
         if (!disputedAmount.isPositive()) {
             throw new IllegalArgumentException("The disputed amount is positive");
@@ -58,20 +55,45 @@ public record DisputeHold(
                     "Held " + heldAmount + " is outside zero to " + disputedAmount);
         }
         // ck_dispute_hold_hold_entry
-        if (heldAmount.isZero() != (holdJournalEntryId == null)) {
-            throw new IllegalArgumentException(
-                    "A hold has a Journal Entry in exactly when it held money");
+        boolean heldMoney = !heldAmount.isZero();
+        if (heldMoney && holdJournalEntryId == null) {
+            throw new IllegalArgumentException("A hold that held money has a Journal Entry in");
+        }
+        if (!heldMoney && holdJournalEntryId != null) {
+            throw new IllegalArgumentException("A hold of nothing has no Journal Entry in");
         }
         // ck_dispute_hold_resolution
         boolean held = status == DisputeHoldStatus.HELD;
-        if (held != (resolvedAt == null)) {
-            throw new IllegalArgumentException("Only a HELD hold is unresolved");
+        if (held && resolvedAt != null) {
+            throw new IllegalArgumentException("A HELD hold is not resolved yet");
+        }
+        if (!held && resolvedAt == null) {
+            throw new IllegalArgumentException("A resolved hold has a resolution time");
         }
         boolean movedOut = resolutionJournalEntryId != null;
-        if (held ? movedOut : movedOut == heldAmount.isZero()) {
-            throw new IllegalArgumentException(
-                    "A resolved hold has a Journal Entry out exactly when it held money");
+        if (held && movedOut) {
+            throw new IllegalArgumentException("A HELD hold has no Journal Entry out yet");
         }
+        if (!held && heldMoney && !movedOut) {
+            throw new IllegalArgumentException(
+                    "A resolved hold that held money has a Journal Entry out");
+        }
+        if (!held && !heldMoney && movedOut) {
+            throw new IllegalArgumentException("A resolved hold of nothing moves nothing out");
+        }
+    }
+
+    /**
+     * The dispute id, if it can key a hold ({@code ck_dispute_hold_dispute_id}): for reading a
+     * request before anything runs.
+     *
+     * @throws IllegalArgumentException unless it is 1 to 255 characters
+     */
+    public static String checkedDisputeId(String disputeId) {
+        if (disputeId.isEmpty() || disputeId.length() > 255) {
+            throw new IllegalArgumentException("A dispute id is 1 to 255 characters");
+        }
+        return disputeId;
     }
 
     /**

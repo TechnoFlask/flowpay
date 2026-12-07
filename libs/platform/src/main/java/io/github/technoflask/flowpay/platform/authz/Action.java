@@ -25,6 +25,9 @@ public enum Action {
     /** Retry, or skip as settled by hand, a dispute's money step held for an operator. */
     DECIDE_DISPUTE_MONEY_STEP(DisputeResource.class, DisputePolicies::decideMoneyStep),
 
+    /** Cancel a stale Pending Funding whose top-up never settled: {@code ops} only. */
+    CANCEL_STALE_FUNDING(FundingResource.class, FundingPolicies::cancelStale),
+
     /** Read the admin summary's totals: {@code admin} only. */
     VIEW_SUMMARY(SummaryResource.class, SummaryPolicies::view);
 

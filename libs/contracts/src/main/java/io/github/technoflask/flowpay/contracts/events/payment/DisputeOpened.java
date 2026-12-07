@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.contracts.events.payment;
 
+import java.util.Objects;
+
 /**
  * Payload of {@code flowpay.payment.DisputeOpened} v1, on topic {@code flowpay.payment.dispute}. A
  * dispute became OPEN: recorded OPEN when first seen, or escalated from an inquiry. A dispute first
@@ -19,4 +21,10 @@ public record DisputeOpened(String disputeId, String amount, String currency) {
     public static final String TOPIC = "flowpay.payment.dispute";
 
     public static final int VERSION = 1;
+
+    public DisputeOpened {
+        Objects.requireNonNull(disputeId, "disputeId");
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(currency, "currency");
+    }
 }

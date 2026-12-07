@@ -1,18 +1,22 @@
 package io.github.technoflask.flowpay.wallet.transfer.persistence;
 
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Transfer.TRANSFER;
-import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.RECIPIENT;
-import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.SENDER;
-import static io.github.technoflask.flowpay.wallet.transfer.persistence.TransferParties.TRANSFER_WITH_PARTIES;
 
+import io.github.technoflask.flowpay.money.Currency;
+import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -26,25 +30,29 @@ public class TransferRepository {
 
     private final DSLContext dsl;
 
-    public void insert(Transfer transfer) {
+    /**
+     * @param senderCustomerId the sender's Customer, kept with the Transfer like the Handles
+     * @param recipientCustomerId the recipient's Customer, likewise
+     */
+    public void insert(Transfer transfer, UUID senderCustomerId, UUID recipientCustomerId) {
+        Money limitValue = transfer.limitValue();
+        TransferNote note = transfer.note();
         dsl.insertInto(TRANSFER)
                 .set(TRANSFER.ID, transfer.id())
                 .set(TRANSFER.SENDER_WALLET_ID, transfer.senderWalletId())
                 .set(TRANSFER.RECIPIENT_WALLET_ID, transfer.recipientWalletId())
+                .set(TRANSFER.SENDER_CUSTOMER_ID, senderCustomerId)
+                .set(TRANSFER.RECIPIENT_CUSTOMER_ID, recipientCustomerId)
                 .set(TRANSFER.SENDER_HANDLE, transfer.senderHandle().value())
                 .set(TRANSFER.RECIPIENT_HANDLE, transfer.recipientHandle().value())
                 .set(TRANSFER.AMOUNT, transfer.amount().amount())
-                .set(TRANSFER.CURRENCY, transfer.amount().currency().name())
-                .set(TRANSFER.STATUS, transfer.status().name())
-                .set(
-                        TRANSFER.DECLINE_REASON,
-                        transfer.declineReason() == null ? null : transfer.declineReason().name())
-                .set(
-                        TRANSFER.LIMIT_VALUE,
-                        transfer.limitValue() == null ? null : transfer.limitValue().amount())
-                .set(TRANSFER.NOTE, transfer.note() == null ? null : transfer.note().value())
+                .set(TRANSFER.CURRENCY, transfer.amount().currency())
+                .set(TRANSFER.STATUS, transfer.status())
+                .set(TRANSFER.DECLINE_REASON, transfer.declineReason())
+                .set(TRANSFER.LIMIT_VALUE, limitValue == null ? null : limitValue.amount())
+                .set(TRANSFER.NOTE, note == null ? null : note.value())
                 .set(TRANSFER.JOURNAL_ENTRY_ID, transfer.journalEntryId())
-                .set(TRANSFER.CREATED_AT, Timestamps.toColumn(transfer.createdAt()))
+                .set(TRANSFER.CREATED_AT, Timestamps.stored(transfer.createdAt()))
                 .execute();
     }
 
@@ -55,13 +63,41 @@ public class TransferRepository {
      * see.
      */
     public Optional<TransferWithParties> findForParty(UUID transferId, UUID customerId) {
-        Condition isThisTransfer = TRANSFER.ID.eq(transferId);
         Condition callerIsAParty =
-                SENDER.CUSTOMER_ID.eq(customerId).or(RECIPIENT.CUSTOMER_ID.eq(customerId));
-        return dsl.select(TransferParties.COLUMNS)
-                .from(TRANSFER_WITH_PARTIES)
-                .where(isThisTransfer)
+                TRANSFER.SENDER_CUSTOMER_ID
+                        .eq(customerId)
+                        .or(TRANSFER.RECIPIENT_CUSTOMER_ID.eq(customerId));
+        return dsl.selectFrom(TRANSFER)
+                .where(TRANSFER.ID.eq(transferId))
                 .and(callerIsAParty)
                 .fetchOptional(TransferParties::withParties);
+    }
+
+    /**
+     * The sum of the Wallet's sent Transfers in this status whose {@code created_at} is after
+     * {@code since}, with no upper bound. All of a Wallet's Transfers are in its tier's currency,
+     * so there is no currency filter, which keeps the query on its index alone.
+     */
+    public Money sumSentSince(
+            UUID walletId, TransferStatus status, Instant since, Currency currency) {
+        return sum(TRANSFER.SENDER_WALLET_ID.eq(walletId), status, since, currency);
+    }
+
+    /** As {@link #sumSentSince}, for the Transfers the Wallet received. */
+    public Money sumReceivedSince(
+            UUID walletId, TransferStatus status, Instant since, Currency currency) {
+        return sum(TRANSFER.RECIPIENT_WALLET_ID.eq(walletId), status, since, currency);
+    }
+
+    private Money sum(Condition party, TransferStatus status, Instant since, Currency currency) {
+        BigDecimal sum =
+                dsl.select(DSL.coalesce(DSL.sum(TRANSFER.AMOUNT), BigDecimal.ZERO))
+                        .from(TRANSFER)
+                        .where(party)
+                        .and(TransferConditions.statusIs(status))
+                        .and(TRANSFER.CREATED_AT.gt(Timestamps.stored(since)))
+                        .fetchSingle()
+                        .value1();
+        return new Money(sum, currency);
     }
 }

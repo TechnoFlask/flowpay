@@ -56,6 +56,15 @@ abstract class JooqCodegen : DefaultTask() {
     @get:Input abstract val enumColumns: MapProperty<String, String>
 
     /**
+     * Columns mapped to a value type that is not an enum: a column regex to the value type's class
+     * name. Each value type needs a jOOQ converter in [converters].
+     */
+    @get:Input abstract val valueColumns: MapProperty<String, String>
+
+    /** A value type's class name to its jOOQ `Converter` class, both the service's own. */
+    @get:Input abstract val converters: MapProperty<String, String>
+
+    /**
      * Every `timestamptz` column as `java.time.Instant` instead of `OffsetDateTime`.
      * Opt-in per service until each one's walkthrough switches it on.
      */
@@ -154,6 +163,24 @@ abstract class JooqCodegen : DefaultTask() {
             } else {
                 emptyList()
             }
-        return enums + instants
+        val values =
+            valueColumns.get().map { (column, valueClass) ->
+                val converter =
+                    converters.get()[valueClass]
+                        ?: error("valueColumns maps $column to $valueClass, which has no converter")
+                ForcedType()
+                    .withUserType(valueClass)
+                    .withConverter(converter)
+                    .withIncludeExpression(column)
+            }
+        // Every interval as a Duration; the converter refuses years and months.
+        val intervals =
+            listOf(
+                ForcedType()
+                    .withUserType("java.time.Duration")
+                    .withConverter("io.github.technoflask.flowpay.platform.jooq.IntervalToDuration")
+                    .withIncludeTypes("(?i:interval.*)")
+            )
+        return enums + values + instants + intervals
     }
 }

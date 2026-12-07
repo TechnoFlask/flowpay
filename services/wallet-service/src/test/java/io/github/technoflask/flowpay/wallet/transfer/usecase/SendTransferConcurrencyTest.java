@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
-import static io.github.technoflask.flowpay.wallet.TestBarriers.runAtOnce;
+import static io.github.technoflask.flowpay.platform.testing.TestBarriers.runAtOnce;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Posting.POSTING;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -9,8 +9,8 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestFundings;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
@@ -45,7 +45,7 @@ class SendTransferConcurrencyTest {
 
     @Autowired private SendTransfer sendTransfer;
     @Autowired private TestFundings testFundings;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;

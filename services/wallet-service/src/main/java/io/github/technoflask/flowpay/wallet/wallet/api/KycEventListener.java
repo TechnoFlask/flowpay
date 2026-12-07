@@ -15,11 +15,11 @@ import org.springframework.stereotype.Component;
 @Component
 class KycEventListener {
 
-    static final String TOPIC = "flowpay.kyc.application";
     static final String GROUP = "wallet-service.provision-wallet";
 
     private final EventDispatcher dispatcher;
 
+    // Written by hand, not Lombok: the constructor builds the dispatcher from its parameters.
     KycEventListener(EventDispatchers dispatchers, ProvisionWallet provision) {
         this.dispatcher =
                 dispatchers
@@ -28,7 +28,7 @@ class KycEventListener {
                         .build();
     }
 
-    @KafkaListener(topics = TOPIC, groupId = GROUP)
+    @KafkaListener(topics = KycVerified.TOPIC, groupId = GROUP)
     void onEvent(ConsumerRecord<String, String> record) {
         dispatcher.dispatch(record);
     }

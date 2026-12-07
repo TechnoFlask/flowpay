@@ -26,9 +26,11 @@ public record LedgerAccount(
         Objects.requireNonNull(balance, "balance");
         Objects.requireNonNull(createdAt, "createdAt");
         // ck_ledger_account_owner
-        if (kind.isCustomer() != (walletId != null)) {
-            throw new IllegalArgumentException(
-                    kind + (kind.isCustomer() ? " needs a Wallet" : " has no Wallet"));
+        if (kind.isCustomer() && walletId == null) {
+            throw new IllegalArgumentException(kind + " needs a Wallet");
+        }
+        if (!kind.isCustomer() && walletId != null) {
+            throw new IllegalArgumentException(kind + " has no Wallet");
         }
         // ck_ledger_account_non_negative
         if (kind.isCustomer() && balance.isNegative()) {

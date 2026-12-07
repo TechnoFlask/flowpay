@@ -6,8 +6,7 @@ import io.github.technoflask.flowpay.kyc.application.crypto.PanHmac;
 import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
 import io.github.technoflask.flowpay.kyc.application.domain.KycStatus;
 import io.github.technoflask.flowpay.kyc.jooq.tables.records.KycApplicationRecord;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
+import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,7 +41,9 @@ public class KycApplicationRepository {
                         .set(KYC_APPLICATION.STATUS, application.status())
                         .set(KYC_APPLICATION.PAN_HMAC, panHmac.value())
                         .set(KYC_APPLICATION.PAN_HMAC_KEY_ID, panHmac.keyId())
-                        .set(KYC_APPLICATION.SUBMITTED_AT, micros(application.submittedAt()))
+                        .set(
+                                KYC_APPLICATION.SUBMITTED_AT,
+                                Timestamps.stored(application.submittedAt()))
                         .onConflict(KYC_APPLICATION.CUSTOMER_ID)
                         .where(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED))
                         .doNothing()
@@ -76,7 +77,9 @@ public class KycApplicationRepository {
                         .set(
                                 KYC_APPLICATION.REJECTION_REASON,
                                 decided.rejectionReason().orElse(null))
-                        .set(KYC_APPLICATION.DECIDED_AT, micros(decided.decidedAt().orElseThrow()))
+                        .set(
+                                KYC_APPLICATION.DECIDED_AT,
+                                Timestamps.stored(decided.decidedAt().orElseThrow()))
                         .where(KYC_APPLICATION.ID.eq(decided.id()))
                         .and(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED))
                         .execute()
@@ -112,14 +115,5 @@ public class KycApplicationRepository {
                 row.getRejectionReason(),
                 row.getSubmittedAt(),
                 row.getDecidedAt());
-    }
-
-    /** Postgres keeps microseconds and would round anything finer, so the row would differ. */
-    private static Instant micros(Instant instant) {
-        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
-            throw new IllegalArgumentException(
-                    "Timestamps are stored to the microsecond; truncate before saving");
-        }
-        return instant;
     }
 }

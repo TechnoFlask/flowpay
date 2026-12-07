@@ -21,16 +21,28 @@ public final class Timestamps {
     }
 
     /**
+     * The instant itself, checked to fit a {@code timestamptz} column: for jOOQ columns generated
+     * as {@code Instant}.
+     *
+     * @throws IllegalArgumentException if it has sub-microsecond digits: Postgres would silently
+     *     round them, so the row would differ from the domain object. The caller forgot {@link
+     *     #now}
+     */
+    public static Instant stored(Instant instant) {
+        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
+            throw new IllegalArgumentException(
+                    "Timestamps are stored to the microsecond; truncate before saving");
+        }
+        return instant;
+    }
+
+    /**
      * The instant as a {@code timestamptz} column value, in UTC.
      *
      * @throws IllegalArgumentException if it has sub-microsecond digits: Postgres would silently
      *     round them, so the caller forgot {@link #now}
      */
     public static OffsetDateTime toColumn(Instant instant) {
-        if (!instant.truncatedTo(ChronoUnit.MICROS).equals(instant)) {
-            throw new IllegalArgumentException(
-                    "Timestamps are stored to the microsecond; truncate before saving");
-        }
-        return instant.atOffset(ZoneOffset.UTC);
+        return stored(instant).atOffset(ZoneOffset.UTC);
     }
 }

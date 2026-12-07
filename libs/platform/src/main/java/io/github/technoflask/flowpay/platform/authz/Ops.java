@@ -16,5 +16,8 @@ public final class Ops {
     /** payment's code for a non-ops caller, prefixed by its context like every service code. */
     public static final String PAYMENT_DENIED = "PAYMENT_OPS_ONLY";
 
+    /** wallet's code for a non-ops caller. */
+    public static final String WALLET_DENIED = "WALLET_OPS_ONLY";
+
     private Ops() {}
 }

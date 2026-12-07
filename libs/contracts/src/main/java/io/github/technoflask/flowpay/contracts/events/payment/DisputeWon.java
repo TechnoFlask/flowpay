@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.contracts.events.payment;
 
+import java.util.Objects;
+
 /**
  * Payload of {@code flowpay.payment.DisputeWon} v1, on topic {@code flowpay.payment.dispute}. A
  * dispute was decided in FlowPay's favour, and any money it held is back. It can follow {@link
@@ -18,4 +20,10 @@ public record DisputeWon(String disputeId, String amount, String currency) {
     public static final String TOPIC = "flowpay.payment.dispute";
 
     public static final int VERSION = 1;
+
+    public DisputeWon {
+        Objects.requireNonNull(disputeId, "disputeId");
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(currency, "currency");
+    }
 }

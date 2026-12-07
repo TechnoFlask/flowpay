@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,9 @@ class FundingRepositoryTest {
 
     /** Microseconds, as Postgres stores them, so a round trip compares equal. */
     private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.MICROS);
+
+    private static final Set<FundingStatus> PENDING_OR_COMPLETED =
+            Set.of(FundingStatus.PENDING, FundingStatus.COMPLETED);
 
     @Autowired private FundingRepository fundings;
     @Autowired private ProvisionWallet provision;
@@ -122,7 +126,7 @@ class FundingRepositoryTest {
         fundings.settle(toCancel.cancel(NOW));
         fundings.insert(pending("8000.00", since.minusSeconds(1)));
 
-        assertThat(fundings.pendingOrCompletedSince(wallet.id(), since, Currency.INR))
+        assertThat(fundings.sumCreatedSince(wallet.id(), PENDING_OR_COMPLETED, since, Currency.INR))
                 .isEqualTo(inr("1300.00"));
     }
 
@@ -139,7 +143,7 @@ class FundingRepositoryTest {
     @Test
     void anEmptyWalletSumsToZero() {
         assertThat(fundings.pendingTotal(wallet.id(), Currency.INR)).isEqualTo(inr("0"));
-        assertThat(fundings.pendingOrCompletedSince(wallet.id(), NOW, Currency.INR))
+        assertThat(fundings.sumCreatedSince(wallet.id(), PENDING_OR_COMPLETED, NOW, Currency.INR))
                 .isEqualTo(inr("0"));
     }
 

@@ -6,8 +6,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One kind of money movement, as Activity needs it. Activity states what it needs; the feature that
- * owns the movements answers (Transfer for those sent and those received, Funding, dispute holds,
- * and Pots in M3), so Activity never sees their tables, statuses or decline rules.
+ * owns the movements answers (Transfer for those sent and those received, Funding, dispute holds),
+ * so Activity never sees their tables, statuses or decline rules. Implementations live in their
+ * feature's {@code protocol} package and page with {@code activity.protocol.ActivityPaging}.
  *
  * <p>Contract for implementations:
  *

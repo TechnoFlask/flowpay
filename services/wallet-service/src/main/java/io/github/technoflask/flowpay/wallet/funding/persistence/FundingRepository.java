@@ -6,13 +6,12 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
-import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +33,7 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class FundingRepository {
 
-    private static final Condition PENDING = FUNDING.STATUS.eq(FundingStatus.PENDING.name());
+    private static final Condition PENDING = FUNDING.STATUS.eq(FundingStatus.PENDING);
 
     private final DSLContext dsl;
 
@@ -43,10 +42,10 @@ public class FundingRepository {
                 .set(FUNDING.ID, funding.id())
                 .set(FUNDING.WALLET_ID, funding.walletId())
                 .set(FUNDING.AMOUNT, funding.amount().amount())
-                .set(FUNDING.CURRENCY, funding.amount().currency().name())
-                .set(FUNDING.CREATED_AT, Timestamps.toColumn(funding.createdAt()))
-                .set(FUNDING.STATUS, funding.status().name())
-                .set(FUNDING.DECLINE_REASON, declineReason(funding))
+                .set(FUNDING.CURRENCY, funding.amount().currency())
+                .set(FUNDING.CREATED_AT, Timestamps.stored(funding.createdAt()))
+                .set(FUNDING.STATUS, funding.status())
+                .set(FUNDING.DECLINE_REASON, funding.declineReason())
                 .set(FUNDING.LIMIT_VALUE, limitValue(funding))
                 .set(FUNDING.JOURNAL_ENTRY_ID, funding.journalEntryId())
                 .set(FUNDING.SETTLED_AT, settledAt(funding))
@@ -71,19 +70,16 @@ public class FundingRepository {
     }
 
     /**
-     * Writes the outcome of a Funding that has just left Pending, guarded by {@code status =
-     * 'PENDING'} in the database too.
+     * Writes the outcome of a Funding that has just left Pending, only if the stored row is still
+     * Pending.
      *
      * @return false if the stored row was no longer Pending (or missing), so nothing was written
      */
     public boolean settle(Funding settled) {
-        if (settled.isPending()) {
-            throw new IllegalArgumentException("Funding " + settled.id() + " is still Pending");
-        }
         int updated =
                 dsl.update(FUNDING)
-                        .set(FUNDING.STATUS, settled.status().name())
-                        .set(FUNDING.DECLINE_REASON, declineReason(settled))
+                        .set(FUNDING.STATUS, settled.status())
+                        .set(FUNDING.DECLINE_REASON, settled.declineReason())
                         .set(FUNDING.LIMIT_VALUE, limitValue(settled))
                         .set(FUNDING.JOURNAL_ENTRY_ID, settled.journalEntryId())
                         .set(FUNDING.SETTLED_AT, settledAt(settled))
@@ -94,29 +90,30 @@ public class FundingRepository {
     }
 
     /**
-     * The sum of the Wallet's Pending and Completed Fundings created after {@code since}: what
-     * counts towards the Funding Limit. Pending ones are reservations, so they count until they
-     * settle. Served by {@code ix_funding_wallet}. Safe to decide on only under the lock Open
-     * Funding takes (S-18.2).
+     * The sum of the Wallet's Fundings in these statuses created after {@code since}. Served by
+     * {@code ix_funding_wallet}.
      */
-    public Money pendingOrCompletedSince(UUID walletId, Instant since, Currency currency) {
+    public Money sumCreatedSince(
+            UUID walletId, Set<FundingStatus> statuses, Instant since, Currency currency) {
         return sum(
                 FUNDING.WALLET_ID
                         .eq(walletId)
-                        .and(
-                                FUNDING.STATUS.in(
-                                        FundingStatus.PENDING.name(),
-                                        FundingStatus.COMPLETED.name()))
-                        .and(FUNDING.CREATED_AT.gt(Timestamps.toColumn(since))),
+                        .and(FUNDING.STATUS.in(statuses))
+                        .and(FUNDING.CREATED_AT.gt(Timestamps.stored(since))),
                 currency);
     }
 
     /**
-     * The sum of the Wallet's Pending Fundings, of any age: the money already promised to the
-     * Wallet, which the Balance Cap check adds to what it holds.
+     * The sum of the Wallet's Pending Fundings, of any age. Served by {@code
+     * ix_funding_wallet_pending}.
      */
     public Money pendingTotal(UUID walletId, Currency currency) {
         return sum(FUNDING.WALLET_ID.eq(walletId).and(PENDING), currency);
+    }
+
+    /** How many Fundings, across every Wallet, are still Pending after opening before this. */
+    public int countPendingOpenedBefore(Instant before) {
+        return dsl.fetchCount(FUNDING, PENDING.and(FUNDING.CREATED_AT.lt(before)));
     }
 
     /** All of a Wallet's Fundings are in its tier's currency, so no currency filter. */
@@ -130,18 +127,13 @@ public class FundingRepository {
         return new Money(Objects.requireNonNull(sum), currency);
     }
 
-    private static @Nullable String declineReason(Funding funding) {
-        FundingDeclineReason reason = funding.declineReason();
-        return reason == null ? null : reason.name();
-    }
-
     private static @Nullable BigDecimal limitValue(Funding funding) {
         Money limitValue = funding.limitValue();
         return limitValue == null ? null : limitValue.amount();
     }
 
-    private static @Nullable OffsetDateTime settledAt(Funding funding) {
+    private static @Nullable Instant settledAt(Funding funding) {
         Instant settledAt = funding.settledAt();
-        return settledAt == null ? null : Timestamps.toColumn(settledAt);
+        return settledAt == null ? null : Timestamps.stored(settledAt);
     }
 }

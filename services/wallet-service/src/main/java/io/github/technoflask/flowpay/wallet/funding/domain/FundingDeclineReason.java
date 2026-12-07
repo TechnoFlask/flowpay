@@ -27,4 +27,17 @@ public enum FundingDeclineReason {
             case WALLET_NOT_OPEN -> false;
         };
     }
+
+    /**
+     * The code its owner, the events and payment-service see. Spelled out, so renaming a constant
+     * never changes a wire, and a new reason breaks the build until it is given one.
+     */
+    public String code() {
+        return switch (this) {
+            case WALLET_FUNDING_MAXIMUM_EXCEEDED -> "WALLET_FUNDING_MAXIMUM_EXCEEDED";
+            case WALLET_FUNDING_LIMIT_EXCEEDED -> "WALLET_FUNDING_LIMIT_EXCEEDED";
+            case WALLET_BALANCE_CAP_EXCEEDED -> "WALLET_BALANCE_CAP_EXCEEDED";
+            case WALLET_NOT_OPEN -> "WALLET_NOT_OPEN";
+        };
+    }
 }

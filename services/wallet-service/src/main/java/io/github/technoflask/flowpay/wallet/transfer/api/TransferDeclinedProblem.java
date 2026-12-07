@@ -2,10 +2,12 @@ package io.github.technoflask.flowpay.wallet.transfer.api;
 
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.Problems;
+import io.github.technoflask.flowpay.wallet.shared.api.MoneyResponse;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
-import io.github.technoflask.flowpay.wallet.wallet.api.dto.MoneyResponse;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 
@@ -15,14 +17,13 @@ import org.springframework.http.ProblemDetail;
  * decline by the sender's own Limit also carries {@code limitValue}, the Limit's amount, for the
  * app to show; a recipient's Limit never appears.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TransferDeclinedProblem {
-
-    private TransferDeclinedProblem() {}
 
     static ProblemDetail of(Transfer transfer, SenderDecline decline) {
         ProblemDetail problem =
                 Problems.of(
-                        HttpStatus.UNPROCESSABLE_CONTENT, decline.reason().name(), detail(decline));
+                        HttpStatus.UNPROCESSABLE_CONTENT, decline.reason().code(), detail(decline));
         problem.setProperty("transferId", transfer.id());
         if (decline.limitValue() != null) {
             problem.setProperty("limitValue", MoneyResponse.of(decline.limitValue()));

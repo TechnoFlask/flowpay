@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet.funding.usecase;
 
-import static io.github.technoflask.flowpay.wallet.TestBarriers.runAtOnce;
+import static io.github.technoflask.flowpay.platform.testing.TestBarriers.runAtOnce;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Funding.FUNDING;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
@@ -16,15 +16,16 @@ import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.TestFundings;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
 import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
+import io.github.technoflask.flowpay.wallet.funding.protocol.FundingNotFoundException;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.FundingRecord;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
@@ -69,7 +70,7 @@ class FundWalletTest {
     @Autowired private OpenFunding openFunding;
     @Autowired private TestFundings testFundings;
     @Autowired private FundingRepository fundings;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
@@ -154,7 +155,7 @@ class FundWalletTest {
         assertThat(balance(clearing)).isEqualByComparingTo(clearingBefore);
 
         FundingRecord row = dsl.fetchSingle(FUNDING, FUNDING.ID.eq(funding.id()));
-        assertThat(row.getStatus()).isEqualTo("DECLINED");
+        assertThat(row.getStatus()).isEqualTo(FundingStatus.DECLINED);
         assertThat(row.getJournalEntryId()).isNull();
         assertThat(row.getLimitValue()).isNull();
         assertThat(row.getSettledAt()).isNotNull();

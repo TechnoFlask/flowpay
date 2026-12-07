@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record TransferNote(String value) {
 
-    public static final int MAX_CHARACTERS = 100;
+    private static final int MAX_CHARACTERS = 100;
 
     public TransferNote {
         Objects.requireNonNull(value, "value");

@@ -17,9 +17,9 @@ import java.util.UUID;
  * counts.
  *
  * <p><b>Safe for a decision only after the Wallet's Ledger Accounts are all locked</b> ({@code
- * Ledger.lockWithWholeWallet}): every new promise is made under that lock, so none can appear until
- * this transaction ends. A promise that settles meanwhile can only shrink the sum, so a decision on
- * it is at worst conservative.
+ * PostToLedger.lockWithWholeWallet}): every new promise is made under that lock, so none can appear
+ * until this transaction ends. A promise that settles meanwhile can only shrink the sum, so a
+ * decision on it is at worst conservative.
  */
 public interface BalanceCapReservations {
 

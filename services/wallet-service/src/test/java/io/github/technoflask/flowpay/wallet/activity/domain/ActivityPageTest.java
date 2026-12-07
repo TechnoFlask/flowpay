@@ -73,14 +73,8 @@ class ActivityPageTest {
     }
 
     @Test
-    void asksEachSourceForOneMore() {
-        assertThat(ActivityPage.fetchSize(10)).isEqualTo(11);
-    }
-
-    @Test
     void refusesALimitBelowOne() {
         assertThatIllegalArgumentException().isThrownBy(() -> ActivityPage.merge(List.of(), 0));
-        assertThatIllegalArgumentException().isThrownBy(() -> ActivityPage.fetchSize(0));
     }
 
     private static UUID uuid(int n) {
@@ -89,6 +83,10 @@ class ActivityPageTest {
 
     private static ActivityItem item(Instant at, UUID id) {
         return ActivityItem.funding(
-                id, Money.parse("100", Currency.INR), ActivityItem.Status.COMPLETED, null, at);
+                id,
+                Money.parse("100", Currency.INR),
+                ActivityItem.MovementStatus.COMPLETED,
+                null,
+                at);
     }
 }

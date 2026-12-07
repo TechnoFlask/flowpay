@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.kyc.application.usecase;
 
 import static io.github.technoflask.flowpay.kyc.jooq.tables.Outbox.OUTBOX;
+import static io.github.technoflask.flowpay.platform.testing.TestBarriers.runAtOnce;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -20,13 +21,9 @@ import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -126,38 +123,6 @@ class VerifyKycApplicationRaceTest {
             return Optional.empty();
         } catch (RuntimeException e) {
             return Optional.of(e);
-        }
-    }
-
-    /** Each task on its own thread, both started together; waits up to 60 seconds. */
-    private static <T> List<T> runAtOnce(List<Supplier<T>> tasks) throws Exception {
-        CyclicBarrier start = new CyclicBarrier(tasks.size());
-        ExecutorService threads = Executors.newFixedThreadPool(tasks.size());
-        try {
-            List<CompletableFuture<T>> futures =
-                    tasks.stream()
-                            .map(
-                                    task ->
-                                            CompletableFuture.supplyAsync(
-                                                    () -> {
-                                                        await(start);
-                                                        return task.get();
-                                                    },
-                                                    threads))
-                            .toList();
-            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
-                    .get(60, TimeUnit.SECONDS);
-            return futures.stream().map(CompletableFuture::join).toList();
-        } finally {
-            threads.shutdownNow();
-        }
-    }
-
-    private static void await(CyclicBarrier barrier) {
-        try {
-            barrier.await(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
         }
     }
 

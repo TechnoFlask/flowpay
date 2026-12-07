@@ -81,6 +81,15 @@ public record Money(BigDecimal amount, Currency currency) implements Comparable<
         return amount.compareTo(sameCurrency(other).amount);
     }
 
+    /**
+     * Whether this amount is over the limit. Reaching a limit exactly is allowed.
+     *
+     * @throws IllegalArgumentException if the currencies differ
+     */
+    public boolean exceeds(Money limit) {
+        return compareTo(limit) > 0;
+    }
+
     /** The amount as APIs and events carry it: plain digits, the currency's scale, no exponent. */
     public String toPlainString() {
         return amount.toPlainString();

@@ -1,5 +1,7 @@
 package io.github.technoflask.flowpay.contracts.activities.wallet;
 
+import java.util.Objects;
+
 /**
  * Result of {@code CancelFunding} v1: the Funding's status once the call is done. Only a PENDING
  * Funding is cancelled; one that had already settled keeps its status, which is returned instead.
@@ -11,6 +13,10 @@ package io.github.technoflask.flowpay.contracts.activities.wallet;
  *     moved; nothing to do.
  */
 public record CancelFundingResult(Outcome outcome) {
+
+    public CancelFundingResult {
+        Objects.requireNonNull(outcome, "outcome");
+    }
 
     public enum Outcome {
         CANCELLED,

@@ -2218,6 +2218,49 @@ You set the baseline in `activity` to `wallet` and asked Claude to sweep the las
 
 **Not changed, routed:** the Handle-existence oracle (404 on an unknown Handle) is the trade-off already decided in `TransferChecks`; a per-customer rate limit on `POST /v1/transfers` goes to the gateway.
 
+## S-39. Walkthrough: payment-service (2026-12-07)
+
+payment-service package by package, smallest first (your rule): root → `stripe` → `reconciliation` → `dispute` → `topup`. `topup` comes last and holds S-30 (R1–R3), and the wallet review's open item: payment's Top-up isn't told when ops cancels a stale Funding (S-38.34). Tests and docs skipped (you).
+
+### Root package
+
+Earlier decisions, applied:
+- **P-1 (S-37.1)** `PaymentConstraints` (every feature's tables, and the outbox) moves to a service-level `io…payment.persistence`.
+- **P-2 (S-37.21, W-6)** jOOQ converters (`timestamptz` → `Instant`, `currency`, the enum columns) apply to each repository as its package comes up.
+- `PaymentOps` stays at the root, as `WalletOps` and `ReportingAdmin` do.
+- The decision-log ids in `PaymentConstraints`' comments go with the main-wide id cleanup, not this batch.
+
+**S-39.1 The service's `package-info` names all three jobs:** top-ups (a Temporal saga per top-up, funding the Wallet through wallet's activities), disputes (Stripe's dispute webhooks, holding and settling money through wallet), and the nightly reconciliation against Stripe's statement.
+- Why: it described only top-ups; a reader would miss two-thirds of the service.
+- Who: you.
+
+### `stripe`
+
+Earlier decisions, applied:
+- **P-3 (Lombok)** `StripeCalls` and `StripeWebhooks` take `@NoArgsConstructor(access = PRIVATE)` instead of hand-written private constructors.
+
+At your request this segment went one file at a time, starting from the whole flow (top-up, refund, dispute, nightly check). The package only translates between Stripe and us; the decisions live in the features.
+
+Kept (you): `StripePaymentGateway` as it is: thin SDK calls. That covers the `StripeCall` wrapper, a `Supplier` that may throw the SDK's checked `StripeException`, so the never-retry/retry rule is written once rather than in ten `try/catch`es. It also covers `refund`'s two refusals read as answers ("already refunded" → adopt it; "charge disputed" → `ChargeDisputedException`, I-23.4).
+
+**S-39.2 A `payment_intent.*` webhook whose object isn't a PaymentIntent alerts and answers 200,** instead of the unchecked cast in `StripePaymentEvents` (`instanceof` check). The same goes for the dispute endpoint, where a dispute type without a Dispute today falls quietly into `OtherEvent`.
+- Why: the cast would throw, answer 500, and Stripe would resend for three days, failing each time. Quietly ignoring it would hide it. No money is lost either way: when the payment window ends the workflow asks Stripe itself (the cancel answers "already succeeded").
+- Rejected: crash as now; ignore as `OtherEvent`.
+- Who: you (`instanceof`, alert); Claude (the dispute side, the same rule).
+
+Reviewed, no change (you): `StripeDisputeEvents.status`, Stripe's ten dispute statuses folded into our five (S-22.6), an unknown one null for a human; `StripeDisputeProvider`.
+
+**S-39.3 A refund in `requires_action` is PENDING everywhere;** I-23.4's "a broken invariant" is amended. `StripePaymentGateway.refundOf` stops throwing on it and agrees with `StripeStatement.refundStatus`; the webhook side already waits for an outcome.
+- Why (you): `requires_action` means the Customer has something to do, not us, so it is waiting, not broken. The two files disagreed; card refunds never reach it, so it costs nothing today.
+- Rejected: an error in both (the nightly check would fail on it); leave them different.
+- Who: you.
+
+**S-39.4 `stripe` splits by the feature each class serves:** `stripe.topup` (`StripePaymentGateway`, `StripePaymentEvents`), `stripe.dispute` (`StripeDisputeEvents`, `StripeDisputeProvider`), `stripe.reconciliation` (`StripeStatement`); `StripeCalls`, `StripeWebhooks`, `StripeConfiguration`, `StripeProperties` stay at the `stripe` root.
+- Why (you): ten files for three features side by side; each feature's adapter now sits apart.
+- Cost: the shared classes and the methods the sub-packages call become public (today package-private). `StripeStatement` reads the dispute status mapping (`StripeDisputeEvents.status`), so that mapping becomes public, or moves to the root; Claude's call at build time.
+- Rejected: keep it flat.
+- Who: you.
+
 ---
 
 
@@ -3784,3 +3827,4 @@ Verification so far:
 - 2026-12-07: S-38 sweep of `funding`, `dispute`, `transfer` by Claude against the baseline (S-38.22 to S-38.33): protocols for ActivitySources, limit ports, `FindLimitTier`, `FindFunding`; `outbox` and `policy` role packages; R7 adapter fix; cancelled replay; sender status before the maximum. Then yours: R6 alert + admin cancel (S-38.34), three migrations (S-38.35), `ActivityPaging` to `activity/protocol` (S-38.36). Not built yet.
 - 2026-12-07: S-37.14 decided (compact constructors on every contract record); S-38.34 corrected to ops (0.41). Wallet batch built on `m4/wallet-walkthrough`: I-41.
 - 2026-12-07: I-41 review: standards and spec review of the wallet batch, fixes in 8b05903.
+- 2026-12-08: walkthrough, payment-service started (smallest package first). S-39 added with the root package (P-1, P-2, the package-info names all three jobs, S-39.1) and `stripe` (P-3, a webhook object of the wrong type alerts, S-39.2; `requires_action` refunds are pending, S-39.3; split by feature, S-39.4). Not built yet.

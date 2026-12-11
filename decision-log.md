@@ -2261,6 +2261,14 @@ Reviewed, no change (you): `StripeDisputeEvents.status`, Stripe's ten dispute st
 - Rejected: keep it flat.
 - Who: you.
 
+### reconciliation
+
+**S-39.5 A failed day's run retries as a whole, with backoff, before a human is paged.** The day's child workflow (`ReconciliationWorkflow`) gets a Temporal retry policy: 4 attempts, 30 min → 1 h → 2 h apart, each attempt keeping its own 2 h of step retries (`GIVE_UP_AFTER`); about 8–10 h in all. `ReconciliationAlerts.failed` fires only on the last attempt (`Workflow.getInfo().getAttempt()`), so a failure that heals itself pages no one. A rerun starts the day from scratch: findings are keyed, so repeating pages is harmless, and nothing resumes from a cursor. A day still retrying when the next night starts is left to that run, as today.
+- Why (you): our own systems can fail; today a day whose second look also fails is never checked again on its own, and the dead man's switch doesn't see it (later days keep finishing).
+- How: Temporal counts attempts; `reconciliation_run`'s finish time stays the record of a good run. No new table, no "find failed runs" query.
+- Rejected: two alerts then a human reruns by hand (today); a separate sweep of unfinished runs (a second retry mechanism next to Temporal's).
+- Who: you (backoff, then a human after N); numbers by Claude, accepted.
+
 ---
 
 

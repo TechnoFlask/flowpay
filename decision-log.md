@@ -2274,6 +2274,13 @@ Reviewed, no change (you): `StripeDisputeEvents.status`, Stripe's ten dispute st
 - Rejected: `ONE_ATTEMPT` of 10 min (a hung page noticed later); activity heartbeats per record (Temporal code inside the use case).
 - Who: you.
 
+**S-39.7 Us → Stripe checks the Top-ups created *or changed* that day,** not only created. `TopUpRecords.createdBetween` becomes a keyset page of Top-ups whose `created_at` or `updated_at` falls in the day, ordered by id; a new migration indexes `top_up.updated_at` (V1–V10 untouched). Disputes get the same (`openedBetween` → opened or changed that day, on `dispute.updated_at`): a dispute's status moves weeks after it opens, often with no money line at Stripe.
+- Why (you): a Top-up our side moves late (a refund retried from REFUND_NEEDS_ATTENTION, an ops REFUNDED_MANUALLY, or a bug) with no matching movement at Stripe was never looked at again: Stripe → us sees only money that moved; us → Stripe saw a record only on its creation day's two looks.
+- Cost: an index on `updated_at`; a Top-up changed on a later day is checked again that day (a finding is keyed by the day it was found, so it may show under the later day too).
+- Rejected: created only (today).
+- Who: you (top-ups); the dispute extension is Claude's, same rule.
+- Build check: every state move must stamp `updated_at` (the guarded `UPDATE` in each repository).
+
 ---
 
 

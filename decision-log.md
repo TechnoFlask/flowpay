@@ -2281,6 +2281,11 @@ Reviewed, no change (you): `StripeDisputeEvents.status`, Stripe's ten dispute st
 - Who: you (top-ups); the dispute extension is Claude's, same rule.
 - Build check: every state move must stamp `updated_at` (the guarded `UPDATE` in each repository).
 
+**S-39.8 A Stripe refund on a Top-up in REFUND_NEEDS_ATTENTION stays a mismatch** (`Expected.refund` → NONE, unchanged). Its comment "never made one" is wrong and is rewritten: the state is also entered from REFUNDING (S-21.14), where Stripe may have made the refund before the step recording it broke.
+- Why (you): the human holding it may be about to settle by hand (REFUNDED_MANUALLY); a refund Stripe already made would pay the Customer twice. The alarm tells them first.
+- Rejected: MAY_ARRIVE ("in progress", no alarm).
+- Who: you.
+
 ---
 
 

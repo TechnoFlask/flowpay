@@ -2269,6 +2269,11 @@ Reviewed, no change (you): `StripeDisputeEvents.status`, Stripe's ten dispute st
 - Rejected: two alerts then a human reruns by hand (today); a separate sweep of unfinished runs (a second retry mechanism next to Temporal's).
 - Who: you (backoff, then a human after N); numbers by Claude, accepted.
 
+**S-39.6 A page of our records is 10, not 25** (`ReconcileDay.RECORDS_PAGE`), so one attempt fits its time limit even when Stripe is slow: at most 20 calls × 8 s read timeout ≈ 2.7 min, inside `ONE_ATTEMPT` (5 min). At 25 records the worst case (50 calls ≈ 6.7 min) overran it, so a slow-but-working Stripe would kill every attempt and fail the day.
+- Cost: more, smaller steps per day; nothing for a nightly job.
+- Rejected: `ONE_ATTEMPT` of 10 min (a hung page noticed later); activity heartbeats per record (Temporal code inside the use case).
+- Who: you.
+
 ---
 
 

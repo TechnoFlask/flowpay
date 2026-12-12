@@ -2286,6 +2286,10 @@ Reviewed, no change (you): `StripeDisputeEvents.status`, Stripe's ten dispute st
 - Rejected: MAY_ARRIVE ("in progress", no alarm).
 - Who: you.
 
+**Kept (you):** the rules stay split by direction (`StatementLineCheck` Stripe → us, `RecordCheck` us → Stripe), each covering Top-ups and Disputes. Regrouping by record (`TopUpCheck`, `DisputeCheck`) was offered and declined: "not a big piece of logic".
+
+**Not walked (you, 2026-12-12):** the rest of `reconciliation` (`RecordCheck`, the remaining small domain types, `ReconciliationRepository`, `ReconciliationAlerts`, the activities) and the whole `dispute` package. The two directions were the last thing needed; the walkthrough goes on to `topup`. Only the rules already decided (P-1, P-2, Lombok, `usecase` holds only use cases) apply to them at build.
+
 ---
 
 

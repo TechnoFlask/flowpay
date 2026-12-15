@@ -2290,6 +2290,15 @@ Reviewed, no change (you): `StripeDisputeEvents.status`, Stripe's ten dispute st
 
 **Not walked (you, 2026-12-12):** the rest of `reconciliation` (`RecordCheck`, the remaining small domain types, `ReconciliationRepository`, `ReconciliationAlerts`, the activities) and the whole `dispute` package. The two directions were the last thing needed; the walkthrough goes on to `topup`. Only the rules already decided (P-1, P-2, Lombok, `usecase` holds only use cases) apply to them at build.
 
+### topup
+
+Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the saga skeleton first, then its helpers in story order (`PaymentSettlement` → `FundingRelease` → `RefundCompensation` → `RefundAttention`). The stale-Funding item (S-38.34) is asked after them.
+
+**S-39.9 A payment still processing re-alerts every 24 h, like the other stuck waits.** `PaymentSettlement` alerted once, after `StatusPolling`'s 10th check (about 5 h in), then checked hourly in silence for ever. It now alerts again every `RefundAttention.REMINDER` (24 h) while Stripe still says processing, as `FundingRelease` and `RefundAttention` already do. Checking goes on unchanged.
+- Why (you): one rule for every wait that may never end; a payment silent after its one alert is a charge nobody watches.
+- Rejected: the single alert.
+- Who: you.
+
 ---
 
 

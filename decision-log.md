@@ -2331,6 +2331,12 @@ Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the 
 - Build check (Claude): a real reset test against a running Temporal, including a run reset while the payment window's timer is pending (a forum report says a reset can hang on pending timers).
 - Who: you, from Claude's comparison.
 
+**S-39.14 A late webhook agrees with the row if the row's state is the event's own state or one that can follow it in the state diagram.** `HandlePaymentEvent` judged a webhook that arrives after the workflow closed against short lists (payment succeeded → PAID, FUNDED; refund succeeded → REFUNDED), so a late "payment succeeded" on a Top-up that closed REFUNDED, or a late "refund succeeded" on one that later became REFUND_FAILED, alerted "contradicts" though nothing was wrong. Stripe retries undelivered webhooks for up to 3 days and doesn't promise order, so these happen.
+- Shape (Claude): each event names its state (payment succeeded → PAID, cancelled → CANCELLED, refund succeeded → REFUNDED, refund failed → REFUND_FAILED); a new `TopUpState.isAtOrAfter(TopUpState)` walks the existing transition table (`next()`), so the diagram stays the one source of truth. The four `AGREES_WITH_*` sets go. The refund checks still require the event's `re_` to be the row's.
+- Correction (Claude): not "less than" in a line but "reachable" in a graph: FUNDED and REFUNDED both follow PAID, neither follows the other, so a late "refund succeeded" on a FUNDED row still alerts, rightly.
+- Why (you): states come in levels; a later state already contains the earlier news.
+- Who: you.
+
 ---
 
 

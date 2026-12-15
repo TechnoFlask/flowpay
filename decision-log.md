@@ -2307,6 +2307,13 @@ Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the 
 - Who: you, after Claude's recommendation.
 - Build note (Claude): the reorder changes the workflow's command order, which a running history would replay as non-deterministic. No environment runs top-up workflows yet (deploy comes after the gateway), so no `Workflow.getVersion` guard is added; the old #53 guard stays as it is.
 
+**S-39.11 The workflow's 30-day watch for a late refund failure is dropped** (amends S-21.6). The workflow ends at REFUNDED once the saga is done. A refund that fails later (up to 30 days, Stripe) is recorded by the webhook on the closed workflow, which already moves REFUNDED → REFUND_FAILED (S-21.10; now from day 0, not after day 30), and a lost webhook is flagged by reconciliation (`Expected.refundFailure(REFUNDED)` = MAY_ARRIVE: in flight on the first look, a mismatch on the second).
+- Why (you): webhook and reconciliation are enough; the watch was a third net for the same case.
+- Cost: a lost `refund.failed` leaves the row REFUNDED until a human acts on the reconciliation finding (up to two nights), instead of the workflow's last look at day 30.
+- Rejected: keeping the watch.
+- Who: you.
+- Build (Claude): remove `watchForLateFailure`, `LATE_FAILURE_WINDOW` and the `succeeded` field; rewrite the comments that mention the watch (`Expected`, `HandlePaymentEvent`, `TopUpWorkflow`, `TopUpState`) and the refund workflow tests. One gap to close: a `refund.failed` that arrives while the workflow is still open after the refund (e.g. a release still retrying) is a signal into `RefundNews` that nobody reads. So before the workflow ends, a failure already heard for the succeeded refund is recorded (`refundFailedAfterSuccess`, kept for this) with its alert. No wait, just a check of what was heard.
+
 ---
 
 

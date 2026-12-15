@@ -2298,6 +2298,14 @@ Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the 
 - Why (you): one rule for every wait that may never end; a payment silent after its one alert is a charge nobody watches.
 - Rejected: the single alert.
 - Who: you.
+- Also applied (Claude, by the same rule): a refund still pending in `RefundCompensation.awaitOutcome` had the same single alert after the 10th check; it re-alerts every 24 h too.
+
+**S-39.10 On the cancel and fail paths, the Top-up row moves first and the Funding is released after.** In `run()`, `topUps.cancel(id)` / `topUps.fail(id)` come before `saga.compensate()`. A release stuck for days (`FundingRelease`'s alert loop) otherwise left the row at AWAITING_PAYMENT though Stripe's payment was already cancelled, inviting a payment that can no longer be made. The Top-up's state describes the payment; the reservation is the Funding's, which stays PENDING until released and is watched by the stale-Funding alert (S-38.34). The refund path is unchanged: `RefundCompensation` moves the row itself.
+- Why: on these paths nothing was charged, so CANCELLED / FAILED is true the moment Stripe answers; a stuck release costs only limit headroom, already alerted.
+- Cost: while a release is stuck, a new top-up may be refused on the limit while the old one reads CANCELLED.
+- Rejected: keeping the order (your first concern: the customer might read CANCELLED as "restored"; answered by the two rows describing different things).
+- Who: you, after Claude's recommendation.
+- Build note (Claude): the reorder changes the workflow's command order, which a running history would replay as non-deterministic. No environment runs top-up workflows yet (deploy comes after the gateway), so no `Workflow.getVersion` guard is added; the old #53 guard stays as it is.
 
 ---
 

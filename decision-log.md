@@ -2322,6 +2322,15 @@ Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the 
 - Cost: one more Stripe call per manual settlement, and one new port method.
 - Who: you; shape Claude's.
 
+**S-39.13 A Top-up whose workflow died is recovered with Temporal's Reset, from an ops `recover` button** (closes the wallet review's open item: payment's Top-up isn't told of an ops stale-Funding cancel, S-38.34). A workflow dies only when terminated by hand, failed by a bug, or with Temporal's database lost; a crash or an outage only pauses it. It leaves its Funding PENDING and its Top-up stuck: CREATED (nothing at Stripe), AWAITING_PAYMENT (a payment still open: the Customer could pay with nobody listening) or PAID (charged, the Wallet never funded).
+- Shape: `POST /v1/ops/top-ups/{id}/recover` (ops only, like refund-retry and manual-settlement) → a `RecoverTopUp` use case → `TopUpSaga.recover(id)` → Temporal's ResetWorkflowExecution on the Top-up's workflow id, to its last completed workflow task, signals reapplied (the default). The new run replays the history without calling Stripe or wallet again, then carries on with the current code: the window's cancel for an unpaid one, FundWallet for a paid one, and the saga's normal undo if a step says no. Only a run that closed failed, terminated or timed out is reset; running or completed → 409.
+- Runbook: a bug-killed run is reset only after the fix is deployed. The stale-Funding alert points ops to `recover`; wallet's cancel button stays a last resort (pressed first, a recovered PAID run is declined by wallet and refunds instead of funding: nobody is harmed).
+- Why (you): a native feature that fixes any half-done workflow with no new saga logic.
+- Not covered (known gap): Temporal's database lost. No history means nothing to reset; reconciliation flags the affected Top-ups and ops settles them by hand.
+- Rejected: a separate cleanup workflow that only undoes (your first proposal; it would refund a Customer who paid to top up); our own "resume from the row's state" entry into `run()` (covers a lost database too, but new saga logic and tests for a disaster case).
+- Build check (Claude): a real reset test against a running Temporal, including a run reset while the payment window's timer is pending (a forum report says a reset can hang on pending timers).
+- Who: you, from Claude's comparison.
+
 ---
 
 

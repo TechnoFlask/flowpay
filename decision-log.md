@@ -2314,6 +2314,14 @@ Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the 
 - Who: you.
 - Build (Claude): remove `watchForLateFailure`, `LATE_FAILURE_WINDOW` and the `succeeded` field; rewrite the comments that mention the watch (`Expected`, `HandlePaymentEvent`, `TopUpWorkflow`, `TopUpState`) and the refund workflow tests. One gap to close: a `refund.failed` that arrives while the workflow is still open after the refund (e.g. a release still retrying) is a signal into `RefundNews` that nobody reads. So before the workflow ends, a failure already heard for the succeeded refund is recorded (`refundFailedAfterSuccess`, kept for this) with its alert. No wait, just a check of what was heard.
 
+**S-39.12 Manual settlement checks Stripe for a refund first, so nobody pays twice.** A refund can break after Stripe has made it (S-39.8); an operator who then pays by bank transfer and presses manual-settlement pays the Customer twice, and reconciliation can't tell (`Expected.refund(REFUNDED_MANUALLY)` = YES, since a settled Top-up may carry a failed Stripe refund).
+- Shape (Claude): `SettleTopUpManually` asks Stripe, before either path (held refund or REFUND_FAILED), for the refunds on the Top-up's PaymentIntent: a new port method `PaymentGateway.refunds(paymentIntentId)` (Stripe's refund list, filtered by `payment_intent`). Any refund SUCCEEDED or PENDING → 409 with its `re_` id, the row untouched: for a held refund "use refund-retry, which adopts it"; for REFUND_FAILED (a refund made in Stripe's dashboard after the failure) the operator records it by hand. Only none, or only failed/cancelled ones, lets the settlement go on. Done in the use case, not the workflow: a held workflow changes nothing while it waits, so the check can't go stale before the Update lands. Stripe unreachable → 503, never a settlement unchecked.
+- The ops alert's text adds "check Stripe first".
+- Why (you): the same rule as S-39.8: nobody pays twice.
+- Rejected: adopting a found refund as REFUNDED from the manual button (the operator asked for something else; retry already does that); trusting the operator alone.
+- Cost: one more Stripe call per manual settlement, and one new port method.
+- Who: you; shape Claude's.
+
 ---
 
 

@@ -2328,7 +2328,8 @@ Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the 
 - Why (you): a native feature that fixes any half-done workflow with no new saga logic.
 - Not covered (known gap): Temporal's database lost. No history means nothing to reset; reconciliation flags the affected Top-ups and ops settles them by hand.
 - Rejected: a separate cleanup workflow that only undoes (your first proposal; it would refund a Customer who paid to top up); our own "resume from the row's state" entry into `run()` (covers a lost database too, but new saga logic and tests for a disaster case).
-- Build check (Claude): a real reset test against a running Temporal, including a run reset while the payment window's timer is pending (a forum report says a reset can hang on pending timers).
+- Correction (Claude, 2026-12-24): "to its last completed workflow task" is right only for a terminated or timed-out run. A run failed by a step that broke has that step's failure in its history before that point, so the new run would replay the failure and die again. For a failed run, reset to the workflow task that scheduled the broken activity (the `workflowTaskCompletedEventId` on its ActivityTaskScheduled event), so the step is called again. Safe: every step is idempotent.
+- Build check (Claude): a real reset test against a running Temporal, including a run failed by a broken step (the step must be called again) and a run reset while the payment window's timer is pending (a forum report says a reset can hang on pending timers).
 - Who: you, from Claude's comparison.
 
 **S-39.14 A late webhook agrees with the row if the row's state is the event's own state or one that can follow it in the state diagram.** `HandlePaymentEvent` judged a webhook that arrives after the workflow closed against short lists (payment succeeded → PAID, FUNDED; refund succeeded → REFUNDED), so a late "payment succeeded" on a Top-up that closed REFUNDED, or a late "refund succeeded" on one that later became REFUND_FAILED, alerted "contradicts" though nothing was wrong. Stripe retries undelivered webhooks for up to 3 days and doesn't promise order, so these happen.
@@ -2336,6 +2337,13 @@ Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the 
 - Correction (Claude): not "less than" in a line but "reachable" in a graph: FUNDED and REFUNDED both follow PAID, neither follows the other, so a late "refund succeeded" on a FUNDED row still alerts, rightly.
 - Why (you): states come in levels; a later state already contains the earlier news.
 - Who: you.
+
+**S-39.15 A Top-up workflow that dies on a broken step alerts at once.** A step failing non-retryably where nothing holds it (e.g. `topUps.paid` finding the row in a state it didn't expect) fails the workflow with only a WARN. The first alarm was the stale-Funding alert, up to an hour later, with the card possibly charged.
+- Shape (Claude): one catch around the body of `run()`: on an `ActivityFailure`, log an ALERT with the Top-up id, the step and its cause, and "fix the cause, then `recover`" (S-39.13), then rethrow so the workflow still fails. It covers every such step, not only state conflicts. Steps that already hold or compensate (the refund; S-30.1, S-30.2) never reach it.
+- Not covered: a run terminated by hand, since no workflow code runs then. The stale-Funding alert stays as the net for that.
+- Runbook: for a state conflict, the row is put right before `recover`; otherwise the step breaks again and alerts again.
+- Why (you): it is an inconsistency, so a human should know immediately.
+- Who: you (alert at once); Claude (where).
 
 ---
 

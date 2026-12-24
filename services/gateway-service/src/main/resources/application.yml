@@ -35,6 +35,16 @@ flowpay:
   gateway:
     # Logged out this long after entering the password, however active.
     longest-login: 1h
+    # How many at once, and how many more trickle back over the next minute.
+    requests-per-minute:
+      # Per Customer.
+      transfers: 10
+      top-ups: 5
+      other-writes: 30
+      reads: 120
+      # Per network address: no login yet, or a token we refused.
+      without-login: 20
+      stripe-webhooks: 300
     keycloak:
       # What the browser sees, and the issuer in every token.
       public-url: ${spring.security.oauth2.resourceserver.jwt.issuer-uri}
@@ -55,6 +65,9 @@ server:
         secure: false
 flowpay:
   gateway:
+    requests-per-minute:
+      # Bruno's money folder sends 11 as one Customer within seconds.
+      transfers: 30
     keycloak:
       client-secret: ${GATEWAY_CLIENT_SECRET:gateway_client}
     services:

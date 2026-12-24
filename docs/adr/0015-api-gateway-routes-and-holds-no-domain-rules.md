@@ -15,7 +15,30 @@ A browser never holds a token. It logs in through the gateway, which is Keycloak
 - **No session** is a 401, never a redirect. If Keycloak refuses to refresh a token, the session ends: 401. If Keycloak doesn't answer, the session stays: 503 `TEMPORARILY_UNAVAILABLE`.
 - **CSRF:** a write in a session needs the `XSRF-TOKEN` cookie's value in an `X-XSRF-TOKEN` header, or it is a 403. Another site can make a browser send our cookies, but can't read them to fill in the header.
 
+## Rate limits
+
+Over a limit is a 429 `TOO_MANY_REQUESTS` with `Retry-After`, and nothing is forwarded. Each limit is a token bucket holding one minute's requests and refilling evenly: a burst is fine, but can't be kept up.
+
+| Requests | Counted by | Per minute |
+|---|---|---|
+| `POST /v1/transfers` | Customer | 10 |
+| `POST /v1/top-ups` | Customer | 5 |
+| Other writes | Customer | 30 |
+| Reads | Customer | 120 |
+| Without a login, login attempts included | Address | 20 |
+| Stripe's webhooks | Address | 300 |
+
+- **By Customer** only once the token or session has been checked. An id read before that could be made up. A Customer's sessions and tokens share one count.
+- **By address**, before Spring Security, because it answers a login start or a missing login itself. A logged-in browser is never held to its address's limit, since many people can share one. A caller with an `Authorization` header is counted there only when the token is refused, but once the address is over the limit, that covers good tokens too.
+- The address is the connection's own, never `X-Forwarded-For`, which anyone can write. An IPv6 address counts as its first 64 bits.
+- Password guesses never reach the gateway: they are typed on Keycloak's page. Keycloak locks the account instead (`infra/README.md`).
+
 ## Considered Options
+
+- **A fixed window that resets each minute**: rejected. Two full bursts fit around the reset.
+- **Counting by address and port**: rejected. The port changes with each connection, so reconnecting would bring a fresh limit.
+- **Counters in Redis**: rejected, like the sessions. A restart refills every bucket.
+- **The gateway library's own rate limiter**: rejected. It sees only requests that are forwarded, so no login attempts and no refused ones.
 
 - **Tokens in the browser (`localStorage`, or JavaScript memory)**: rejected. Any script injected into the page could take them and use them elsewhere. With a session cookie it can act only from that page, while it is open.
 - **Sessions in Redis**: rejected. One gateway runs on one server. The cost is that a restart logs everyone out.

@@ -21,7 +21,7 @@ class BrowserLoginTest extends GatewayTest {
     private static final String TRANSFERS = "/api/v1/transfers";
     private static final String SETTLE = "/api/v1/ops/top-ups/42/manual-settlement";
 
-    private static final StandInKeycloak keycloak = new StandInKeycloak(tokens);
+    private static final StandInKeycloak keycloak = StandInKeycloak.on(tokens);
 
     @LocalServerPort private int port;
 

@@ -91,6 +91,8 @@ Seeded users:
 | `ops@flowpay.local` | `ops` | `ops` |
 | `admin@flowpay.local` | `admin` | `admin` |
 
+Five wrong passwords in a row lock an account for a minute, and so does each further one; every five more add a minute, up to 15. Two within a second lock it at once. The login page answers as for a wrong password, even to the right one, and logins that already exist go on. The lock ends by itself, because anyone who knows an email can cause it. To end one early: admin console, Users, the user, turn off **Temporarily locked**.
+
 Bruno: OAuth 2.0, Authorization Code with PKCE (SHA-256), client `flowpay-bruno` (public, no secret),
 callback URL `https://oauth.usebruno.com/callback`, authorization URL
 `http://localhost:9080/realms/flowpay/protocol/openid-connect/auth`, token URL

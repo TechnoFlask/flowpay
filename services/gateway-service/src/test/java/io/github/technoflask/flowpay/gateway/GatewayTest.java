@@ -28,7 +28,9 @@ import org.springframework.test.web.servlet.client.RestTestClient;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "spring.http.clients.read-timeout=1s",
-            "flowpay.gateway.keycloak.client-secret=test-secret"
+            "flowpay.gateway.keycloak.client-secret=test-secret",
+            // Every test comes from this machine's one address. The limits have tests of their own.
+            "flowpay.gateway.requests-per-minute.without-login=10000"
         })
 public abstract class GatewayTest {
 

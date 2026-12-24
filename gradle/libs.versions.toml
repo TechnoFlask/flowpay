@@ -11,6 +11,8 @@ opentelemetry-logback-appender = "2.28.1-alpha"
 archunit = "1.5.1"
 # Not managed by Boot. kyc-service's Spring Boot 4 starter, configured under resilience4j.*.
 resilience4j = "2.4.0"
+# Not managed by Boot. The gateway's rate limits.
+bucket4j = "8.23.0"
 # Not managed by Boot. kyc-service's evidence encryption and PAN fingerprint.
 tink = "1.24.0"
 # Not managed by Boot. Nullness annotations: @NullMarked packages, @Nullable exceptions.
@@ -32,6 +34,7 @@ spring-cloud-bom = { module = "org.springframework.cloud:spring-cloud-dependenci
 opentelemetry-logback-appender = { module = "io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0", version.ref = "opentelemetry-logback-appender" }
 archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
 resilience4j-spring-boot = { module = "io.github.resilience4j:resilience4j-spring-boot4", version.ref = "resilience4j" }
+bucket4j = { module = "com.bucket4j:bucket4j_jdk17-core", version.ref = "bucket4j" }
 tink = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }

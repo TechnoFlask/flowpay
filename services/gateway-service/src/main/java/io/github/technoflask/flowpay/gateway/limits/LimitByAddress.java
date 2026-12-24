@@ -1,0 +1,92 @@
+package io.github.technoflask.flowpay.gateway.limits;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.time.Duration;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+
+/**
+ * Limits callers we can't name yet, by their network address. Runs before Spring Security, which
+ * answers a login start or a missing login itself, so nothing after it would see those requests.
+ * After the request log, so refusals are logged.
+ *
+ * <ul>
+ *   <li>Stripe's webhooks have their own count. A stranger's fakes use up only the stranger's.
+ *   <li>A browser that is logged in passes, whatever its address has used up: many people can share
+ *       one. {@link LimitByCustomer} counts it.
+ *   <li>A caller with an {@code Authorization} header is counted only when the token was refused,
+ *       because only checking it tells. Once an address is over, its tokens aren't checked at all.
+ *   <li>Everyone else is counted: login attempts, and calls without a login.
+ * </ul>
+ */
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
+@RequiredArgsConstructor
+class LimitByAddress extends OncePerRequestFilter {
+
+    /** Asked for by Docker, every few seconds. */
+    private static final RequestMatcher HEALTH = path("/actuator/health/**");
+
+    private static final RequestMatcher WEBHOOKS = path("/webhooks/**");
+
+    private final HttpSessionSecurityContextRepository sessions =
+            new HttpSessionSecurityContextRepository();
+
+    private final RequestCounts counts;
+    private final HandlerExceptionResolver handlerExceptionResolver;
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return HEALTH.matches(request);
+    }
+
+    @Override
+    protected void doFilterInternal(
+            HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String address = CallerAddress.of(request);
+        if (WEBHOOKS.matches(request)) {
+            goOnUnless(counts.count(Limit.STRIPE_WEBHOOKS, address), request, response, chain);
+        } else if (request.getHeader(HttpHeaders.AUTHORIZATION) != null) {
+            goOnUnless(counts.waitFor(Limit.WITHOUT_LOGIN, address), request, response, chain);
+            if (response.getStatus() == HttpStatus.UNAUTHORIZED.value()) {
+                counts.count(Limit.WITHOUT_LOGIN, address);
+            }
+        } else if (sessions.containsContext(request)) {
+            chain.doFilter(request, response);
+        } else {
+            goOnUnless(counts.count(Limit.WITHOUT_LOGIN, address), request, response, chain);
+        }
+    }
+
+    private void goOnUnless(
+            Duration wait,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            FilterChain chain)
+            throws ServletException, IOException {
+        if (wait.isPositive()) {
+            handlerExceptionResolver.resolveException(
+                    request, response, null, new TooManyRequestsException(wait));
+        } else {
+            chain.doFilter(request, response);
+        }
+    }
+
+    private static RequestMatcher path(String pattern) {
+        return PathPatternRequestMatcher.withDefaults().matcher(pattern);
+    }
+}

@@ -61,7 +61,14 @@ final class StandInKeycloak {
 
     volatile Duration passwordEnteredAgo = Duration.ZERO;
 
-    StandInKeycloak(TestTokens tokens) {
+    private static final Map<TestTokens, StandInKeycloak> STARTED = new ConcurrentHashMap<>();
+
+    /** One per realm: a path can be served only once, and every test class shares the realm. */
+    static StandInKeycloak on(TestTokens tokens) {
+        return STARTED.computeIfAbsent(tokens, StandInKeycloak::new);
+    }
+
+    private StandInKeycloak(TestTokens tokens) {
         this.tokens = tokens;
         tokens.serve("/protocol/openid-connect/auth", this::loginPage);
         tokens.serve("/protocol/openid-connect/token", this::token);

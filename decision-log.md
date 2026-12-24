@@ -69,7 +69,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.39 | S-29.6: "the primary key is the dedup, so no separate inbox table" | `libs/platform`'s `EventDispatcher`, which reporting needs for skipping, the DLT and validation, records every event in the `inbox` table | **Fixed** (you, 2026-11-26): S-29.6 amended; reporting keeps the inbox, the PKs stay as a second guard. Issue #67's body updated. |
 | 0.40 | Issue #66 AC: "`docker compose up` starts reporting-service with its migrations applied" | `infra/compose.yaml` runs no service, only infrastructure and the `migrate-*` jobs; services run with `bootRun` (local) or in `e2e/compose.e2e.yaml`. `up` applies reporting's migrations (`migrate-reporting`) and the service starts with `bootRun`; its e2e container comes with #70 | **Accepted** (Claude, 2026-11-26): same as every other service. Issue text not edited. |
 | 0.41 | S-38.34: "an admin endpoint cancels" a stale Funding | ADR-0010 keeps `admin` read-only; money-state actions are `ops`'s | **Fixed** (you, 2026-12-07): `ops` endpoint; S-38.34 corrected in place. |
-| 0.42 | S-30.4 puts R4 (a dispute on a REFUND_FAILED Top-up) in this fix, but the review listed it as your choice, "settled or wait?", and S-30's "Open" line still names it | Built as settled: the code already had the REFUND_FAILED alert, which waiting made unreachable, and waiting risked paying the Customer twice | **Open**: Claude's call (2026-12-24), for you to confirm. |
+| 0.42 | S-30.4 puts R4 (a dispute on a REFUND_FAILED Top-up) in this fix, but the review listed it as your choice, "settled or wait?", and S-30's "Open" line still names it | Built as settled: the code already had the REFUND_FAILED alert, which waiting made unreachable, and waiting risked paying the Customer twice | **Accepted** (Claude, 2026-12-24): stays as built. Disputes are frozen as a side feature (you, 2026-12-24). |
 
 ---
 
@@ -138,6 +138,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Src: ADR-0011.
 
 **S-2.5 Failed events: retry in place (blocking), then a dead-letter topic.** Re-drive from the DLT by hand.
+- Amended 2026-12-24 (you, telling the outbox/inbox story): **every dead letter alerts.** Someone (an engineer, later perhaps an AI agent) then investigates. Claude's addition: a human approves the re-drive, since it changes real data. Until now nothing told anyone, and the DLT forgets after 7 days. Built as I-4.7.
 - Why blocking: it keeps per-key order.
 - Rejected: non-blocking retry topics (`@RetryableTopic`), because they reorder events.
 - Cost: head-of-line blocking. One failing record stalls its partition while it retries.
@@ -2500,6 +2501,13 @@ Applied to `topup.domain` (no new decision):
 - Why: consumers compile against the same record, and contracts have no dependency on the platform.
 - Src: 0.1 fix.
 
+**I-4.7 `DeadLetterAlerts` logs one `ALERT` per dead letter, for every consuming service.** It wraps Spring Kafka's `DeadLetterPublishingRecoverer` in the platform's error handler (S-2.5).
+- It carries the event's id, type and key, the consumer group, the kind of failure, and the original topic, partition and offset.
+- After the publish, not before: if publishing to the DLT fails, the record is delivered again, so nothing was set aside yet.
+- The failure's type only, not its message: a message may hold payload values (ADR-0007). The reason is in the `kafka_dlt-*` headers, which the re-drive's dry run lists.
+- Cost: one alert per event. A database outage dead-letters many events, so it alerts many times; #71 decides whether they should be dead-lettered at all.
+- Who: you (alert on a dead letter), Claude (the mechanism), 2026-12-24. Src: `DeadLetterAlerts`, `EventConsumerTest`.
+
 ## I-5. KYC in code
 
 **I-5.1 Submit is one transaction:** validate → load history → check refusals → insert if none open (ON CONFLICT) → seal evidence → outbox → 201.
@@ -3980,3 +3988,4 @@ Verification so far:
 - 2026-12-08: walkthrough, payment-service started (smallest package first). S-39 added with the root package (P-1, P-2, the package-info names all three jobs, S-39.1) and `stripe` (P-3, a webhook object of the wrong type alerts, S-39.2; `requires_action` refunds are pending, S-39.3; split by feature, S-39.4). Not built yet.
 - 2026-12-24: walkthrough, payment-service complete: `reconciliation` in part (S-39.5 to S-39.8) and `topup` (S-39.9 to S-39.19: daily re-alerts, the row moves before the release, no 30-day refund watch, manual settlement checks Stripe and records who and the reference, `recover` through Temporal's Reset, late webhooks judged by the state diagram, a dying workflow alerts at once, 503 when Temporal is down, the missing-webhook alarm, the won-dispute gap). `dispute` skipped. Not built yet.
 - 2026-12-24: payment batch (S-30, S-39) built, reviewed and pushed on `m4/payment-walkthrough` (cc3aabd): I-42, row 0.42. ADR-0013 amended.
+- 2026-12-24: every dead letter alerts: S-2.5 amended, I-4.7 added, built on `m4/payment-walkthrough`. Row 0.42 closed (stays as built).

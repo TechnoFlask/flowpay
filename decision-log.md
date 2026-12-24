@@ -2367,6 +2367,20 @@ Earlier decisions, applied to `topup.usecase` (no new decision):
 
 Applied to `topup.api` (S-38.31): `TopUpResponse.state` gets an exhaustive switch to wire strings instead of `.name()`.
 
+**S-39.18 A payment found without its webhook is counted, and 3 within an hour raise one alarm: "Stripe's webhooks aren't reaching us".** A wrong signing secret refuses every real webhook with a 400 and only a WARN (a missing one already alerts). Top-ups still go through, but each waits out its 5-minute window until the cancel call answers "already paid", and nobody is told why.
+- Shape (Claude): in `PaymentSettlement`, SUCCEEDED learned from Stripe's answer with no `paymentSucceeded` signal heard → a WARN and a replay-safe counter. The alarm text: check the signing secret and the endpoint in Stripe. One case alone can be innocent (paid in the window's last second), hence 3.
+- Covers every cause: wrong secret, wrong URL, an endpoint disabled at Stripe. A stranger can't trigger it: it takes a real payment at Stripe.
+- Bad signatures stay a WARN: the path is public, so alerting on them would let any stranger set off the alarm. A bad signature never touches a workflow or its timer.
+- Limits: it speaks up only after a few Customers have waited, and it watches the top-up endpoint only (the dispute endpoint has its own secret). The repo has no alert rules yet, so the batch builds the counter; the rule comes with the deploy's monitoring, like S-39.17's.
+- Rejected: our own API key (your idea; Stripe can't send a custom header, a key in the URL ends up in logs, and the signature already is that key, never sent); alerting on bad signatures from Stripe's published IPs (a list to keep current, and it misses webhooks that never arrive).
+- Who: Claude proposed, you agreed.
+
+Applied to `topup.api` (S-35.13, one controller per resource): `ManualSettlementController` and `RefundRetryController` become one `TopUpOpsController`, which also takes S-39.13's `recover`, like `DisputeOpsController`. Paths don't change.
+
+Applied to `topup.domain` (no new decision):
+- S-39.14's `isAtOrAfter` must remember the states it has visited: REFUNDING and REFUND_NEEDS_ATTENTION lead to each other, so a plain walk never ends.
+- `TopUpState`'s constants go in story order (CREATED first): the reversed order was needed only when the table was a constructor argument. Its CANCELLED and FAILED comments stop saying the Funding is already released (S-39.10).
+
 ---
 
 

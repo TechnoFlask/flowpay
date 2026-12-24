@@ -96,6 +96,8 @@ callback URL `https://oauth.usebruno.com/callback`, authorization URL
 `http://localhost:9080/realms/flowpay/protocol/openid-connect/auth`, token URL
 `http://localhost:9080/realms/flowpay/protocol/openid-connect/token`.
 
+Browsers log in through gateway-service, client `flowpay-gateway` (ADR-0015): <http://localhost:8080/oauth2/authorization/keycloak>. Its secret is `GATEWAY_CLIENT_SECRET`, `gateway_client` unless set. Keycloak takes it from `infra/.env` when it imports the realm, and gateway-service from its own environment, so both must have the same value. Its redirect address is `http://localhost:8080`; a deployment needs its own secret and address.
+
 ## Changing setup files
 
 - `postgres/init/` runs only against an empty data volume. After editing it: `docker compose -f infra/compose.yaml down -v`.

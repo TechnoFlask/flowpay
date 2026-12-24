@@ -19,6 +19,27 @@ spring:
 
 server:
   port: 8080
+  servlet:
+    session:
+      # Logged out after this long without a request. Keycloak's own idle limit for this client is
+      # 15 minutes (flowpay-realm.json): it sees the user only when a token is refreshed, which can
+      # be 5 minutes before their last request.
+      timeout: 10m
+      cookie:
+        name: flowpay-session
+        http-only: true
+        secure: true
+        same-site: lax
+
+flowpay:
+  gateway:
+    # Logged out this long after entering the password, however active.
+    longest-login: 1h
+    keycloak:
+      # What the browser sees, and the issuer in every token.
+      public-url: ${spring.security.oauth2.resourceserver.jwt.issuer-uri}
+      # What the gateway itself calls.
+      internal-url: ${flowpay.gateway.keycloak.public-url}
 
 ---
 # Everything running on the host: each service's bootRun port.
@@ -26,8 +47,16 @@ spring:
   config:
     activate:
       on-profile: local
+server:
+  servlet:
+    session:
+      cookie:
+        # Plain http on localhost, where Safari would drop a Secure cookie.
+        secure: false
 flowpay:
   gateway:
+    keycloak:
+      client-secret: ${GATEWAY_CLIENT_SECRET:gateway_client}
     services:
       kyc: http://localhost:8081
       wallet: http://localhost:8082
@@ -43,6 +72,9 @@ spring:
       on-profile: docker
 flowpay:
   gateway:
+    keycloak:
+      internal-url: http://keycloak:8080/realms/flowpay
+      client-secret: ${GATEWAY_CLIENT_SECRET}
     services:
       kyc: http://kyc-service:8081
       wallet: http://wallet-service:8082

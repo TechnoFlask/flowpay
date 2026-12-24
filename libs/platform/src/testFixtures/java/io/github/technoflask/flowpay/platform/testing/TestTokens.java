@@ -12,6 +12,7 @@ import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -35,10 +36,10 @@ public final class TestTokens {
     private static final String REALM_PATH = "/realms/flowpay";
 
     private final ECKey signingKey = generateKey();
+    private final HttpServer server;
     private final String issuer;
 
     public TestTokens() {
-        HttpServer server;
         try {
             server =
                     HttpServer.create(
@@ -63,6 +64,11 @@ public final class TestTokens {
 
     public String issuer() {
         return issuer;
+    }
+
+    /** Adds an endpoint to the stand-in, such as {@code /protocol/openid-connect/token}. */
+    public void serve(String pathInRealm, HttpHandler handler) {
+        server.createContext(REALM_PATH + pathInRealm, handler);
     }
 
     /** A customer's token; {@code customizer} can override any claim. */

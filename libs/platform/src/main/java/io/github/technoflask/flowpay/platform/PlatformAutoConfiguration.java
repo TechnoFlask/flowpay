@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.platform;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
+import io.github.technoflask.flowpay.platform.AccessRules.StaffPath;
 import io.github.technoflask.flowpay.platform.authz.StaffGate;
 import io.github.technoflask.flowpay.platform.authz.StaffRole;
 import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
@@ -40,13 +41,8 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
-import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
-import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
@@ -72,26 +68,10 @@ public class PlatformAutoConfiguration {
     static final String OPEN_TELEMETRY_APPENDER = "OpenTelemetry";
 
     @Bean
-    SecurityFilterChain platformSecurityFilterChain(
-            HttpSecurity http,
+    AccessRules accessRules(
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver,
             ObjectProvider<StaffGate> staffGates,
-            ObjectProvider<ApiPrefix> apiPrefix)
-            throws Exception {
-        // The bearer handlers set the status and the RFC 6750 WWW-Authenticate header but write no
-        // body. The MVC exception resolver then writes it through PlatformExceptionHandler, so
-        // 401 and 403 look like every other problem response.
-        AuthenticationEntryPoint bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
-        AccessDeniedHandler bearerAccessDenied = new BearerTokenAccessDeniedHandler();
-        AuthenticationEntryPoint entryPoint =
-                (request, response, exception) -> {
-                    bearerEntryPoint.commence(request, response, exception);
-                    exceptionResolver.resolveException(request, response, null, exception);
-                };
-        // ADR-0010's outer layer: one rule per staff role gates every endpoint under its prefix
-        // before a controller runs, in every service, so a staff use case that forgot its policy
-        // check is still guarded. A refusal is audited and answered with the service's code for
-        // that role, like the policy's own.
+            ObjectProvider<ApiPrefix> apiPrefix) {
         Map<StaffRole, String> deniedCodes = deniedCodes(staffGates);
         String prefix = apiPrefix.getIfAvailable(() -> ApiPrefix.NONE).value();
         List<StaffPath> staffPaths =
@@ -106,43 +86,20 @@ public class PlatformAutoConfiguration {
                                                 deniedCodes.getOrDefault(
                                                         role, PlatformProblems.ACCESS_DENIED)))
                         .toList();
-        AccessDeniedHandler accessDenied =
-                (request, response, exception) -> {
-                    bearerAccessDenied.handle(request, response, exception);
-                    Exception answered =
-                            staffPaths.stream()
-                                    .filter(path -> path.matcher().matches(request))
-                                    .findFirst()
-                                    .<Exception>map(
-                                            path ->
-                                                    Authorizer.denyStaffPath(
-                                                            path.role(), path.deniedCode()))
-                                    .orElse(exception);
-                    exceptionResolver.resolveException(request, response, null, answered);
-                };
+        return new AccessRules(exceptionResolver, staffPaths);
+    }
 
-        return http.authorizeHttpRequests(
-                        requests -> {
-                            requests.requestMatchers(
-                                            "/actuator/health", "/actuator/health/**", "/error")
-                                    .permitAll();
-                            staffPaths.forEach(
-                                    path ->
-                                            requests.requestMatchers(path.matcher())
-                                                    .hasRole(path.role().role()));
-                            requests.anyRequest().authenticated();
-                        })
-                .oauth2ResourceServer(
+    /** Last in order: it matches every request that no other chain has taken. */
+    @Bean
+    SecurityFilterChain platformSecurityFilterChain(HttpSecurity http, AccessRules accessRules)
+            throws Exception {
+        accessRules.applyTo(http);
+        return http.oauth2ResourceServer(
                         resourceServer ->
                                 resourceServer
                                         .jwt(jwt -> {})
-                                        .authenticationEntryPoint(entryPoint)
-                                        .accessDeniedHandler(accessDenied))
-                .exceptionHandling(
-                        exceptions ->
-                                exceptions
-                                        .authenticationEntryPoint(entryPoint)
-                                        .accessDeniedHandler(accessDenied))
+                                        .authenticationEntryPoint(accessRules.unauthenticated())
+                                        .accessDeniedHandler(accessRules.accessDenied()))
                 .sessionManagement(
                         session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Bearer tokens only, no cookies, so there is nothing for CSRF to protect.
@@ -256,7 +213,4 @@ public class PlatformAutoConfiguration {
             return false;
         }
     }
-
-    /** One staff role's edge rule: its prefix, and the code this service refuses it with. */
-    private record StaffPath(StaffRole role, RequestMatcher matcher, String deniedCode) {}
 }

@@ -35,7 +35,7 @@ Bruno ──POST /v1/kyc/applications──▶ kyc-service ──KycApplicationS
    ./gradlew :services:gateway-service:bootRun
    ```
 
-   The gateway puts every service behind <http://localhost:8080/api> (ADR-0015), and every Bruno request goes through it.
+   The gateway puts every service behind <http://localhost:8080/api> (ADR-0015), and every Bruno request goes through it. A browser logs in at <http://localhost:8080/oauth2/authorization/keycloak> and keeps only a session cookie; there is no web app yet, so it lands on a 404.
 
    The services never migrate their own database: `up` runs the `migrate-*` jobs first, as `<svc>_migrator`. After adding a migration, apply it with `docker compose -f infra/compose.yaml run --rm migrate-kyc` (or `migrate-wallet`, `migrate-notification`, `migrate-payment`, `migrate-reporting`) before restarting the service.
 

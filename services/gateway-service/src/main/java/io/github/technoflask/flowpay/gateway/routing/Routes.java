@@ -1,8 +1,10 @@
 package io.github.technoflask.flowpay.gateway.routing;
 
 import static org.springframework.cloud.gateway.server.mvc.filter.AfterFilterFunctions.rewriteResponseHeader;
+import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.removeRequestHeader;
 import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.stripPrefix;
 import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
+import static org.springframework.cloud.gateway.server.mvc.filter.TokenRelayFilterFunctions.tokenRelay;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
 import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
 import static org.springframework.web.servlet.function.RequestPredicates.POST;
@@ -96,6 +98,11 @@ class Routes {
                         .orElseThrow();
         return route(service)
                 .route(anyPattern, http())
+                // For a browser session: adds its access token, refreshed first if it has expired.
+                // A caller who sent their own token keeps it.
+                .filter(tokenRelay())
+                // Ours, and no business of a service's.
+                .before(removeRequestHeader(HttpHeaders.COOKIE))
                 .before(stripPrefix(1))
                 .before(uri(address))
                 // A service names what it created by its own path; the client needs ours.

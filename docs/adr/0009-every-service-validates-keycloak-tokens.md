@@ -12,7 +12,7 @@ Identity (registration, login, credentials) belongs to Keycloak, realm `flowpay`
 
 - Tokens are signed with ES256 (ECDSA P-256), and services accept no other algorithm. The realm's default signature algorithm and the services' `jws-algorithms` must change together.
 - Services reject a token whose `sub` is not a UUID, so the Customer ID can be stored as a Postgres `uuid` everywhere.
-- Events carry the Customer ID as data. M1 has no service-to-service HTTP calls, so there is no token relay and no client-credentials flow yet. Adding one later needs its own decision.
+- Events carry the Customer ID as data. No service calls another over HTTP, so there is no client-credentials flow. Adding one needs its own decision. The gateway relays a user's own access token, one it was sent or one it holds for a browser session (ADR-0015); it never makes one.
 - Revocation takes effect only when the access token expires. A disabled user keeps access for at most the token lifetime.
-- Audience (`aud`) is not checked yet. Every token issued by the `flowpay` realm is accepted. This holds only while every client in the realm is a FlowPay client.
+- Audience (`aud`) and token type are not checked yet. Every token the `flowpay` realm signs is accepted, including an ID token, which is meant only for the client that logged the user in. This holds only while every client in the realm is a FlowPay client and ID tokens stay private to it.
 - Token validation, role mapping and Customer ID extraction live once, in the `platform` starter. Services do not configure security themselves.

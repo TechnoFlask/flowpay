@@ -17,10 +17,11 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -111,19 +112,22 @@ public class Authorizer {
         }
     }
 
-    /** The security filter chain has already validated the token, so {@code sub} is a UUID. */
+    /**
+     * The caller, from a bearer token or, at the gateway, a browser session. Both are named by the
+     * {@code sub} of a token that was validated first, so the name is a UUID.
+     */
     static Subject currentSubject() {
-        if (!(SecurityContextHolder.getContext().getAuthentication()
-                instanceof JwtAuthenticationToken token)) {
-            throw new AuthenticationCredentialsNotFoundException("No bearer token to authorize");
+        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+        if (caller == null || caller instanceof AnonymousAuthenticationToken) {
+            throw new AuthenticationCredentialsNotFoundException("No caller to authorize");
         }
         Set<String> roles =
-                token.getAuthorities().stream()
+                caller.getAuthorities().stream()
                         .map(GrantedAuthority::getAuthority)
                         .filter(authority -> authority != null && authority.startsWith(ROLE_PREFIX))
                         .map(authority -> authority.substring(ROLE_PREFIX.length()))
                         .collect(Collectors.toUnmodifiableSet());
-        return new Subject(UUID.fromString(token.getToken().getSubject()), roles);
+        return new Subject(UUID.fromString(caller.getName()), roles);
     }
 
     /**

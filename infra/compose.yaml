@@ -298,6 +298,8 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-9080}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      # Fills the placeholder in flowpay-realm.json. The same default as gateway-service's.
+      GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-gateway_client}
     ports:
       - "${KEYCLOAK_PORT:-9080}:8080"
     volumes:

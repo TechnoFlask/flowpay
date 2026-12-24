@@ -26,7 +26,10 @@ import org.springframework.test.web.servlet.client.RestTestClient;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "spring.http.clients.read-timeout=1s")
+        properties = {
+            "spring.http.clients.read-timeout=1s",
+            "flowpay.gateway.keycloak.client-secret=test-secret"
+        })
 public abstract class GatewayTest {
 
     protected static final TestTokens tokens = new TestTokens();

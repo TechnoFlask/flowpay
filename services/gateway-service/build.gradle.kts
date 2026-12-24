@@ -14,6 +14,9 @@ dependencies {
     implementation(libs.bucket4j)
     implementation("com.github.ben-manes.caffeine:caffeine")
 
+    // A circuit breaker per service. Not Spring Cloud's, which adds a thread and a timeout.
+    implementation(libs.resilience4j.spring.boot)
+
     // Stands in for the services behind the gateway.
     testImplementation(libs.wiremock.standalone)
     testImplementation("org.springframework.boot:spring-boot-micrometer-tracing-test")

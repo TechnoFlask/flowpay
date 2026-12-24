@@ -15,6 +15,7 @@ import io.github.technoflask.flowpay.platform.authz.Admin;
 import io.github.technoflask.flowpay.platform.authz.Ops;
 import java.net.URI;
 import java.util.Arrays;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -30,10 +31,14 @@ import org.springframework.web.servlet.function.ServerResponse;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ServiceAddresses.class)
+@RequiredArgsConstructor
 class Routes {
 
     private static final String API = "/api";
     private static final String OPS = API + Ops.PATH_PREFIX;
+    private static final String PAYMENT = "payment";
+
+    private final ServiceBreakers breakers;
 
     /**
      * Makes the platform's filter chain ask for the {@code ops} and {@code admin} roles on this
@@ -68,7 +73,7 @@ class Routes {
     @Bean
     RouterFunction<ServerResponse> paymentRoutes(ServiceAddresses services) {
         return api(
-                "payment",
+                PAYMENT,
                 services.payment(),
                 API + "/v1/top-ups/**",
                 OPS + "/top-ups/**",
@@ -86,11 +91,12 @@ class Routes {
         return route("stripe-webhooks")
                 .route(POST(StripeWebhooks.TOP_UPS).or(POST(StripeWebhooks.DISPUTES)), http())
                 .before(uri(services.payment()))
+                .before(WholeBody::readFirst)
+                .filter(breakers.breaker(PAYMENT))
                 .build();
     }
 
-    private static RouterFunction<ServerResponse> api(
-            String service, URI address, String... patterns) {
+    private RouterFunction<ServerResponse> api(String service, URI address, String... patterns) {
         RequestPredicate anyPattern =
                 Arrays.stream(patterns)
                         .map(pattern -> path(pattern))
@@ -107,6 +113,8 @@ class Routes {
                 .before(uri(address))
                 // A service names what it created by its own path; the client needs ours.
                 .after(rewriteResponseHeader(HttpHeaders.LOCATION, "^/v1/", API + "/v1/"))
+                .before(WholeBody::readFirst)
+                .filter(breakers.breaker(service))
                 .build();
     }
 }

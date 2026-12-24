@@ -33,8 +33,18 @@ Over a limit is a 429 `TOO_MANY_REQUESTS` with `Retry-After`, and nothing is for
 - The address is the connection's own, never `X-Forwarded-For`, which anyone can write. An IPv6 address counts as its first 64 bits.
 - Password guesses never reach the gateway: they are typed on Keycloak's page. Keycloak locks the account instead (`infra/README.md`).
 
+## Circuit breakers
+
+Each service has its own breaker. When at least half of the last minute's requests to it failed, of 10 or more, the gateway stops calling it and answers 503 `TEMPORARILY_UNAVAILABLE` at once. After 10 seconds it lets 3 requests through, and calls the service again once they work. A hung service then can't keep every client waiting for the timeout, and the other services aren't affected.
+
+- **A failure** is a timeout, a failed or broken connection, or a 5xx. A 4xx is a correct answer. So is a 503, which payment-service gives quickly when only starting Top-ups is down.
+- Stripe's webhooks share payment-service's breaker. Stripe sends a refused one again.
+- The gateway reads a request's whole body, up to 1 MB, before calling the service. A client that pauses for 10 seconds gets a 408 and is never held against the service. The gateway library would otherwise read the body from another thread, which kept reading after the timeout and swallowed part of the next client's request.
+
 ## Considered Options
 
+- **Breakers between the services too**: rejected. They talk through Kafka and Temporal, not direct calls.
+- **Spring Cloud's circuit breaker filter**: rejected. It runs each request on another thread with a timeout of its own, 1 second by default. Resilience4j is used directly.
 - **A fixed window that resets each minute**: rejected. Two full bursts fit around the reset.
 - **Counting by address and port**: rejected. The port changes with each connection, so reconnecting would bring a fresh limit.
 - **Counters in Redis**: rejected, like the sessions. A restart refills every bucket.

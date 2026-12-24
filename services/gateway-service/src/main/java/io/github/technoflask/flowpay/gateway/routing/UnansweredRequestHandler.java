@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.gateway.routing;
 
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.technoflask.flowpay.platform.Problems;
 import java.net.ConnectException;
 import java.net.http.HttpConnectTimeoutException;
@@ -21,7 +22,8 @@ import org.springframework.web.client.ResourceAccessException;
  * could have received the request:
  *
  * <ul>
- *   <li>no connection was made: it never arrived, so nothing happened. 503, try again;
+ *   <li>no connection was made, or the service's circuit breaker is open: it never arrived, so
+ *       nothing happened. 503, try again;
  *   <li>it took too long, or the connection broke: it may have been carried out. 504 or 502, and
  *       the client finds out by repeating it with the same {@code Idempotency-Key}.
  * </ul>
@@ -43,13 +45,7 @@ class UnansweredRequestHandler {
         Throwable cause = ex.getCause();
         log.warn("A service didn't answer: {}", String.valueOf(cause));
         if (neverArrived(cause)) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
-                    .body(
-                            Problems.of(
-                                    HttpStatus.SERVICE_UNAVAILABLE,
-                                    "TEMPORARILY_UNAVAILABLE",
-                                    "The request was not carried out. Try again shortly."));
+            return notCarriedOut();
         }
         if (cause instanceof HttpTimeoutException) {
             return outcomeUnknown(
@@ -59,8 +55,24 @@ class UnansweredRequestHandler {
                 HttpStatus.BAD_GATEWAY, "BAD_GATEWAY", "The connection broke before an answer.");
     }
 
+    /** Not logged: the breaker's opening was, and the request log has the 503. */
+    @ExceptionHandler(CallNotPermittedException.class)
+    ResponseEntity<ProblemDetail> breakerOpen() {
+        return notCarriedOut();
+    }
+
     private static boolean neverArrived(@Nullable Throwable cause) {
         return cause instanceof ConnectException || cause instanceof HttpConnectTimeoutException;
+    }
+
+    private static ResponseEntity<ProblemDetail> notCarriedOut() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
+                .body(
+                        Problems.of(
+                                HttpStatus.SERVICE_UNAVAILABLE,
+                                "TEMPORARILY_UNAVAILABLE",
+                                "The request was not carried out. Try again shortly."));
     }
 
     private static ResponseEntity<ProblemDetail> outcomeUnknown(

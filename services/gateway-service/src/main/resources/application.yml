@@ -19,6 +19,11 @@ spring:
 
 server:
   port: 8080
+  tomcat:
+    # How long a client may pause in the middle of a request before it gets a 408.
+    connection-timeout: 10s
+    # Between requests a connection may stay open longer. Unset, it would get the 10s too.
+    keep-alive-timeout: 60s
   servlet:
     session:
       # Logged out after this long without a request. Keycloak's own idle limit for this client is
@@ -30,6 +35,20 @@ server:
         http-only: true
         secure: true
         same-site: lax
+
+# One breaker per service, all with these settings. What counts as a failure is in ServiceBreakers.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        # Opens when half of the last minute's requests failed, and there were at least 10.
+        sliding-window-type: time_based
+        sliding-window-size: 60
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        # Then lets 3 through to see if the service is back.
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
 
 flowpay:
   gateway:

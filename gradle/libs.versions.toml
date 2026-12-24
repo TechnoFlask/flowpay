@@ -9,7 +9,8 @@ google-java-format = "1.36.1"
 opentelemetry-logback-appender = "2.28.1-alpha"
 # Not managed by Boot.
 archunit = "1.5.1"
-# Not managed by Boot. kyc-service's Spring Boot 4 starter, configured under resilience4j.*.
+# Not managed by Boot. The Spring Boot 4 starter of kyc-service and the gateway, configured under
+# resilience4j.*.
 resilience4j = "2.4.0"
 # Not managed by Boot. The gateway's rate limits.
 bucket4j = "8.23.0"

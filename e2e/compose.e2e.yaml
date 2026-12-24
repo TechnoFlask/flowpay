@@ -1,4 +1,4 @@
-# The end-to-end test's additions to infra/compose.yaml (#56, S-25.4, #70): the five services,
+# The end-to-end test's additions to infra/compose.yaml (#56, #70): the five services,
 # built from the repo's Dockerfile, and WireMock standing in for Stripe. Started by the e2e module:
 #   docker compose -p flowpay-e2e --env-file infra/.env.example \
 #     -f infra/compose.yaml -f e2e/compose.e2e.yaml up -d --build --wait

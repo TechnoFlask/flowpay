@@ -106,8 +106,8 @@ class ReportingEndToEndTest {
     }
 
     /**
-     * Stripe can reverse a loss (S-22.5): LOST, then WON. The dispute is one row that only moves up
-     * the rank, so it ends WON, counted once.
+     * Stripe can reverse a loss: LOST, then WON. The dispute is one row that only moves up the
+     * rank, so it ends WON, counted once.
      */
     @Test
     void aLateWinOutranksTheLoss() {

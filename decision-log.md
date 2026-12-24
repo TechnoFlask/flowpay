@@ -2486,6 +2486,29 @@ Internet → Caddy (443) ─ /                     → Angular files
 - Cost: people behind one shared address share the no-session limit.
 - Who: you (per endpoint, writes stricter), Claude (what to count by, numbers).
 
+**S-40.15 Each limit is a token bucket that refills evenly (step 4 talk, 2026-12-24).** A bucket holds a minute's worth: 10 transfers at once, then one every 6 seconds.
+- Why (you): it absorbs a burst, but a caller can't keep bursting. It is also the usual default.
+- Rejected: a fixed window that resets each minute. 10 transfers at 12:00:59 and 10 more at 12:01:00 are 20 in two seconds.
+- Limit: over any 60 seconds a full bucket still allows about 20, the 10 saved up and the 10 refilled. The bucket smooths the rate; it doesn't halve that total.
+- Interview: *"Token bucket or fixed window, and what does each allow at the edge of a minute?"*
+
+**S-40.16 Shared addresses are accepted, because only logged-out traffic is counted by address (step 4 talk, 2026-12-24).** A logged-in Customer is counted by Customer, whatever network they are on.
+- Behind NAT many people share one address. Counting address plus port (you raised it, and the flaw) doesn't help: the port changes with each connection, so reconnecting would give a fresh limit.
+- A login is two gateway requests, so 20 a minute is about 10 logins per address. Raise the number if that proves tight.
+- Who: you (the NAT analysis), Claude (why it is small here).
+
+**S-40.17 A counter is forgotten only when it is full again (step 4 talk, 2026-12-24).** After a minute unused a bucket is full, and a full bucket is the same as a new one, so dropping it loses nothing.
+- The real costs of memory over Redis: a restart resets every limit, and two gateways would count separately. Both accepted with one gateway (S-40.4).
+- Who: you (the trade-off is accepted), Claude (when forgetting is free).
+
+**S-40.18 Too many wrong passwords lock the account for a while: 1 minute after 5, growing to 15 (step 4 talk, 2026-12-24).** Keycloak's own brute-force protection, as realm settings. It was off, which is Keycloak's default.
+- Tested 2026-12-24 on Keycloak 26.8.1: the 5th wrong password locks for a minute, and so does each one after it; every five more add a minute, so the 15 is reached at the 75th. The right password is refused with the same message meanwhile, a login that already exists goes on (refreshes included), and a successful login clears the count. Two failures within a second also lock.
+- Why in Keycloak: the password is typed on its page, so the gateway never sees a guess.
+- Why the account and not the address (you): an attacker changes address and carries on with the same account.
+- Why temporary (Claude, you agreed): anyone who knows an email can lock its owner out on purpose. A permanent lock makes that one cheap attack; a temporary one wears off when they stop.
+- Not covered: one common password tried on thousands of accounts. No account sees enough failures to lock. A limit by address on Keycloak's login page would slow it, and belongs in Caddy, which needs an add-on for it: decide in step 6.
+- Interview: *"Someone is guessing a customer's password. What do you lock, and how is that lock abused?"*
+
 **S-40.7 A timeout and a circuit breaker per service at the gateway; none added between services.** The timeout stops requests piling up behind a hung service; the breaker then answers 503 at once.
 - One breaker per service, so a broken payment-service doesn't block wallet. Only timeouts, failed connections and server errors count, never a 4xx: "insufficient balance" is a correct answer.
 - A 503 doesn't count (Claude, while writing this up): payment-service answers it quickly when only Temporal is down (S-39.17), and reads still work then.
@@ -4064,6 +4087,25 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 
 **I-43.16 The tests log in through a stand-in Keycloak that really checks the exchange** (client secret, PKCE verifier, each code used once), and a small test browser that keeps cookies. Then the packaged gateway ran against a real Keycloak in a throwaway container: login, roles, refresh, logout, both limits, CSRF. That run is what found the hour's problem; a stand-in only does what we believe Keycloak does.
 
+**I-43.17 Two limit filters, one on each side of the login check.** `LimitByAddress` runs before Spring Security and counts who we can't name; `LimitByCustomer` runs inside it, after the token or session is checked and before the role check.
+- Why the second isn't in the route table: it would miss refused staff paths, and each refusal writes an audit line, so a Customer could flood the audit log. One bean adds it to every filter chain.
+- Rejected: the gateway library's own limiter. It sees only forwarded requests, so neither logins nor refusals.
+- Not counted by Customer: requests answered earlier in the chain, such as a write without its CSRF token. Cheap, and nothing is audited.
+- Who: Claude.
+
+**I-43.18 A caller with a token is counted by address only when the token is refused.** Only checking it tells whether it is good. Once 20 a minute were refused, that address's tokens aren't checked at all until some come back.
+- Cost: someone sending good tokens from the same address is refused too. Only Bruno sends its own token; browser sessions aren't affected.
+- Who: Claude.
+
+**I-43.19 An IPv6 address counts as its first 64 bits.** One home or server usually gets that whole range, so it could otherwise use a new address, and a fresh limit, per request. `X-Forwarded-For` is ignored until Caddy is in front (step 6).
+- Who: Claude.
+
+**I-43.20 The counters have no maximum number.** A maximum would drop counters still in use when full, and give those callers a fresh limit. Unused ones go after two minutes. Cost: an attack from millions of addresses at once uses memory.
+- Who: Claude.
+
+**I-43.21 Locally a Customer gets 30 transfers a minute, not 10.** Bruno's money folder sends 11 as one Customer within seconds.
+- Who: Claude.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -4176,3 +4218,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-24: API gateway designed: S-40, with the steps in `build/gateway-plan.md`. S-23.1 amended; the deploy-readiness review moves after the gateway. Not built yet.
 - 2026-12-24: gateway steps 1 (routing) and 2 (staff roles, Bruno through the gateway) built on `m5/gateway`: I-43, row 0.43. ADR-0015 added; ADR-0009, ADR-0010 and ADR-0012 amended.
 - 2026-12-24: gateway step 3 (browser login) built: S-40.12 to S-40.14, I-43.12 to I-43.16; S-40.11 amended after its test. ADR-0009 and ADR-0015 amended.
+- 2026-12-24: gateway step 4 (rate limits, account lock) designed and built: S-40.15 to S-40.18, I-43.17 to I-43.21. ADR-0015 amended.

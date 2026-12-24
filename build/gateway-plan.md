@@ -117,3 +117,7 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
   client: `docker compose -f infra/compose.yaml up -d --force-recreate keycloak`. For step 6: behind
   Caddy the gateway needs the forwarded headers (its redirect address and the CSRF cookie's `Secure`
   depend on them), and Caddy must also route `/oauth2`, `/login/oauth2` and `/logout`.
+- 2026-12-24: step 4 built on `m5/gateway` (S-40.15 to S-40.18, I-43.17 to I-43.21), account lock tried on a
+  real Keycloak. For step 6: behind Caddy every request comes from Caddy's address, so without the
+  forwarded headers everyone would share one logged-out limit; trust them only from Caddy. Also decide
+  there whether Caddy limits Keycloak's login page by address, and keep `/actuator` closed to the outside.

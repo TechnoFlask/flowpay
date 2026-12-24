@@ -69,7 +69,7 @@ class UnansweredRequestTest extends GatewayTest {
 
     @Test
     void aServiceThatIsDownIsA503ToTryAgain() {
-        customer(HttpMethod.GET, "/api/v1/admin/summary")
+        withRole("admin", HttpMethod.GET, "/api/v1/admin/summary")
                 .exchange()
                 .expectStatus()
                 .isEqualTo(503)

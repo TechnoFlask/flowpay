@@ -75,7 +75,8 @@ public class PlatformAutoConfiguration {
     SecurityFilterChain platformSecurityFilterChain(
             HttpSecurity http,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver,
-            ObjectProvider<StaffGate> staffGates)
+            ObjectProvider<StaffGate> staffGates,
+            ObjectProvider<ApiPrefix> apiPrefix)
             throws Exception {
         // The bearer handlers set the status and the RFC 6750 WWW-Authenticate header but write no
         // body. The MVC exception resolver then writes it through PlatformExceptionHandler, so
@@ -92,6 +93,7 @@ public class PlatformAutoConfiguration {
         // check is still guarded. A refusal is audited and answered with the service's code for
         // that role, like the policy's own.
         Map<StaffRole, String> deniedCodes = deniedCodes(staffGates);
+        String prefix = apiPrefix.getIfAvailable(() -> ApiPrefix.NONE).value();
         List<StaffPath> staffPaths =
                 Arrays.stream(StaffRole.values())
                         .map(
@@ -99,7 +101,8 @@ public class PlatformAutoConfiguration {
                                         new StaffPath(
                                                 role,
                                                 PathPatternRequestMatcher.withDefaults()
-                                                        .matcher(role.pathPrefix() + "/**"),
+                                                        .matcher(
+                                                                prefix + role.pathPrefix() + "/**"),
                                                 deniedCodes.getOrDefault(
                                                         role, PlatformProblems.ACCESS_DENIED)))
                         .toList();

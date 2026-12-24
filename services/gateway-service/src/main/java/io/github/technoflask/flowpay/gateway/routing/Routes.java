@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.gateway.routing;
 
+import static org.springframework.cloud.gateway.server.mvc.filter.AfterFilterFunctions.rewriteResponseHeader;
 import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.stripPrefix;
 import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
@@ -7,6 +8,7 @@ import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFuncti
 import static org.springframework.web.servlet.function.RequestPredicates.POST;
 import static org.springframework.web.servlet.function.RequestPredicates.path;
 
+import io.github.technoflask.flowpay.platform.ApiPrefix;
 import io.github.technoflask.flowpay.platform.authz.Admin;
 import io.github.technoflask.flowpay.platform.authz.Ops;
 import java.net.URI;
@@ -14,6 +16,7 @@ import java.util.Arrays;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.servlet.function.RequestPredicate;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
@@ -29,6 +32,15 @@ class Routes {
 
     private static final String API = "/api";
     private static final String OPS = API + Ops.PATH_PREFIX;
+
+    /**
+     * Makes the platform's filter chain ask for the {@code ops} and {@code admin} roles on this
+     * table's staff paths. The services still ask for them too.
+     */
+    @Bean
+    ApiPrefix apiPrefix() {
+        return new ApiPrefix(API);
+    }
 
     @Bean
     RouterFunction<ServerResponse> kycRoutes(ServiceAddresses services) {
@@ -86,6 +98,8 @@ class Routes {
                 .route(anyPattern, http())
                 .before(stripPrefix(1))
                 .before(uri(address))
+                // A service names what it created by its own path; the client needs ours.
+                .after(rewriteResponseHeader(HttpHeaders.LOCATION, "^/v1/", API + "/v1/"))
                 .build();
     }
 }

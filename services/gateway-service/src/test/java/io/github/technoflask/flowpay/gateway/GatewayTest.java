@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.gateway;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -71,8 +72,15 @@ public abstract class GatewayTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(UUID.randomUUID()));
     }
 
-    protected static List<WireMockServer> allServices() {
-        return List.of(kyc, wallet, notification, payment, reporting);
+    /** A request with a token holding exactly this realm role. */
+    protected RestTestClient.RequestBodySpec withRole(String role, HttpMethod method, String path) {
+        String token = tokens.token(UUID.randomUUID(), TestTokens.roles(role));
+        return anonymous(method, path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+    }
+
+    protected static void assertNoServiceWasCalled() {
+        List.of(kyc, wallet, notification, payment, reporting)
+                .forEach(service -> service.verify(0, anyRequestedFor(anyUrl())));
     }
 
     private static WireMockServer start() {

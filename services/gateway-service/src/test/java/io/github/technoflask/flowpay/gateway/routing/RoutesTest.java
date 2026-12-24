@@ -2,7 +2,6 @@ package io.github.technoflask.flowpay.gateway.routing;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
-import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -21,27 +20,27 @@ import org.springframework.http.MediaType;
 
 class RoutesTest extends GatewayTest {
 
-    /** One row per endpoint the services have today. */
+    /** One row per endpoint the services have today, called by the role it is for. */
     @ParameterizedTest
     @CsvSource({
-        "POST, /api/v1/kyc/applications, kyc",
-        "GET, /api/v1/kyc/applications/current, kyc",
-        "GET, /api/v1/wallets/me, wallet",
-        "GET, /api/v1/wallets/me/activity, wallet",
-        "POST, /api/v1/transfers, wallet",
-        "GET, /api/v1/transfers/42, wallet",
-        "GET, /api/v1/fundings/42, wallet",
-        "POST, /api/v1/ops/fundings/42/cancel, wallet",
-        "POST, /api/v1/top-ups, payment",
-        "GET, /api/v1/top-ups/42, payment",
-        "POST, /api/v1/ops/top-ups/42/manual-settlement, payment",
-        "POST, /api/v1/ops/disputes/42/money-step-retry, payment",
-        "GET, /api/v1/notifications, notification",
-        "POST, /api/v1/notifications/42/read, notification",
-        "GET, /api/v1/admin/summary, reporting",
+        "customer, POST, /api/v1/kyc/applications, kyc",
+        "customer, GET, /api/v1/kyc/applications/current, kyc",
+        "customer, GET, /api/v1/wallets/me, wallet",
+        "customer, GET, /api/v1/wallets/me/activity, wallet",
+        "customer, POST, /api/v1/transfers, wallet",
+        "customer, GET, /api/v1/transfers/42, wallet",
+        "customer, GET, /api/v1/fundings/42, wallet",
+        "ops, POST, /api/v1/ops/fundings/42/cancel, wallet",
+        "customer, POST, /api/v1/top-ups, payment",
+        "customer, GET, /api/v1/top-ups/42, payment",
+        "ops, POST, /api/v1/ops/top-ups/42/manual-settlement, payment",
+        "ops, POST, /api/v1/ops/disputes/42/money-step-retry, payment",
+        "customer, GET, /api/v1/notifications, notification",
+        "customer, POST, /api/v1/notifications/42/read, notification",
+        "admin, GET, /api/v1/admin/summary, reporting",
     })
-    void eachPathReachesItsService(String method, String path, String service) {
-        customer(HttpMethod.valueOf(method), path)
+    void eachPathReachesItsService(String role, String method, String path, String service) {
+        withRole(role, HttpMethod.valueOf(method), path)
                 .exchange()
                 .expectStatus()
                 .isOk()
@@ -96,7 +95,6 @@ class RoutesTest extends GatewayTest {
             strings = {
                 "/api/v1/unknown",
                 "/api/v1/dev/fundings",
-                "/api/v1/ops/unknown",
                 "/api/actuator/health",
                 // The service's own path, without /api.
                 "/v1/transfers",
@@ -162,7 +160,21 @@ class RoutesTest extends GatewayTest {
         kyc.verify(0, getRequestedFor(anyUrl()));
     }
 
-    private static void assertNoServiceWasCalled() {
-        allServices().forEach(service -> service.verify(0, anyRequestedFor(anyUrl())));
+    /** wallet-service names a new Transfer {@code /v1/transfers/42}, which is a 404 out here. */
+    @Test
+    void aNewResourcesLocationWorksAtTheGateway() {
+        wallet.stubFor(
+                any(anyUrl())
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(201)
+                                        .withHeader("Location", "/v1/transfers/42")));
+
+        customer(HttpMethod.POST, "/api/v1/transfers")
+                .exchange()
+                .expectStatus()
+                .isCreated()
+                .expectHeader()
+                .valueEquals("Location", "/api/v1/transfers/42");
     }
 }

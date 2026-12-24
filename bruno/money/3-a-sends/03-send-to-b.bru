@@ -47,6 +47,6 @@ tests {
   });
 
   test("Location names the Transfer", function () {
-    expect(res.headers.location).to.equal("/v1/transfers/" + res.body.id);
+    expect(res.headers.location).to.equal("/api/v1/transfers/"+ res.body.id);
   });
 }

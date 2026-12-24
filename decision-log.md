@@ -2386,6 +2386,8 @@ Applied to `topup.domain` (no new decision):
 - If it is ever built: DISPUTED may move to REFUNDING or REFUNDED_MANUALLY once the dispute is won.
 - Who: you.
 
+**Walkthrough complete (2026-12-24).** `persistence` and the last workflow files brought no new decision. Not walked, by your choice: all of `dispute`, and the rest of `reconciliation`. **To build** on `m4/payment-walkthrough`, stacked on `m4/wallet-walkthrough`: S-30, S-39.1 to S-39.18, P-1 to P-3 and the "applied" items above.
+
 ---
 
 
@@ -3953,3 +3955,4 @@ Verification so far:
 - 2026-12-07: S-37.14 decided (compact constructors on every contract record); S-38.34 corrected to ops (0.41). Wallet batch built on `m4/wallet-walkthrough`: I-41.
 - 2026-12-07: I-41 review: standards and spec review of the wallet batch, fixes in 8b05903.
 - 2026-12-08: walkthrough, payment-service started (smallest package first). S-39 added with the root package (P-1, P-2, the package-info names all three jobs, S-39.1) and `stripe` (P-3, a webhook object of the wrong type alerts, S-39.2; `requires_action` refunds are pending, S-39.3; split by feature, S-39.4). Not built yet.
+- 2026-12-24: walkthrough, payment-service complete: `reconciliation` in part (S-39.5 to S-39.8) and `topup` (S-39.9 to S-39.19: daily re-alerts, the row moves before the release, no 30-day refund watch, manual settlement checks Stripe and records who and the reference, `recover` through Temporal's Reset, late webhooks judged by the state diagram, a dying workflow alerts at once, 503 when Temporal is down, the missing-webhook alarm, the won-dispute gap). `dispute` skipped. Not built yet.

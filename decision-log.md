@@ -70,6 +70,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.40 | Issue #66 AC: "`docker compose up` starts reporting-service with its migrations applied" | `infra/compose.yaml` runs no service, only infrastructure and the `migrate-*` jobs; services run with `bootRun` (local) or in `e2e/compose.e2e.yaml`. `up` applies reporting's migrations (`migrate-reporting`) and the service starts with `bootRun`; its e2e container comes with #70 | **Accepted** (Claude, 2026-11-26): same as every other service. Issue text not edited. |
 | 0.41 | S-38.34: "an admin endpoint cancels" a stale Funding | ADR-0010 keeps `admin` read-only; money-state actions are `ops`'s | **Fixed** (you, 2026-12-07): `ops` endpoint; S-38.34 corrected in place. |
 | 0.42 | S-30.4 puts R4 (a dispute on a REFUND_FAILED Top-up) in this fix, but the review listed it as your choice, "settled or wait?", and S-30's "Open" line still names it | Built as settled: the code already had the REFUND_FAILED alert, which waiting made unreachable, and waiting risked paying the Customer twice | **Accepted** (Claude, 2026-12-24): stays as built. Disputes are frozen as a side feature (you, 2026-12-24). |
+| 0.43 | S-40.7: a timeout per service at the gateway | One timeout for every service, 15 s (I-43.3) | **Accepted** (Claude, 2026-12-24): the gateway library has one client for all routes, a waiting request costs almost nothing on a virtual thread, and the breakers stay per service. Revisit if one service must fail faster. |
 
 ---
 
@@ -3977,6 +3978,29 @@ Verification so far:
   - S-39.12: between the check at Stripe and the settlement's Update, a refund could be made and break in the same instant. Only for a Top-up not yet held; very narrow.
   - A REFUND_FAILED Top-up that Stripe refunded later (from its dashboard) stays REFUND_FAILED: no endpoint records it, and the 409 now says so.
 - Who: Claude (build), on the user's decisions.
+
+## I-43. API gateway in code (S-40, branch `m5/gateway` from main)
+
+**Step 1, a gateway that only routes.** New module `services/gateway-service`, port 8080; ADR-0015.
+
+**I-43.1 The route table is Java, one bean per service (`Routes`), not YAML.** Rate limits (step 4) need a function that says who a request counts against, which YAML can't hold. `/api` is taken off before forwarding; Stripe's two webhook paths have no `/api` and are the only ones open without a token.
+- Who: Claude.
+
+**I-43.2 When a service doesn't answer, the status says whether anything may have happened.** No connection: 503 with `Retry-After`, nothing was carried out. Timeout: 504. Broken connection: 502. The last two say "it may still have been carried out, use the same Idempotency-Key". A service's own error passes through untouched.
+- Interview: *"The gateway times out on a transfer. What does the client do?"*
+
+**I-43.3 One 15 s timeout for every service, 2 s to connect.** Longer than the 10 s payment-service may take to start a top-up. Deviates from S-40.7: row 0.43.
+
+**I-43.4 The gateway runs on virtual threads,** because its work is waiting for services.
+
+**I-43.5 Forwarding is fixed to HTTP/1.1.** Found by a test: Java's HTTP client offers an upgrade to HTTP/2 on each new connection, and every request with a body then failed with a 502 against the stand-in service. Our services speak HTTP/1.1 anyway.
+
+**I-43.6 The convention plugin is split: `spring-app` (web, security, tracing) and `spring-service` on top of it (events, jOOQ, Postgres).** The gateway has no database. Spring Cloud 2025.1.6, the train for Boot 4.1.
+- Rejected: Spring Cloud 2026.0, which is built on Boot 4.2.
+
+**I-43.7 `libs:platform` gives the gateway its token check for free,** so step 1 already refuses a request without a valid token. Its staff rules match `/v1/ops` and `/v1/admin`, though, not `/api/v1/…`: until step 2, a Customer's request to a staff path is forwarded and refused by the service.
+
+Tests: each of today's endpoints reaches its service (five stand-ins on real ports); unlisted paths are 404; path, query, body and token arrive unchanged; webhooks byte for byte; a request is never sent twice; one trace; the log line holds no query or token.
 
 ## Changelog
 

@@ -104,3 +104,7 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
 ## Progress
 
 - 2026-12-24: plan written.
+- 2026-12-24: step 1 built on `m5/gateway` in the `main` folder (I-43). Differences from the plan: one
+  timeout for all services (row 0.43), and the token check already works, because `libs:platform`
+  brings it. Left for step 2: the staff rules on `/api/v1/ops` and `/api/v1/admin` (the platform's
+  match only `/v1/…`), the ADR-0010 amendment, and Bruno through the gateway.

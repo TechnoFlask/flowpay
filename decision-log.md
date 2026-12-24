@@ -4002,6 +4002,22 @@ Verification so far:
 
 Tests: each of today's endpoints reaches its service (five stand-ins on real ports); unlisted paths are 404; path, query, body and token arrive unchanged; webhooks byte for byte; a request is never sent twice; one trace; the log line holds no query or token.
 
+**Step 2, the staff roles at the gateway.** ADR-0010 and ADR-0015 amended.
+
+**I-43.8 The gateway reuses the platform's staff rule instead of having its own.** The rule was tied to `/v1/ops` and `/v1/admin`; the gateway now declares an `ApiPrefix("/api")` bean, in the same class as its route table, and the rule matches under it. The services declare none and keep both their guards (S-40).
+- Why: one place says which paths need which role, so a new staff role covers the gateway too.
+- Rejected: a second filter chain in the gateway (a copy that can drift); a property in `application.yml` (the prefix would be written in two places).
+- Cost: the platform library knows that a prefix can exist.
+- Who: Claude.
+
+**I-43.9 A staff path refused at the gateway answers `ACCESS_DENIED`,** not `PAYMENT_OPS_ONLY` or `REPORTING_ADMIN_ONLY`. `/v1/ops` belongs to two services, so one code per role can't name the right one, and naming it would mean the gateway knowing the services' domains. The refusal comes before the route table, so an unknown staff path is also a 403 to a Customer.
+- Interview: *"Why check the role at the gateway if the service checks it anyway?"* It stops the request early; the service's check is the one that counts.
+- Who: Claude.
+
+**I-43.10 `Location` is rewritten from `/v1/…` to `/api/v1/…`.** A bug from step 1: a service names a new Transfer by its own path, which is a 404 at the gateway. The only thing the gateway changes in an answer.
+
+**I-43.11 Bruno calls the gateway for everything.** The five address variables stay, all set to the gateway's: they still say which service answers, and one can be pointed at a service directly when debugging. Rejected: one `apiUrl`, about 75 edits for the same requests.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -4112,3 +4128,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-24: #71 designed and built on `m4/payment-walkthrough`: S-2.7, I-4.8; ADR-0002 amended. S-37.8 (the registry down) stays open.
 - 2026-12-24: PR #73 merged to main (266e3e3): every walkthrough batch is in.
 - 2026-12-24: API gateway designed: S-40, with the steps in `build/gateway-plan.md`. S-23.1 amended; the deploy-readiness review moves after the gateway. Not built yet.
+- 2026-12-24: gateway steps 1 (routing) and 2 (staff roles, Bruno through the gateway) built on `m5/gateway`: I-43, row 0.43. ADR-0015 added; ADR-0009, ADR-0010 and ADR-0012 amended.

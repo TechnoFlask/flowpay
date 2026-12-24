@@ -108,3 +108,7 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
   timeout for all services (row 0.43), and the token check already works, because `libs:platform`
   brings it. Left for step 2: the staff rules on `/api/v1/ops` and `/api/v1/admin` (the platform's
   match only `/v1/…`), the ADR-0010 amendment, and Bruno through the gateway.
+- 2026-12-24: step 2 built on `m5/gateway` (I-43.8 to I-43.11). Bruno's addresses all point at the
+  gateway, but nobody has run the collection through it yet. `stripe listen` still forwards straight
+  to payment-service: move it with Caddy in step 6. Step 3 starts with a talk with the user (they
+  asked for it), including the open proposal on where the tokens are kept.

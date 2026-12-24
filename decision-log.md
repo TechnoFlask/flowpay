@@ -2381,6 +2381,11 @@ Applied to `topup.domain` (no new decision):
 - S-39.14's `isAtOrAfter` must remember the states it has visited: REFUNDING and REFUND_NEEDS_ATTENTION lead to each other, so a plain walk never ends.
 - `TopUpState`'s constants go in story order (CREATED first): the reversed order was needed only when the table was a constructor argument. Its CANCELLED and FAILED comments stop saying the Funding is already released (S-39.10).
 
+**S-39.19 Known gap, left as it is: a DISPUTED Top-up whose dispute we win can't record its refund.** The Wallet declined after the charge, the Customer disputed before our refund, and we won: we owe them the money, and the dispute's alert says so, but DISPUTED is final. A refund from Stripe's dashboard raises a "contradicts" alert and a reconciliation flag, and manual settlement answers 409.
+- Why (you): disputes are a side feature, not the core of this project. Claude agreed: it takes three rare events in a row, and a human is told to refund; only our record is wrong.
+- If it is ever built: DISPUTED may move to REFUNDING or REFUNDED_MANUALLY once the dispute is won.
+- Who: you.
+
 ---
 
 

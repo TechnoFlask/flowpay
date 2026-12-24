@@ -121,3 +121,7 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
   real Keycloak. For step 6: behind Caddy every request comes from Caddy's address, so without the
   forwarded headers everyone would share one logged-out limit; trust them only from Caddy. Also decide
   there whether Caddy limits Keycloak's login page by address, and keep `/actuator` closed to the outside.
+- 2026-12-24: step 5 built on `m5/gateway` (I-43.22, I-43.23). For step 6: the gateway closes an idle
+  connection after 60 s, so Caddy must drop its own sooner (its default is 2 minutes), or a request can
+  hit a connection that is just closing. Caddy should also limit how long a body may take in total: the
+  10 s here only limits each pause.

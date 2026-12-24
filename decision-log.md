@@ -4106,6 +4106,22 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 **I-43.21 Locally a Customer gets 30 transfers a minute, not 10.** Bruno's money folder sends 11 as one Customer within seconds.
 - Who: Claude.
 
+**I-43.22 A breaker opens when half of the last minute's requests failed, of at least 10; it tries 3 again after 10 seconds.** Resilience4j directly, one breaker per service, webhooks sharing payment's (S-40.7).
+- Why a time window: with a count of the last N requests, yesterday's failures would still weigh on a quiet service.
+- Rejected: Spring Cloud's breaker filter. It moves each request to another thread and adds its own 1-second timeout, shorter than an honest top-up start.
+- Cost: with fewer than 10 requests a minute a dead service never opens it, and each caller waits out the timeout. Also, a bug that answers 500 on one path can open the breaker for the whole service when that path is most of its traffic (S-40.7 counts server errors).
+- The numbers are starting values, not measured.
+- Who: Claude.
+
+**I-43.23 The gateway reads the whole body before calling the service, up to 1 MB; a client that pauses for 10 seconds gets a 408.** A bug since step 1, found by a flaky breaker test.
+- What went wrong: the gateway library reads the client's body on the HTTP client's thread, while sending it. When a client stalled, the gateway answered 504, but that thread went on reading a connection buffer Tomcat had already reused. It swallowed the start of the next client's request, who got a 400. Anyone could cause it on the public webhook path.
+- It also made a stalled client look like a hung service, so a few of them could have opened payment's breaker for everyone.
+- Rejected: only teaching the breaker to ignore half-read bodies (built first). It hid the second problem and left the first.
+- Cost: up to 1 MB of memory per request, and no streaming; nothing of ours needs it.
+- Tomcat's default wait was longer than 40 seconds, seen on the packaged gateway; the tests had shortened it.
+- Who: Claude.
+- Interview: *"Tell me about a concurrency bug you found."* A request object used by a thread that outlived the request.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -4219,3 +4235,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-24: gateway steps 1 (routing) and 2 (staff roles, Bruno through the gateway) built on `m5/gateway`: I-43, row 0.43. ADR-0015 added; ADR-0009, ADR-0010 and ADR-0012 amended.
 - 2026-12-24: gateway step 3 (browser login) built: S-40.12 to S-40.14, I-43.12 to I-43.16; S-40.11 amended after its test. ADR-0009 and ADR-0015 amended.
 - 2026-12-24: gateway step 4 (rate limits, account lock) designed and built: S-40.15 to S-40.18, I-43.17 to I-43.21. ADR-0015 amended.
+- 2026-12-24: gateway step 5 (circuit breakers) built: I-43.22, I-43.23 (a step 1 bug: stalled clients spoiled other requests). ADR-0015 amended.

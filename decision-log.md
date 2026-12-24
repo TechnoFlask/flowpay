@@ -148,6 +148,15 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Why 14 days for the inbox: topics and DLTs each keep records 7 days, so an event can come back about 14 days after it was processed (a replay, then a re-drive). The inbox must still remember it.
 - Src: PR #25, #26.
 
+**S-2.7 While a consumer's own database is down, its events wait; none is dead-lettered (#71, 2026-12-24).** After a failure the platform asks the database `SELECT 1`. No answer: wait and try again, without limit. An answer: the failure counts as one of the event's 5 attempts, then the DLT.
+- Why waiting is fine: you: every event of the topic needs the same database, so all behind it would fail too. Head-of-line blocking hurts only when the events behind could succeed.
+- Why not a time limit: you proposed "give up after a while, then the DLT", for an event that breaks its own connection every time and so looks like an outage. Claude's correction: a timer can't tell that from a long outage, and would dead-letter good events once it ran out. A healthy database is what tells them apart, so the give-up counts failures while the database answers.
+- Alerts: you: as soon as it is noticed. Then every 24 h, as the others, and a log line when it is over.
+- Rejected: sorting by SQLSTATE (`08`, `53`, `57P0x`) first. It was explained and planned, then dropped while building: the probe is needed anyway for the strange event, and answers the question alone.
+- Cost: a database that answers but refuses writes (full disk, read-only replica) counts as healthy, so its events are dead-lettered. A database that keeps dropping and coming back can use up a good event's 5 attempts. An outage past the topics' 7 days loses events.
+- Not covered: another system being down (the Identity Registry, S-37.8) still ends in the DLT. Open.
+- Who: you (wait, alert at once), Claude (the probe). Built as I-4.8.
+
 **Likely questions**
 - *"Exactly-once?"* → No: at-least-once plus an idempotent consumer, with the inbox in the same transaction. External side effects need their own guard.
 - *"Why Debezium and not polling?"* → S-2.1. Name the WAL risk and its mitigation yourself.
@@ -2505,8 +2514,16 @@ Applied to `topup.domain` (no new decision):
 - It carries the event's id, type and key, the consumer group, the kind of failure, and the original topic, partition and offset.
 - After the publish, not before: if publishing to the DLT fails, the record is delivered again, so nothing was set aside yet.
 - The failure's type only, not its message: a message may hold payload values (ADR-0007). The reason is in the `kafka_dlt-*` headers, which the re-drive's dry run lists.
-- Cost: one alert per event. A database outage dead-letters many events, so it alerts many times; #71 decides whether they should be dead-lettered at all.
+- Cost: one alert per event. A database outage would have meant many; since S-2.7 it dead-letters nothing and alerts once.
 - Who: you (alert on a dead letter), Claude (the mechanism), 2026-12-24. Src: `DeadLetterAlerts`, `EventConsumerTest`.
+
+**I-4.8 `OutageBackOff` waits for the database, `DatabaseOutage` asks it and alerts (S-2.7).**
+- Spring Kafka asks a `BackOff` for the next interval after each failure. During an outage ours answers "10 s" without using up an attempt; otherwise the usual back-off answers.
+- The event itself is tried again each round, not only the probe. Harmless: kyc's `prepare` reads its database before it calls the registry, so an outage makes no registry calls.
+- The consumer polls again after every wait, so Kafka doesn't take it for dead (`max.poll.interval.ms`, 5 min). With Hikari's default 30 s wait for a connection, a round is about 70 s.
+- `Inbox` reports the first event that gets through, which ends the outage: a success never reaches the error handler, so without it the next outage wouldn't alert.
+- Tested on real Postgres and Kafka: the kyc database refuses connections for 8 attempts, then both events are handled in order; an event that kills its own connection is dead-lettered after 5. Postgres itself isn't stopped, since the test JVM shares it.
+- Who: Claude. Src: `OutageBackOffTest`, `EventConsumerOutageTest`; ADR-0002 amended.
 
 ## I-5. KYC in code
 
@@ -3989,3 +4006,4 @@ Verification so far:
 - 2026-12-24: walkthrough, payment-service complete: `reconciliation` in part (S-39.5 to S-39.8) and `topup` (S-39.9 to S-39.19: daily re-alerts, the row moves before the release, no 30-day refund watch, manual settlement checks Stripe and records who and the reference, `recover` through Temporal's Reset, late webhooks judged by the state diagram, a dying workflow alerts at once, 503 when Temporal is down, the missing-webhook alarm, the won-dispute gap). `dispute` skipped. Not built yet.
 - 2026-12-24: payment batch (S-30, S-39) built, reviewed and pushed on `m4/payment-walkthrough` (cc3aabd): I-42, row 0.42. ADR-0013 amended.
 - 2026-12-24: every dead letter alerts: S-2.5 amended, I-4.7 added, built on `m4/payment-walkthrough`. Row 0.42 closed (stays as built).
+- 2026-12-24: #71 designed and built on `m4/payment-walkthrough`: S-2.7, I-4.8; ADR-0002 amended. S-37.8 (the registry down) stays open.

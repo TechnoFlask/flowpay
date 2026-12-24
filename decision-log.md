@@ -2439,6 +2439,13 @@ Internet → Caddy (443) ─ /                     → Angular files
   - Rejected: a separate Caffeine cache keyed by session id (a second lifetime to keep in step, and a key that changes at login); Spring's default store (per user, so two devices overwrite each other, and never emptied).
 - Interview: *"When would you add Redis?"*
 
+**S-40.11 A login ends after 10 minutes unused, and after 1 hour in total (step 3 talk, 2026-12-24).** The idle clock restarts on every request; the total doesn't.
+- Why (you): it moves money, like a banking app, so 5 to 10 minutes idle, and 1 hour in total. 10 rather than 5 (Claude): a card payment may spend up to 5 minutes at the bank's page.
+- The total limit is what stops an active thief: with an idle limit alone, a stolen cookie that keeps being used never expires.
+- How: the servlet container's session timeout for idle; Keycloak's session maximum for the total, so the first refresh after the hour fails and ends our session (up to 5 minutes late, the access token's life). Keycloak's idle limit is about 15 minutes, since it sees the user only when a token is refreshed. The gateway always sends `prompt=login`; without it, Keycloak's cookie would let an expired user back in without a password.
+- To test while building: whether logging in again within the hour starts a new hour in Keycloak or continues the old one. If it continues, the gateway must keep the total itself.
+- Interview: *"Your access token lives 5 minutes and the session 10. What happens at minute 6?"*
+
 **S-40.5 The gateway verifies the token before it counts by Customer.** Reading the id from an unverified token would let an attacker use a new fake id per request, or spend someone else's limit.
 
 **S-40.6 Rate limits differ per endpoint, stricter on writes.** Over the limit is a 429.

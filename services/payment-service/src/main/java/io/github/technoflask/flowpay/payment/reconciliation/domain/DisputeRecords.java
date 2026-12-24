@@ -15,9 +15,11 @@ public interface DisputeRecords {
     Optional<Dispute> byId(String disputeId);
 
     /**
-     * A keyset page of the Disputes Stripe opened in {@code [from, to)}, ordered by id.
+     * A keyset page of the Disputes Stripe opened in {@code [from, to)}, or that last changed here
+     * in it, ordered by id. A dispute's status moves weeks after it opens.
      *
      * @param after the last id of the previous page; null for the first
      */
-    List<Dispute> openedBetween(Instant from, Instant to, @Nullable String after, int limit);
+    List<Dispute> openedOrChangedBetween(
+            Instant from, Instant to, @Nullable String after, int limit);
 }

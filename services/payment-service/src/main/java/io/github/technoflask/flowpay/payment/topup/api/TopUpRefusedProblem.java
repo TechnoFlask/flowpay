@@ -3,6 +3,8 @@ package io.github.technoflask.flowpay.payment.topup.api;
 import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingResult;
 import io.github.technoflask.flowpay.payment.topup.usecase.StartTopUp;
 import io.github.technoflask.flowpay.platform.Problems;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -19,9 +21,8 @@ import org.springframework.http.ResponseEntity;
  * that fact everywhere (0.19, row 0.30): the request is fine, the caller's state isn't ready yet.
  * Every other refusal is about this request's amount, so 422.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TopUpRefusedProblem {
-
-    private TopUpRefusedProblem() {}
 
     static ResponseEntity.BodyBuilder status(StartTopUp.Refused refused) {
         return ResponseEntity.status(statusOf(refused));

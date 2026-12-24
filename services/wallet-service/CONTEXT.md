@@ -62,7 +62,7 @@ Money entering a Wallet from outside FlowPay. Payment's Top-up opens it, and its
 _Avoid_: Top-up (Payment's card payment that causes a Funding), deposit, injection
 
 **Pending Funding**:
-A Funding whose Top-up is in flight. It already counts towards the Funding Limit and reserves its room under the Balance Cap, so nothing else can take that room before its money arrives; settling releases the reservation. One still Pending more than an hour after opening is **stale**: its Top-up's workflow is gone, so a metric raises it, and only an operator cancels it, after checking in Stripe that the card was never charged. Nothing expires it on its own.
+A Funding whose Top-up is in flight. It already counts towards the Funding Limit and reserves its room under the Balance Cap, so nothing else can take that room before its money arrives; settling releases the reservation. One still Pending more than an hour after opening is **stale**: its Top-up's workflow is gone, so a metric raises it. An operator recovers the Top-up in Payment, whose workflow then settles the Funding; only with nothing to recover do they cancel it here, after checking in Stripe that the card was never charged. Nothing expires it on its own.
 _Avoid_: Hold (reserved for money set aside inside a balance)
 
 **Dispute hold**:

@@ -16,6 +16,7 @@ import io.github.technoflask.flowpay.payment.reconciliation.domain.ProviderState
 import io.github.technoflask.flowpay.payment.reconciliation.domain.StoredFinding;
 import io.github.technoflask.flowpay.payment.reconciliation.persistence.ReconciliationRepository;
 import io.github.technoflask.flowpay.payment.reconciliation.usecase.ReconcileDay.Summary;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
@@ -185,6 +186,72 @@ class ReconciliationAcceptanceTest {
                                 RECONCILIATION_RUN.FINISHED_AT.isNull()))
                 .isEqualTo(1);
         assertThat(output.getAll()).contains("Reconciliation of " + day + " (SECOND look) gave up");
+    }
+
+    /** A failed run is tried again as a whole; a human is told once, by the last attempt. */
+    @Test
+    void onlyTheLastAttemptOfARunAlerts(CapturedOutput output) {
+        LocalDate day = LocalDate.parse("2026-01-16");
+        stripe.refusing = true;
+        try {
+            ReconciliationWorkflow workflow =
+                    client.newWorkflowStub(
+                            ReconciliationWorkflow.class,
+                            WorkflowOptions.newBuilder()
+                                    .setWorkflowId(ReconciliationWorkflow.idFor(day))
+                                    .setTaskQueue(ReconciliationWorkflow.TASK_QUEUE)
+                                    .setRetryOptions(ReconciliationWorkflowImpl.RUN_RETRY)
+                                    .build());
+            assertThatThrownBy(() -> workflow.check(day, Look.FIRST))
+                    .isInstanceOf(WorkflowFailedException.class);
+        } finally {
+            stripe.refusing = false;
+        }
+
+        assertThat(output.getAll())
+                .contains("Reconciliation of " + day + " (FIRST look) failed on attempt 1;")
+                .contains("Reconciliation of " + day + " (FIRST look) failed on attempt 3;")
+                .doesNotContain("failed on attempt 4")
+                .containsOnlyOnce("Reconciliation of " + day + " (FIRST look) gave up");
+    }
+
+    /** An old Top-up that changed that day is checked with the day it changed. */
+    @Test
+    void aTopUpChangedThatDayIsChecked() {
+        LocalDate day = LocalDate.parse("2026-01-17");
+        TopUp old = topUp(TopUpState.FUNDED, fundedWithoutCharge, null, at(day.minusDays(9)));
+        topUps.insertIfKeyIsNew(
+                new TopUp(
+                        old.id(),
+                        old.customerId(),
+                        old.idempotencyKey(),
+                        old.amount(),
+                        old.state(),
+                        old.walletDeclineReason(),
+                        old.paymentIntentId(),
+                        old.refundId(),
+                        old.createdAt(),
+                        at(day)));
+
+        check(day, Look.FIRST);
+
+        assertThat(finding(day, FindingKind.CHARGE_MISSING).finding().reference())
+                .isEqualTo(fundedWithoutCharge);
+    }
+
+    /** Both sides agree the card is charged, so only its age gives a stuck Top-up away. */
+    @Test
+    void aTopUpStuckAtPaidIsReported() {
+        LocalDate day = LocalDate.parse("2026-01-18");
+        topUps.insertIfKeyIsNew(topUp(TopUpState.PAID, agreeing, null, at(day)));
+        stripe.payments.put(agreeing, new ProviderStatement.Payment(true, paise(50_000)));
+        stripe.add(at(day), line(LineCategory.CHARGE, "ch_" + agreeing, agreeing, 50_000));
+
+        assertThat(check(day, Look.FIRST).mismatches()).isEmpty();
+        assertThat(check(day, Look.SECOND).mismatches())
+                .singleElement()
+                .asString()
+                .startsWith("CHARGE_NOT_FUNDED " + agreeing);
     }
 
     /** Stripe: a charge nobody knows and one that agrees. Ours: a FUNDED with no charge. */

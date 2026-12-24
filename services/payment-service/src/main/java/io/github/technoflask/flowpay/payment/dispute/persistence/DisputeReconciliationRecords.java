@@ -25,8 +25,8 @@ class DisputeReconciliationRecords implements DisputeRecords {
     }
 
     @Override
-    public List<Dispute> openedBetween(
+    public List<Dispute> openedOrChangedBetween(
             Instant from, Instant to, @Nullable String after, int limit) {
-        return disputes.findOpenedBetween(from, to, after, limit);
+        return disputes.findOpenedOrChangedBetween(from, to, after, limit);
     }
 }

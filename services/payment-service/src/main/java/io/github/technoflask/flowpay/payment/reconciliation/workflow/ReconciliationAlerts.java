@@ -5,20 +5,21 @@ import io.github.technoflask.flowpay.payment.reconciliation.usecase.ReconcileDay
 import io.github.technoflask.flowpay.platform.Alerts;
 import io.temporal.workflow.Workflow;
 import java.time.LocalDate;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.slf4j.Logger;
 
 /**
  * What the reconciliation tells a human (S-24.6, S-24.7). Workflow code: the logger stays quiet
  * while it replays, so each alert goes out once.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ReconciliationAlerts {
 
     private static final Logger log = Workflow.getLogger(ReconciliationAlerts.class);
 
     /** At most this many mismatches are written out; the rest are in the table. */
     static final int LISTED = 20;
-
-    private ReconciliationAlerts() {}
 
     static void finished(LocalDate day, Look look, Summary summary) {
         if (summary.mismatches().isEmpty()) {
@@ -42,6 +43,16 @@ final class ReconciliationAlerts {
                 summary.cleared(),
                 day,
                 String.join("\n", summary.mismatches().stream().limit(LISTED).toList()));
+    }
+
+    /** Not an alert: the whole run is tried again. */
+    static void willRetry(LocalDate day, Look look, int attempt, Throwable cause) {
+        log.warn(
+                "Reconciliation of {} ({} look) failed on attempt {}; it runs again: {}",
+                day,
+                look,
+                attempt,
+                cause.getMessage());
     }
 
     static void failed(LocalDate day, Look look, Throwable cause) {

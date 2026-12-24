@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.technoflask.flowpay.contracts.activities.wallet.CancelFundingRequest;
 import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletResult;
@@ -15,6 +16,7 @@ import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.Fa
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.FakeWallet;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflowTest.RecordingTopUps;
 import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowFailedException;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.testing.WorkflowReplayer;
@@ -35,7 +37,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 /**
  * The refund when the card was charged but the Wallet declined the Funding (#53, S-21), on
  * Temporal's in-process test server with the same fakes as {@link TopUpWorkflowTest}. The test
- * server skips time while a test waits, so the 30-day watch after a refund takes milliseconds.
+ * server skips time while a test waits, so hours of polling take milliseconds.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class TopUpRefundWorkflowTest {
@@ -63,7 +65,11 @@ class TopUpRefundWorkflowTest {
         temporal.newWorker(WalletActivities.TASK_QUEUE).registerActivitiesImplementations(wallet);
         temporal.start();
         client = temporal.getWorkflowClient();
-        saga = new TemporalTopUpSaga(client, new PaymentWindow(PaymentWindow.DEFAULT));
+        saga =
+                new TemporalTopUpSaga(
+                        client,
+                        new PaymentWindow(PaymentWindow.DEFAULT),
+                        new DeadWorkflows(client));
     }
 
     @AfterEach
@@ -72,11 +78,11 @@ class TopUpRefundWorkflowTest {
     }
 
     /**
-     * REFUNDING before the refund, REFUNDED on Stripe's success, then 30 days' watch and one last
-     * look at Stripe before the workflow closes (S-21.1, S-21.6).
+     * REFUNDING before the refund, REFUNDED on Stripe's success, and the workflow ends: a failure
+     * weeks later is the webhook's to record.
      */
     @Test
-    void aDeclineAfterPaymentIsRefundedThenWatchedThirtyDays() {
+    void aDeclineAfterPaymentIsRefundedAndTheWorkflowEnds() {
         TopUp topUp = paid();
         long paidAt = temporal.currentTimeMillis();
 
@@ -90,9 +96,8 @@ class TopUpRefundWorkflowTest {
                         "refunding " + DECLINE,
                         "refunded " + re);
         assertThat(payments.refundsAtStripe).hasSize(1);
-        assertThat(payments.refundChecks).hasSize(1);
-        assertThat(payments.refundChecks.getFirst() - paidAt)
-                .isGreaterThanOrEqualTo(RefundCompensation.LATE_FAILURE_WINDOW.toMillis());
+        assertThat(payments.refundChecks).isEmpty();
+        assertThat(temporal.currentTimeMillis() - paidAt).isLessThan(Duration.ofDays(1).toMillis());
     }
 
     /**
@@ -139,14 +144,20 @@ class TopUpRefundWorkflowTest {
         assertThat(topUps.moves).endsWith("paid", "funded");
     }
 
-    /** A {@code refund.failed} days after the success: REFUND_FAILED and an alert (S-21.6). */
+    /**
+     * A {@code refund.failed} that comes while the release is stuck, so the workflow is still open:
+     * the webhook handed it to the workflow, which records it as the last thing it does.
+     */
     @Test
-    void aRefundFailingDaysLaterEndsRefundFailed(CapturedOutput output) {
+    void aFailureHeardWhileTheReleaseIsStuckIsRecorded(CapturedOutput output) {
+        wallet.broken.add("cancelFunding");
         TopUp topUp = paid();
         String re = FakePayments.refundId(topUp.id());
         temporal.sleep(Duration.ofDays(4));
+        assertThat(topUps.moves).last().isEqualTo("refunded " + re);
 
         workflow(topUp).refundFailed(new RefundFailed(re, "expired_or_canceled_card"));
+        wallet.broken.remove("cancelFunding");
         awaitClose(topUp);
 
         assertThat(topUps.moves).endsWith("refunded " + re, "refundFailedAfterSuccess");
@@ -155,18 +166,25 @@ class TopUpRefundWorkflowTest {
                 .contains("expired_or_canceled_card");
     }
 
-    /** A lost {@code refund.failed}: the last look at Stripe after 30 days catches it. */
+    /** Recording that failure breaks: the last step, so it alerts and stops, to be recovered. */
     @Test
-    void aLostLateFailureIsCaughtByTheLastLook() {
-        payments.refundStatusAnswers.add(RefundStatus.FAILED);
+    void aFailureHeardThatCannotBeRecordedAlertsAndStops(CapturedOutput output) {
+        wallet.broken.add("cancelFunding");
+        topUps.broken.add("refundFailedAfterSuccess");
         TopUp topUp = paid();
+        temporal.sleep(Duration.ofDays(4));
 
-        awaitClose(topUp);
+        workflow(topUp)
+                .refundFailed(new RefundFailed(FakePayments.refundId(topUp.id()), "expired_card"));
+        wallet.broken.remove("cancelFunding");
 
-        assertThat(topUps.moves).last().isEqualTo("refundFailedAfterSuccess");
+        assertThatThrownBy(() -> awaitClose(topUp)).isInstanceOf(WorkflowFailedException.class);
+        assertThat(output.getAll())
+                .containsOnlyOnce("its workflow stopped at a step that broke")
+                .contains("/v1/ops/top-ups/" + topUp.id() + "/recover");
     }
 
-    /** Pending: #52's backoff, an alert after 10 checks, then Stripe's success (S-21.7). */
+    /** Pending: polled with backoff, an alert after 10 checks, then Stripe's success. */
     @Test
     void aPendingRefundIsPolledWithBackoffAndAlertsAfterTenChecks(CapturedOutput output) {
         payments.refundAnswers.add(RefundStatus.PENDING);
@@ -178,8 +196,7 @@ class TopUpRefundWorkflowTest {
 
         awaitClose(topUp);
 
-        // Twelve checks while pending, then the last look after the 30-day watch.
-        assertThat(payments.refundChecks).hasSize(13);
+        assertThat(payments.refundChecks).hasSize(12);
         assertThat(output.getAll()).containsOnlyOnce("still pending after 10 checks");
         assertThat(topUps.moves).contains("refunded " + FakePayments.refundId(topUp.id()));
     }
@@ -248,9 +265,8 @@ class TopUpRefundWorkflowTest {
     }
 
     /**
-     * The saga's own path, recorded (S-21.13): refund, REFUNDED, release, then the 30-day watch. A
-     * change that reorders the compensations, or adds a command, fails here before it can strand a
-     * workflow in flight.
+     * The saga's own path, recorded: refund, REFUNDED, release. A change that reorders the
+     * compensations, or adds a command, fails here before it can strand a workflow in flight.
      */
     @Test
     void theSagasRefundStillReplays() throws Exception {

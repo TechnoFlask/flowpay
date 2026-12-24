@@ -9,6 +9,7 @@ import io.temporal.common.RetryOptions;
 import io.temporal.failure.ActivityFailure;
 import io.temporal.spring.boot.WorkflowImpl;
 import io.temporal.workflow.Workflow;
+import io.temporal.workflow.WorkflowInfo;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Map;
@@ -23,16 +24,30 @@ import org.jspecify.annotations.Nullable;
  * run didn't see, so it runs only after every page succeeded (S-24.6).
  *
  * <p>Unlike the money workflows, which retry for as long as it takes, a check gives up: each
- * activity retries with backoff for up to {@link #GIVE_UP_AFTER}, then the run alerts a human and
- * fails, unfinished. The next night's second look runs the day again.
+ * activity retries with backoff for up to {@link #GIVE_UP_AFTER}, then the run fails, unfinished.
+ * The nightly workflow retries the whole run a few times ({@link #RUN_RETRY}), each from the start:
+ * repeating pages is harmless, since findings are keyed. Only the last attempt alerts a human, so a
+ * failure that passes pages nobody. After that, the next night's second look runs the day again.
  */
 @WorkflowImpl(taskQueues = ReconciliationWorkflow.TASK_QUEUE)
 public class ReconciliationWorkflowImpl implements ReconciliationWorkflow {
 
-    /** How long one step may keep retrying before the day is given up for tonight. */
+    /** How long one step may keep retrying before this attempt at the day fails. */
     static final Duration GIVE_UP_AFTER = Duration.ofHours(2);
 
-    /** A page makes up to 50 Stripe calls (25 records, two each); each times out in 8 s. */
+    /** The whole run again after a failed one: four attempts, 30 minutes, 1 h and 2 h apart. */
+    static final RetryOptions RUN_RETRY =
+            RetryOptions.newBuilder()
+                    .setMaximumAttempts(4)
+                    .setInitialInterval(Duration.ofMinutes(30))
+                    .setBackoffCoefficient(2)
+                    .setMaximumInterval(Duration.ofHours(2))
+                    .build();
+
+    /**
+     * A page makes up to 20 Stripe calls (10 records, two each). Each times out in 8 s, so the
+     * slowest page takes under 3 minutes and a slow but working Stripe never fails an attempt.
+     */
     static final Duration ONE_ATTEMPT = Duration.ofMinutes(5);
 
     private final ReconciliationActivities activities =
@@ -70,9 +85,20 @@ public class ReconciliationWorkflowImpl implements ReconciliationWorkflow {
             ReconciliationAlerts.finished(day, look, summary);
             return summary;
         } catch (ActivityFailure e) {
-            ReconciliationAlerts.failed(day, look, e);
+            if (isLastAttempt()) {
+                ReconciliationAlerts.failed(day, look, e);
+            } else {
+                ReconciliationAlerts.willRetry(day, look, Workflow.getInfo().getAttempt(), e);
+            }
             throw e;
         }
+    }
+
+    /** A run started by hand has no retry policy, so its only attempt is its last. */
+    private static boolean isLastAttempt() {
+        WorkflowInfo info = Workflow.getInfo();
+        RetryOptions retry = info.getRetryOptions();
+        return retry == null || info.getAttempt() >= retry.getMaximumAttempts();
     }
 
     /** Every page of one kind of record; how many were checked. */

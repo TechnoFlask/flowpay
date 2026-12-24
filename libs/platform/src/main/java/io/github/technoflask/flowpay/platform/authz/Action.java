@@ -22,6 +22,9 @@ public enum Action {
     /** Retry a refund held for an operator: {@code ops} only. */
     RETRY_TOP_UP_REFUND(TopUpResource.class, TopUpPolicies::retryRefund),
 
+    /** Recover a Top-up whose workflow died: {@code ops} only. */
+    RECOVER_TOP_UP(TopUpResource.class, TopUpPolicies::recover),
+
     /** Retry, or skip as settled by hand, a dispute's money step held for an operator. */
     DECIDE_DISPUTE_MONEY_STEP(DisputeResource.class, DisputePolicies::decideMoneyStep),
 

@@ -1,9 +1,10 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
+import io.github.technoflask.flowpay.payment.shared.workflow.ActivityFailures;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
 import io.github.technoflask.flowpay.platform.Alerts;
-import io.temporal.failure.ApplicationFailure;
+import io.temporal.failure.ActivityFailure;
 import io.temporal.workflow.Workflow;
 import java.time.Duration;
 import java.util.UUID;
@@ -13,12 +14,20 @@ import org.slf4j.Logger;
 
 /**
  * Waiting for the Customer to pay, until Stripe's answer is final: SUCCEEDED or CANCELED, never
- * anything else (S-18.10, S-20.4, S-20.7).
+ * anything else.
  *
  * <p>The Customer has the workflow's {@link PaymentWindow}. A {@code paymentSucceeded} or {@code
- * paymentCanceled} signal is Stripe's own news and ends the wait; otherwise the timer fires and we
- * ask Stripe to cancel, and Stripe's answer decides. While Stripe says processing, ask again on
- * {@link StatusPolling}'s schedule, for as long as it takes: money in flight can't be cancelled.
+ * paymentCanceled} signal is Stripe's own news and ends any wait here; otherwise the timer fires
+ * and we ask Stripe to cancel, and Stripe's answer decides:
+ *
+ * <ul>
+ *   <li>processing: money in flight can't be cancelled, so ask again on {@link StatusPolling}'s
+ *       schedule, for as long as it takes;
+ *   <li>unpaid again (the processing payment failed): back to the cancel;
+ *   <li>the question itself breaks, or a cancel answers "unpaid", which makes no sense: alert and
+ *       ask again on {@link BrokenCall}'s schedule. Never close: the Customer may still pay, and
+ *       only a live workflow can hear it and fund the Wallet.
+ * </ul>
  *
  * <p>Also answers the {@code clientSecret} query, which is only offered while the Customer can
  * still pay.
@@ -28,6 +37,12 @@ final class PaymentSettlement {
 
     /** Not Lombok's @Slf4j: this logger stays quiet while the workflow replays. */
     private static final Logger log = Workflow.getLogger(PaymentSettlement.class);
+
+    /**
+     * Counts payments we had to find out about ourselves. One can be innocent (paid in the window's
+     * last second); several within an hour mean Stripe's webhooks aren't reaching us.
+     */
+    static final String WEBHOOK_MISSED = "top_up_payment_webhook_missed";
 
     private final PaymentActivities payments;
 
@@ -41,6 +56,12 @@ final class PaymentSettlement {
 
     /** True from the PaymentIntent until the wait for payment ends. */
     private boolean payable;
+
+    /** What to ask Stripe next. */
+    private enum Question {
+        CANCEL,
+        STATUS
+    }
 
     /** The PaymentIntent exists: the Customer may pay from now on. */
     void open(PaymentIntent intent) {
@@ -65,59 +86,113 @@ final class PaymentSettlement {
 
     /** The client secret while the Customer can still pay, else null. */
     @Nullable String clientSecret() {
-        return payable && !paid && !canceled ? clientSecret : null;
+        return payable && !hasNews() ? clientSecret : null;
     }
 
     /**
      * Waits out the window, then settles the payment: SUCCEEDED or CANCELED.
      *
-     * @param window from the workflow's input (S-25.5): recorded in history, so a replay waits the
-     *     same
+     * @param window from the workflow's input: recorded in history, so a replay waits the same
      */
     PaymentStatus settle(UUID topUpId, Duration window) {
         String pi = requirePaymentIntent();
-        Workflow.await(window, () -> paid || canceled);
-        PaymentStatus status = signalled();
-        if (status == null) {
-            status = payments.cancelPaymentIntent(pi);
-        }
-        StatusPolling polling = new StatusPolling();
-        while (status == PaymentStatus.PROCESSING || status == PaymentStatus.AWAITING_CUSTOMER) {
-            if (status == PaymentStatus.AWAITING_CUSTOMER) {
-                // The processing payment failed and the PaymentIntent is open again: the cancel
-                // path, whose answer is final unless the Customer is paying right now.
-                status = payments.cancelPaymentIntent(pi);
-                if (status == PaymentStatus.AWAITING_CUSTOMER) {
-                    throw ApplicationFailure.newNonRetryableFailure(
-                            "Stripe accepted no cancel for " + pi + " but says it is unpaid",
-                            "UnexpectedPaymentStatus");
-                }
-                continue;
-            }
-            Workflow.await(polling.nextWait(), () -> paid || canceled);
-            boolean alertDue = polling.checked();
-            PaymentStatus news = signalled();
-            status = news != null ? news : payments.paymentStatus(pi);
-            if (status == PaymentStatus.PROCESSING && alertDue) {
-                log.error(
-                        Alerts.ALERT,
-                        "Top-up {}: PaymentIntent {} still processing after {} checks; still"
-                                + " checking hourly. Look it up in Stripe",
-                        topUpId,
-                        pi,
-                        polling.checks());
-            }
-        }
+        Workflow.await(window, this::hasNews);
+        PaymentStatus settled = hasNews() ? news() : askUntilSettled(topUpId, pi);
         payable = false;
-        return status;
+        return settled;
     }
 
-    /** What the signals said, or null if Stripe hasn't told us anything. */
-    private @Nullable PaymentStatus signalled() {
-        if (paid) {
-            return PaymentStatus.SUCCEEDED;
+    private PaymentStatus askUntilSettled(UUID topUpId, String pi) {
+        StatusPolling polling = new StatusPolling();
+        boolean alertDue = false;
+        BrokenCall broken = new BrokenCall();
+        Question question = Question.CANCEL;
+        while (!hasNews()) {
+            String problem;
+            try {
+                PaymentStatus status = ask(question, pi);
+                if (status == PaymentStatus.SUCCEEDED) {
+                    noteMissedWebhook(topUpId, pi);
+                    return status;
+                }
+                if (status == PaymentStatus.CANCELED) {
+                    return status;
+                }
+                if (status == PaymentStatus.PROCESSING) {
+                    if (alertDue) {
+                        alertStillProcessing(topUpId, pi, polling.checks());
+                    }
+                    Workflow.await(polling.nextWait(), this::hasNews);
+                    alertDue = polling.checked();
+                    broken = new BrokenCall();
+                    question = Question.STATUS;
+                    continue;
+                }
+                if (question == Question.STATUS) {
+                    // The processing payment failed and the PaymentIntent is open again.
+                    question = Question.CANCEL;
+                    continue;
+                }
+                problem = "Stripe accepted no cancel but says it is unpaid";
+            } catch (ActivityFailure e) {
+                problem = ActivityFailures.describe(e);
+            }
+            if (broken.failed()) {
+                log.error(
+                        Alerts.ALERT,
+                        "Top-up {}: asking Stripe to settle PaymentIntent {} failed ({}){}; asking"
+                                + " again, at most hourly. The Customer may still pay, and is"
+                                + " funded if they do. Fix the cause: the next call moves on by"
+                                + " itself",
+                        topUpId,
+                        pi,
+                        problem,
+                        broken.failingFor());
+            }
+            Workflow.await(broken.nextWait(), this::hasNews);
         }
-        return canceled ? PaymentStatus.CANCELED : null;
+        return news();
+    }
+
+    private PaymentStatus ask(Question question, String pi) {
+        return switch (question) {
+            case CANCEL -> payments.cancelPaymentIntent(pi);
+            case STATUS -> payments.paymentStatus(pi);
+        };
+    }
+
+    /** Stripe's answer says paid; the webhook that should have said so hasn't come. */
+    private void noteMissedWebhook(UUID topUpId, String pi) {
+        if (paid) {
+            return;
+        }
+        log.warn(
+                "Top-up {}: PaymentIntent {} was paid, but no webhook told us. If it keeps"
+                        + " happening, check the signing secret and the endpoint in Stripe",
+                topUpId,
+                pi);
+        // The workflow's own scope: it doesn't count again when the workflow replays.
+        Workflow.getMetricsScope().counter(WEBHOOK_MISSED).inc(1);
+    }
+
+    private static void alertStillProcessing(UUID topUpId, String pi, int checks) {
+        log.error(
+                Alerts.ALERT,
+                "Top-up {}: PaymentIntent {} still processing after {} checks; still checking"
+                        + " hourly. Look it up in Stripe",
+                topUpId,
+                pi,
+                checks);
+    }
+
+    /** Stripe has told us the outcome. */
+    private boolean hasNews() {
+        return paid || canceled;
+    }
+
+    /** What Stripe told us; call only after {@link #hasNews}. A charge outweighs a cancel. */
+    private PaymentStatus news() {
+        return paid ? PaymentStatus.SUCCEEDED : PaymentStatus.CANCELED;
     }
 
     private boolean isOurs(String eventPaymentIntentId, String what) {

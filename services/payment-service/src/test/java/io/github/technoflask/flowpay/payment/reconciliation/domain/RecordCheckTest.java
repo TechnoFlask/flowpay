@@ -50,6 +50,27 @@ class RecordCheckTest {
                 .isEqualTo(FindingKind.CHARGE_MISSING);
     }
 
+    /** Charged and not funded: normal for seconds, stuck if the day's second look still sees it. */
+    @Test
+    void aTopUpStillPaidIsInFlightThenAMismatch() {
+        TopUp paid = topUp(TopUpState.PAID, "pi_1");
+
+        assertThat(RecordCheck.funding(paid, Look.FIRST))
+                .get()
+                .extracting(Finding::kind, Finding::reference, Finding::inFlight)
+                .containsExactly(FindingKind.CHARGE_NOT_FUNDED, "pi_1", true);
+        assertThat(RecordCheck.funding(paid, Look.SECOND))
+                .get()
+                .extracting(Finding::inFlight)
+                .isEqualTo(false);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TopUpState.class, mode = EnumSource.Mode.EXCLUDE, names = "PAID")
+    void anyOtherStateIsNotStuckBetweenChargeAndFunding(TopUpState state) {
+        assertThat(RecordCheck.funding(topUp(state, "pi_1"), Look.SECOND)).isEmpty();
+    }
+
     @Test
     void aFundedTopUpPaidInFullAgrees() {
         assertThat(RecordCheck.payment(topUp(TopUpState.FUNDED, "pi_1"), PAID_500)).isEmpty();

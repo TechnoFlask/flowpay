@@ -12,6 +12,7 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivitie
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGatewayRejectedException;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGatewayUnavailableException;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
@@ -23,6 +24,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -513,6 +515,20 @@ class TopUpAcceptanceTest {
         @Override
         public Refund refundStatus(String refundId) {
             return new Refund(refundId, RefundStatus.PENDING, null);
+        }
+
+        /** What Stripe lists for a payment, by PaymentIntent; nothing unless a test says so. */
+        final Map<String, List<Refund>> refundsAtStripe = new ConcurrentHashMap<>();
+
+        /** Payments Stripe can't be asked about now. */
+        final Set<String> unreachable = ConcurrentHashMap.newKeySet();
+
+        @Override
+        public List<Refund> refunds(String paymentIntentId) {
+            if (unreachable.contains(paymentIntentId)) {
+                throw new PaymentGatewayUnavailableException(new IOException("Stripe timed out"));
+            }
+            return refundsAtStripe.getOrDefault(paymentIntentId, List.of());
         }
     }
 }

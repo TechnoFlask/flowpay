@@ -23,3 +23,16 @@ dependencies {
     // OutboxRelayTest reads the relayed dispute events back from Kafka.
     testImplementation("org.apache.kafka:kafka-clients")
 }
+
+// jOOQ maps the enum columns and the times itself.
+tasks.named<JooqCodegen>("jooqCodegen") {
+    val payment = "io.github.technoflask.flowpay.payment"
+    // Not reconciliation_fee's: that is Stripe's balance currency, which FlowPay may not hold.
+    enumColumns.put("(top_up|dispute)\\.currency", "io.github.technoflask.flowpay.money.Currency")
+    enumColumns.put("top_up\\.state", "$payment.topup.domain.TopUpState")
+    enumColumns.put("dispute\\.status", "$payment.dispute.domain.DisputeStatus")
+    enumColumns.put("reconciliation_run\\.look", "$payment.reconciliation.domain.Look")
+    enumColumns.put("reconciliation_finding\\.kind", "$payment.reconciliation.domain.FindingKind")
+    enumColumns.put("reconciliation_finding\\.status", "$payment.reconciliation.domain.FindingStatus")
+    instantTimestamps = true
+}

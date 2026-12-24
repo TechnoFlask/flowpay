@@ -1,0 +1,18 @@
+meta {
+  name: 5. What ops may not do
+  seq: 5
+}
+
+docs {
+  The `ops` endpoints on the paid Top-up from **1. A pays**, which needs none of them, so each is
+  refused and nothing moves. (A Top-up they do help, one whose refund broke or whose workflow died,
+  can't be made on purpose here; the service's own tests do.)
+
+  Requests 2 to 4 sign in as `ops@flowpay.local` / `ops` (`credentials_id: ops`; the first time,
+  open the request's Auth tab and click **Get Access Token**).
+
+  1. **Settle as Customer A**: 403, the role is missing.
+  2. **Settle without a reference**: 422; money sent outside FlowPay needs the transfer's reference.
+  3. **Settle a funded Top-up**: 409; only a failed or held refund is owed by hand.
+  4. **Recover a funded Top-up**: 409; its workflow ended by itself, it didn't die.
+}

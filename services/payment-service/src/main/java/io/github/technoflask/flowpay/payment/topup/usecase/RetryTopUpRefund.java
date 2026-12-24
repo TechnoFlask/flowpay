@@ -52,7 +52,7 @@ public class RetryTopUpRefund {
         }
         boolean taken =
                 found.get().state().mayHoldRefund()
-                        && saga.decideHeldRefund(topUpId, HeldRefundDecision.RETRY);
+                        && saga.decideHeldRefund(topUpId, new HeldRefundDecision.Retry());
         TopUp now = topUps.find(topUpId).orElseThrow();
         return taken ? new Retried(now) : new NotNeedingAttention(now);
     }

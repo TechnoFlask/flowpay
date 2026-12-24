@@ -10,8 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * {@link Action#SETTLE_TOP_UP_MANUALLY} and {@link Action#RETRY_TOP_UP_REFUND} as a decision table
- * (ADR-0010): both are the same {@code ops} gate.
+ * The Top-up's operator actions as a decision table (ADR-0010): all are the same {@code ops} gate.
  */
 class TopUpPoliciesTest {
 
@@ -25,6 +24,9 @@ class TopUpPoliciesTest {
         "RETRY_TOP_UP_REFUND,    ops,          ALLOW,",
         "RETRY_TOP_UP_REFUND,    customer,     FORBID, PAYMENT_OPS_ONLY",
         "RETRY_TOP_UP_REFUND,    '',           FORBID, PAYMENT_OPS_ONLY",
+        "RECOVER_TOP_UP,         ops,          ALLOW,",
+        "RECOVER_TOP_UP,         customer,     FORBID, PAYMENT_OPS_ONLY",
+        "RECOVER_TOP_UP,         '',           FORBID, PAYMENT_OPS_ONLY",
     })
     void opsOnly(Action action, String roles, String outcome, String reason) {
         Set<String> roleSet = roles.isEmpty() ? Set.of() : Set.of(roles.split(";"));

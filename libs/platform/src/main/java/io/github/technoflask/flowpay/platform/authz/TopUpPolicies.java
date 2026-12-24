@@ -16,4 +16,9 @@ final class TopUpPolicies {
     static Decision retryRefund(AuthzContext context) {
         return StaffRole.OPS.only(context, Ops.PAYMENT_DENIED);
     }
+
+    /** Only {@code ops} may recover a Top-up whose workflow died. */
+    static Decision recover(AuthzContext context) {
+        return StaffRole.OPS.only(context, Ops.PAYMENT_DENIED);
+    }
 }

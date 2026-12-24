@@ -5,6 +5,7 @@ import io.github.technoflask.flowpay.payment.dispute.domain.DisputeEvents.Disput
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeEvents.DisputeEvent;
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeEvents.MisroutedEvent;
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeEvents.OtherEvent;
+import io.github.technoflask.flowpay.payment.dispute.domain.DisputeEvents.UnreadableEvent;
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeNews;
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeSaga;
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeStatus;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Service;
  *
  * <ol>
  *   <li>A payment or refund event, ticked on this endpoint by mistake → logged, a human alerted.
+ *   <li>A dispute event without a dispute in it → logged, a human alerted.
  *   <li>Another dispute event ({@code updated}, {@code funds_*}) → logged; the workflow's fetch
  *       catches what it says (S-22.7).
  *   <li>No Top-up has the payment → logged, a human alerted. Not a dispute about a top-up of ours,
@@ -60,6 +62,7 @@ public class HandleDisputeEvent {
         SIGNALLED,
         IGNORED,
         MISROUTED,
+        UNREADABLE,
         UNKNOWN_TOP_UP,
         UNKNOWN_STATUS,
         MISMATCH
@@ -94,6 +97,16 @@ public class HandleDisputeEvent {
                         misrouted.paymentIntentId(),
                         null,
                         Outcome.MISROUTED);
+            }
+            case UnreadableEvent unreadable -> {
+                log.error(
+                        Alerts.ALERT,
+                        "Stripe event {} ({}) carries no dispute: nothing done. Look it up in"
+                                + " Stripe's dashboard",
+                        unreadable.eventId(),
+                        unreadable.type());
+                yield logged(
+                        unreadable.eventId(), unreadable.type(), null, null, Outcome.UNREADABLE);
             }
             case DisputeChanged changed -> {
                 String paymentIntentId = changed.paymentIntentId();

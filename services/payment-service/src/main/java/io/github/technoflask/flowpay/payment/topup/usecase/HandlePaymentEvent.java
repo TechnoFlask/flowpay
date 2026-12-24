@@ -7,18 +7,19 @@ import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.PaymentC
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.PaymentEvent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.RefundChange;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.RefundChanged;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.UnreadableEvent;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.PaymentEventLog;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository.Written;
+import io.github.technoflask.flowpay.payment.topup.tracing.TopUpTracing;
 import io.github.technoflask.flowpay.platform.Alerts;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.time.Clock;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -27,24 +28,26 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 /**
- * What a verified webhook means for its Top-up (S-16.10, S-16.11, S-20.1, S-20.2, S-20.8). The
- * handler stays thin: check the event against our row, pass the news to the workflow, log it. Every
- * outcome here is answered 200; only {@link TopUpSaga.UnavailableException} (Temporal can't be
- * reached) escapes, so Stripe retries.
+ * What a verified webhook means for its Top-up. The handler stays thin: check the event against our
+ * row, pass the news to the workflow, log it. Every outcome here is answered 200; only {@link
+ * TopUpSaga.UnavailableException} (Temporal can't be reached) escapes, so Stripe retries.
  *
  * <ol>
- *   <li>A dispute event, which belongs on the dispute endpoint → logged, and a human is alerted.
+ *   <li>A dispute event, which belongs on the dispute endpoint, or one carrying the wrong object →
+ *       logged, and a human is alerted.
  *   <li>Neither a payment nor a refund outcome → logged, nothing else.
  *   <li>No Top-up for it → logged; nothing to do.
  *   <li>Doesn't match the Top-up ({@code pi_}, amount or currency) → not signalled; a human is
  *       alerted with the references. Nothing automatic can fix it.
- *   <li>Matches → signal the workflow. If it has closed already, the row must agree with the news;
- *       if it contradicts it, alert.
+ *   <li>Matches → signal the workflow. If it has closed already, the row must agree with the news:
+ *       it is in the state the news leads to, or in one that can follow it ({@link
+ *       TopUpState#isAtOrAfter}), since Stripe resends for days and in any order. If the row
+ *       contradicts the news, alert.
  * </ol>
  *
- * <p>A refund's outcome finds its Top-up by the payment it refunds (S-21.12), then is signalled the
- * same way. One closed-workflow case writes the row itself: a {@code refund.failed} for a Top-up
- * that closed REFUNDED, after its 30-day watch, becomes REFUND_FAILED here (S-21.10).
+ * <p>A refund's outcome finds its Top-up by the payment it refunds, then is signalled the same way.
+ * One closed-workflow case writes the row itself: the workflow ends once the refund succeeds, so a
+ * {@code refund.failed} for a Top-up that closed REFUNDED becomes REFUND_FAILED here.
  *
  * <p>The log is written after the signal: if writing it fails, Stripe retries, and the repeated
  * signal is a no-op.
@@ -53,17 +56,6 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 @Slf4j
 public class HandlePaymentEvent {
-
-    /** Final states that agree with each piece of news, for a workflow that has closed. */
-    private static final Set<TopUpState> AGREES_WITH_SUCCEEDED =
-            Set.of(TopUpState.PAID, TopUpState.FUNDED);
-
-    private static final Set<TopUpState> AGREES_WITH_CANCELED = Set.of(TopUpState.CANCELLED);
-
-    private static final Set<TopUpState> AGREES_WITH_REFUND_SUCCEEDED = Set.of(TopUpState.REFUNDED);
-
-    private static final Set<TopUpState> AGREES_WITH_REFUND_FAILED =
-            Set.of(TopUpState.REFUND_FAILED, TopUpState.REFUNDED_MANUALLY);
 
     private final TopUpRepository topUps;
     private final TopUpSaga saga;
@@ -77,6 +69,8 @@ public class HandlePaymentEvent {
         IGNORED,
         /** A dispute event sent to this endpoint; see {@link MisroutedEvent}. */
         MISROUTED,
+        /** The event carries the wrong object for its type; see {@link UnreadableEvent}. */
+        UNREADABLE,
         UNKNOWN_TOP_UP,
         MISMATCH,
         /** The workflow had closed; the row agrees with the news. */
@@ -101,35 +95,30 @@ public class HandlePaymentEvent {
                         misrouted.eventId(),
                         misrouted.type(),
                         misrouted.paymentIntentId());
-                yield logged(
-                        misrouted.eventId(),
-                        misrouted.type(),
-                        misrouted.paymentIntentId(),
-                        null,
-                        Outcome.MISROUTED);
+                yield logged(event, misrouted.paymentIntentId(), null, Outcome.MISROUTED);
+            }
+            case UnreadableEvent unreadable -> {
+                log.error(
+                        Alerts.ALERT,
+                        "Stripe event {} ({}) doesn't carry the object its type should: nothing"
+                                + " done. Look it up in Stripe. A payment's outcome isn't lost: the"
+                                + " Top-up asks Stripe itself when its payment window ends. A"
+                                + " refund's may be: compare the Top-up's refund with Stripe's",
+                        unreadable.eventId(),
+                        unreadable.type());
+                yield logged(event, null, null, Outcome.UNREADABLE);
             }
             case OtherEvent other -> {
                 log.info("Stripe event {} ({}) has no handler", other.eventId(), other.type());
-                yield logged(
-                        other.eventId(),
-                        other.type(),
-                        other.paymentIntentId(),
-                        null,
-                        Outcome.IGNORED);
+                yield logged(event, other.paymentIntentId(), null, Outcome.IGNORED);
             }
             case PaymentChanged changed ->
-                    logged(
-                            changed.eventId(),
-                            changed.type(),
-                            changed.paymentIntentId(),
-                            changed.topUpId(),
-                            handle(changed));
+                    logged(event, changed.paymentIntentId(), changed.topUpId(), handle(changed));
             case RefundChanged refund -> {
                 @Nullable TopUp topUp =
                         topUps.findByPaymentIntent(refund.paymentIntentId()).orElse(null);
                 yield logged(
-                        refund.eventId(),
-                        refund.type(),
+                        event,
                         refund.paymentIntentId(),
                         topUp == null ? null : topUp.id(),
                         handle(refund, topUp));
@@ -157,7 +146,7 @@ public class HandlePaymentEvent {
 
     /**
      * A late refund event: the workflow closed, so the row has the final word, except for a failure
-     * after REFUNDED, which only this webhook can still record (S-21.10).
+     * after REFUNDED, which only this webhook can still record.
      */
     private Outcome afterTheWorkflow(TopUp topUp, RefundChanged event) {
         TopUp now = topUps.find(topUp.id()).orElse(topUp);
@@ -167,8 +156,9 @@ public class HandlePaymentEvent {
             log.error(
                     Alerts.ALERT,
                     "Top-up {}: refund {} ended {} ({}) after the Top-up closed REFUNDED; now"
-                            + " REFUND_FAILED. The Customer's money is in our Stripe balance: pay it"
-                            + " back by hand, then mark it REFUNDED_MANUALLY",
+                            + " REFUND_FAILED. The Customer's money is in our Stripe balance: check"
+                            + " Stripe first for another refund, then pay it back by hand and mark"
+                            + " it REFUNDED_MANUALLY",
                     now.id(),
                     event.refundId(),
                     event.change(),
@@ -176,15 +166,9 @@ public class HandlePaymentEvent {
             return Outcome.REFUND_FAILED_LATE;
         }
         TopUpState state = topUps.find(topUp.id()).map(TopUp::state).orElse(now.state());
-        Set<TopUpState> agreeing =
-                failed ? AGREES_WITH_REFUND_FAILED : AGREES_WITH_REFUND_SUCCEEDED;
-        if (ours && agreeing.contains(state)) {
-            log.info(
-                    "Stripe event {} arrived after Top-up {} closed {}; consistent",
-                    event.eventId(),
-                    now.id(),
-                    state);
-            return Outcome.LATE;
+        TopUpState news = failed ? TopUpState.REFUND_FAILED : TopUpState.REFUNDED;
+        if (ours && state.isAtOrAfter(news)) {
+            return late(event, now.id(), state);
         }
         log.error(
                 Alerts.ALERT,
@@ -251,15 +235,10 @@ public class HandlePaymentEvent {
     /** A late event: the workflow closed, so the row has the final word. Re-read it. */
     private Outcome afterTheWorkflow(TopUp topUp, PaymentChanged event) {
         TopUpState state = topUps.find(topUp.id()).map(TopUp::state).orElse(topUp.state());
-        Set<TopUpState> agreeing =
-                event.change() == Change.SUCCEEDED ? AGREES_WITH_SUCCEEDED : AGREES_WITH_CANCELED;
-        if (agreeing.contains(state)) {
-            log.info(
-                    "Stripe event {} arrived after Top-up {} closed {}; consistent",
-                    event.eventId(),
-                    topUp.id(),
-                    state);
-            return Outcome.LATE;
+        TopUpState news =
+                event.change() == Change.SUCCEEDED ? TopUpState.PAID : TopUpState.CANCELLED;
+        if (state.isAtOrAfter(news)) {
+            return late(event, topUp.id(), state);
         }
         log.error(
                 Alerts.ALERT,
@@ -273,9 +252,17 @@ public class HandlePaymentEvent {
         return Outcome.CONTRADICTS;
     }
 
+    private static Outcome late(PaymentEvent event, UUID topUpId, TopUpState state) {
+        log.info(
+                "Stripe event {} arrived after Top-up {} closed {}; consistent",
+                event.eventId(),
+                topUpId,
+                state);
+        return Outcome.LATE;
+    }
+
     private Outcome logged(
-            String eventId,
-            String type,
+            PaymentEvent event,
             @Nullable String paymentIntentId,
             @Nullable UUID topUpId,
             Outcome outcome) {
@@ -283,7 +270,12 @@ public class HandlePaymentEvent {
             tracing.provider(topUpId);
         }
         eventLog.record(
-                eventId, type, paymentIntentId, topUpId, outcome.name(), Timestamps.now(clock));
+                event.eventId(),
+                event.type(),
+                paymentIntentId,
+                topUpId,
+                outcome.name(),
+                Timestamps.now(clock));
         return outcome;
     }
 }

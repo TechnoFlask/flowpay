@@ -5,9 +5,13 @@ import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeStatus;
 import io.github.technoflask.flowpay.payment.dispute.workflow.DisputeActivities.Stored;
 import io.github.technoflask.flowpay.payment.dispute.workflow.DisputeWorkflow.News;
+import io.github.technoflask.flowpay.payment.shared.workflow.ActivityFailures;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.platform.Alerts;
+import io.temporal.failure.ActivityFailure;
 import io.temporal.workflow.Workflow;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
@@ -20,11 +24,10 @@ import org.slf4j.Logger;
  * no hold, so a human is told what it means for that Top-up when it settles and again when the
  * dispute closes, whichever way.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class DisputeAlerts {
 
     private static final Logger log = Workflow.getLogger(DisputeAlerts.class);
-
-    private DisputeAlerts() {}
 
     static void opened(News news) {
         log.error(
@@ -173,6 +176,18 @@ final class DisputeAlerts {
                 "Dispute {}: Stripe refused to show it ({}); will ask again later",
                 news.disputeId(),
                 why);
+    }
+
+    /** A step nothing holds broke, so the workflow fails: nobody follows the dispute any more. */
+    static void stopped(News news, ActivityFailure broken) {
+        log.error(
+                Alerts.ALERT,
+                "Dispute {} on Top-up {}: its workflow stopped at a step that broke ({}), and"
+                        + " may be holding the Customer's money. Fix the cause, then reset the"
+                        + " workflow in Temporal to that step",
+                news.disputeId(),
+                news.topUpId(),
+                ActivityFailures.describe(broken));
     }
 
     private static @Nullable String funded(News news, boolean won, Stored stored, boolean skipped) {

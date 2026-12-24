@@ -14,9 +14,11 @@ import org.springframework.stereotype.Component;
 
 /**
  * Publishes how many Fundings are stale ({@link Funding#isStale}), for the alert. A stale Funding
- * holds Funding Limit and Balance Cap headroom until an operator checks Stripe and cancels it over
- * the ops endpoint. Nothing expires it on its own: if the card was charged after all, a silent
- * cancel would hide money with no Funding behind it.
+ * holds Funding Limit and Balance Cap headroom. The operator first recovers its Top-up in
+ * payment-service ({@code POST /v1/ops/top-ups/{id}/recover}), whose workflow then settles the
+ * Funding itself; only with nothing to recover do they check Stripe and cancel it over the ops
+ * endpoint here. Nothing expires it on its own: if the card was charged after all, a silent cancel
+ * would hide money with no Funding behind it.
  *
  * <p>Read from the table at each scrape; {@code NaN} while the count can't be read.
  */
@@ -36,7 +38,8 @@ public class StaleFundingMetrics implements MeterBinder {
                 .description(
                         "Fundings still Pending more than "
                                 + Funding.STALE_AFTER.toMinutes()
-                                + " minutes after opening")
+                                + " minutes after opening. Recover the Top-up in payment-service"
+                                + " first; cancel here only if there is nothing to recover")
                 .register(registry);
     }
 

@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.payment.reconciliation.usecase;
 
 import io.github.technoflask.flowpay.payment.dispute.domain.Dispute;
+import io.github.technoflask.flowpay.payment.reconciliation.ReconciliationProperties;
 import io.github.technoflask.flowpay.payment.reconciliation.domain.DayWindow;
 import io.github.technoflask.flowpay.payment.reconciliation.domain.DisputeRecords;
 import io.github.technoflask.flowpay.payment.reconciliation.domain.Finding;
@@ -47,8 +48,11 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ReconcileDay {
 
-    /** Our records per page: each may cost two Stripe calls. */
-    static final int RECORDS_PAGE = 25;
+    /**
+     * Our records per page: each may cost two Stripe calls. Small enough that a page fits one
+     * attempt of its activity even when every call is as slow as Stripe's timeout allows.
+     */
+    static final int RECORDS_PAGE = 10;
 
     private final ProviderStatement statement;
     private final TopUpRecords topUps;
@@ -87,14 +91,14 @@ public class ReconcileDay {
     }
 
     /**
-     * One page of the day's Top-ups, each against Stripe.
+     * One page of the Top-ups created or changed that day, each against Stripe.
      *
      * @param after the last Top-up id of the previous page; null for the first
      */
     public RecordsPage topUps(UUID runId, LocalDate day, Look look, @Nullable String after) {
         DayWindow window = window(day);
         List<TopUp> page =
-                topUps.createdBetween(
+                topUps.createdOrChangedBetween(
                         window.from(),
                         window.to(),
                         after == null ? null : UUID.fromString(after),
@@ -113,14 +117,14 @@ public class ReconcileDay {
     }
 
     /**
-     * One page of the Disputes Stripe opened that day, each against Stripe.
+     * One page of the Disputes opened or changed that day, each against Stripe.
      *
      * @param after the last dispute id of the previous page; null for the first
      */
     public RecordsPage disputes(UUID runId, LocalDate day, Look look, @Nullable String after) {
         DayWindow window = window(day);
         List<Dispute> page =
-                disputes.openedBetween(window.from(), window.to(), after, RECORDS_PAGE);
+                disputes.openedOrChangedBetween(window.from(), window.to(), after, RECORDS_PAGE);
         int found = 0;
         for (Dispute dispute : page) {
             Optional<Finding> finding =
@@ -185,6 +189,7 @@ public class ReconcileDay {
 
     private List<Finding> check(TopUp topUp, Look look) {
         List<Finding> found = new ArrayList<>();
+        RecordCheck.funding(topUp, look).ifPresent(found::add);
         String paymentIntentId = RecordCheck.paymentToAsk(topUp);
         if (paymentIntentId != null) {
             RecordCheck.payment(topUp, statement.payment(paymentIntentId).orElse(null))

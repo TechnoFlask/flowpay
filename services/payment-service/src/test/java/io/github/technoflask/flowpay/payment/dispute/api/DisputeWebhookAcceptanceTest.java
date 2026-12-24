@@ -237,6 +237,24 @@ class DisputeWebhookAcceptanceTest {
         assertThat(output.getAll()).contains(eventId).contains("belongs on the top-up endpoint");
     }
 
+    /** A dispute event carrying something else: nothing to act on, so a human looks. */
+    @Test
+    void aDisputeEventWithoutADisputeIsUnreadableAndAlerts(CapturedOutput output) {
+        String eventId = newEventId();
+        String odd =
+                event(
+                        eventId,
+                        "charge.dispute.created",
+                        """
+                        {"id": "cus_3Test", "object": "customer"}
+                        """);
+
+        assertThat(deliver(odd)).isEqualTo(200);
+
+        assertThat(outcome(eventId)).isEqualTo("UNREADABLE");
+        assertThat(output.getAll()).contains(eventId).contains("carries no dispute");
+    }
+
     /**
      * Only {@code created} and {@code closed} are handled; the workflow's fetch catches the rest.
      */

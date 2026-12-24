@@ -17,9 +17,11 @@ import org.springframework.stereotype.Service;
 
 /**
  * An operator cancels a stale Funding ({@link Funding#isStale}) once they have checked in Stripe
- * that its card was never charged. Its workflow is gone, so nothing else will ever settle it, and
- * until then it holds the Wallet's Funding Limit and Balance Cap headroom. The stale-Funding metric
- * is what sends them here.
+ * that its card was never charged. The last resort, for a Top-up whose workflow is beyond recovery:
+ * payment-service's {@code recover} comes first, since a revived workflow settles both the Top-up
+ * and this Funding, while a cancel here leaves the Top-up as it was. Until one of them happens the
+ * Funding holds the Wallet's Funding Limit and Balance Cap headroom. The stale-Funding metric is
+ * what sends them here.
  *
  * <p>The cancel itself is {@link CancelFunding}'s, under the Funding row's lock. Staleness is read
  * first, unlocked: it only grows, and if the Funding settles in between, the cancel finds it

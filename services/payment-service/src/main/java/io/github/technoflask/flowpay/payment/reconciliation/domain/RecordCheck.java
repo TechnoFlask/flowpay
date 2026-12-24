@@ -7,6 +7,8 @@ import io.github.technoflask.flowpay.payment.reconciliation.domain.ProviderState
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,9 +16,34 @@ import org.jspecify.annotations.Nullable;
  * whichever day Stripe put it in. This is the direction that sees what Stripe's statement can't: a
  * Top-up we say was charged, with no charge behind it. Empty when they agree.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RecordCheck {
 
-    private RecordCheck() {}
+    /**
+     * A Top-up still PAID, checked against nothing at Stripe: both sides agree the card is charged,
+     * so only its age gives it away. Funding takes seconds, so one still PAID on the day's second
+     * look is stuck.
+     */
+    public static Optional<Finding> funding(TopUp topUp, Look look) {
+        if (topUp.state() != TopUpState.PAID) {
+            return Optional.empty();
+        }
+        String reference = String.valueOf(topUp.paymentIntentId());
+        return Optional.of(
+                Finding.moving(
+                        reference,
+                        FindingKind.CHARGE_NOT_FUNDED,
+                        look,
+                        "Top-up "
+                                + topUp.id()
+                                + " is PAID since "
+                                + topUp.updatedAt()
+                                + ": "
+                                + topUp.amount()
+                                + " charged on "
+                                + reference
+                                + ", its Wallet neither funded nor the card refunded"));
+    }
 
     /** The PaymentIntent to ask Stripe about: the Top-up's, if its state says it was charged. */
     public static @Nullable String paymentToAsk(TopUp topUp) {

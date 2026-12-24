@@ -14,9 +14,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The {@code ops} endpoint for a stale Funding: its top-up's workflow is gone, and the operator has
- * checked in Stripe that the card was never charged. Not {@code @Idempotent}: it moves no money,
- * and a repeat answers the same 200.
+ * The {@code ops} endpoint for a stale Funding: its Top-up's workflow is gone, payment-service's
+ * {@code recover} had nothing to bring back, and the operator has checked in Stripe that the card
+ * was never charged. Not {@code @Idempotent}: it moves no money, and a repeat answers the same 200.
  */
 @RestController
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)

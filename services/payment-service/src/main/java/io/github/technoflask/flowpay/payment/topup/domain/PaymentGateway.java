@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.payment.topup.domain;
 
 import io.github.technoflask.flowpay.money.Money;
+import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -55,6 +56,15 @@ public interface PaymentGateway {
      */
     Refund refundStatus(String refundId);
 
+    /**
+     * Every refund the provider has for the payment, newest first: ours, or a human's from the
+     * provider's dashboard. Read before the Customer is paid outside the provider.
+     *
+     * @throws PaymentGatewayRejectedException if the provider refused the request itself
+     * @throws PaymentGatewayUnavailableException if the provider can't be asked now
+     */
+    List<Refund> refunds(String paymentIntentId);
+
     /** Where a refund is at the provider, in the words the workflow branches on. */
     enum RefundStatus {
         /** Sent, outcome unknown: for cards, mostly our provider balance can't cover it yet. */
@@ -72,7 +82,16 @@ public interface PaymentGateway {
      * @param failureReason the provider's own words for a failed or cancelled refund, for the alert
      *     only, never the API (S-21.3); else null
      */
-    record Refund(String id, RefundStatus status, @Nullable String failureReason) {}
+    record Refund(String id, RefundStatus status, @Nullable String failureReason) {
+
+        /**
+         * The money went back to the Customer, or is on its way. Not named {@code isLive}: that
+         * would be written into the workflow's history as a field.
+         */
+        public boolean live() {
+            return status == RefundStatus.PENDING || status == RefundStatus.SUCCEEDED;
+        }
+    }
 
     /** Where a payment is at the provider, in the words the workflow branches on. */
     enum PaymentStatus {

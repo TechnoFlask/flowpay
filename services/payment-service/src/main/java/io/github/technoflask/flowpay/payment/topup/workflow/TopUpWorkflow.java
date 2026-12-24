@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
+import io.github.technoflask.flowpay.payment.topup.domain.ManualSettlement;
 import io.temporal.workflow.QueryMethod;
 import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.UpdateMethod;
@@ -65,7 +66,8 @@ public interface TopUpWorkflow {
 
     /**
      * The card's bank returned the refund; the money is in our Stripe balance. Can follow a
-     * success, up to 30 days later (S-21.6).
+     * success, up to 30 days later: usually after the workflow has ended, when the webhook records
+     * it on the row instead.
      */
     @SignalMethod(name = "RefundFailed")
     void refundFailed(RefundFailed event);
@@ -90,11 +92,11 @@ public interface TopUpWorkflow {
      * once the row has moved (or the move broke, and it holds anew).
      */
     @UpdateMethod(name = "SettleRefundManually")
-    void settleRefundManually();
+    void settleRefundManually(ManualSettlement settlement);
 
     /** Rejects a settlement unless the refund is held and no decision is being acted on. */
     @UpdateValidatorMethod(updateName = "SettleRefundManually")
-    void validateSettleRefundManually();
+    void validateSettleRefundManually(ManualSettlement settlement);
 
     /** The {@code client_secret} while the Top-up can be paid; else null. */
     @QueryMethod(name = "ClientSecret")

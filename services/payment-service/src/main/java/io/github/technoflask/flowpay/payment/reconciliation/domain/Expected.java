@@ -34,7 +34,9 @@ public enum Expected {
 
     /**
      * A refund line, made when the refund was created. REFUND_FAILED and REFUNDED_MANUALLY keep the
-     * refund that failed, if Stripe made one; REFUND_NEEDS_ATTENTION never made one (S-21.14).
+     * refund that failed, if Stripe made one. REFUND_NEEDS_ATTENTION records none, but Stripe may
+     * have made one before the step recording it broke. It stays a mismatch on purpose: an operator
+     * who doesn't know of that refund could pay the Customer a second time.
      */
     public static Expected refund(TopUpState state) {
         return switch (state) {
@@ -57,7 +59,8 @@ public enum Expected {
     public static Expected refundFailure(TopUpState state) {
         return switch (state) {
             case REFUND_FAILED, REFUNDED_MANUALLY, REFUND_NEEDS_ATTENTION -> YES;
-            // The refund.failed webhook moves these; REFUNDED is watched for 30 days (S-21.6).
+            // The refund.failed webhook moves these, a REFUNDED one up to 30 days later. If the
+            // webhook was lost, the second look's mismatch is what tells a human.
             case REFUNDING, REFUNDED -> MAY_ARRIVE;
             case CREATED, REFUSED, FAILED, AWAITING_PAYMENT, CANCELLED, PAID, FUNDED, DISPUTED ->
                     NONE;

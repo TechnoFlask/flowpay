@@ -85,6 +85,12 @@ public interface PaymentEvents {
             implements PaymentEvent {}
 
     /**
+     * An event of a type this endpoint handles, carrying some other object than that type should.
+     * Resending it would bring the same, so it isn't refused; a human looks.
+     */
+    record UnreadableEvent(String eventId, String type) implements PaymentEvent {}
+
+    /**
      * Any other event: a pending refund (no outcome yet), or a type we don't handle. Logged and
      * answered 200.
      *

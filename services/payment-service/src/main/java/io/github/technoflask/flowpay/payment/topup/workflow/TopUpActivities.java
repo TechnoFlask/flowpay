@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
+import io.github.technoflask.flowpay.payment.topup.domain.ManualSettlement;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 import java.util.UUID;
@@ -50,7 +51,7 @@ public interface TopUpActivities {
     @ActivityMethod(name = "MarkTopUpRefundNeedsAttention")
     void needsAttention(UUID topUpId, String walletDeclineReason);
 
-    /** An operator paid the held refund back outside Stripe (S-21.14). */
+    /** An operator paid the held refund back outside Stripe; {@code settlement} is their proof. */
     @ActivityMethod(name = "MarkTopUpRefundedManually")
-    void refundedManually(UUID topUpId);
+    void refundedManually(UUID topUpId, ManualSettlement settlement);
 }

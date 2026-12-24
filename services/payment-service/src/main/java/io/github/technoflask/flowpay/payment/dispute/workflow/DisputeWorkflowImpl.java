@@ -87,7 +87,15 @@ public class DisputeWorkflowImpl implements DisputeWorkflow {
     public void run(Input input) {
         Workflow.await(() -> facts != null);
         News news = Objects.requireNonNull(facts);
+        try {
+            follow(news);
+        } catch (ActivityFailure e) {
+            DisputeAlerts.stopped(news, e);
+            throw e;
+        }
+    }
 
+    private void follow(News news) {
         Stored stored = disputes.record(news);
         if (stored.isNew()) {
             DisputeAlerts.opened(news);
@@ -328,11 +336,12 @@ public class DisputeWorkflowImpl implements DisputeWorkflow {
     }
 
     /**
-     * The Top-up's money has stopped moving: final, or REFUNDED, which can still fail but never
-     * reaches the Main Balance either way (S-22.1 amended).
+     * The Top-up's money has stopped moving: final, REFUNDED, which can still fail but never
+     * reaches the Main Balance either way, or REFUND_FAILED, which only an operator moves on, and
+     * who must hear now not to pay by hand while the dispute is open.
      */
     private static boolean isSettled(TopUpState state) {
-        return state.isFinal() || state == TopUpState.REFUNDED;
+        return state.isFinal() || state == TopUpState.REFUNDED || state == TopUpState.REFUND_FAILED;
     }
 
     private void requireHeldStep() {

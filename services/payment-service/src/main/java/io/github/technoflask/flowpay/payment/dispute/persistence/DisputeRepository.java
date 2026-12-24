@@ -9,7 +9,6 @@ import io.github.technoflask.flowpay.payment.dispute.domain.DisputeStatus;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import lombok.AccessLevel;
@@ -43,14 +42,14 @@ public class DisputeRepository {
                         .set(DISPUTE.PAYMENT_INTENT_ID, dispute.paymentIntentId())
                         .set(DISPUTE.TOP_UP_ID, dispute.topUpId())
                         .set(DISPUTE.AMOUNT, dispute.amount().amount())
-                        .set(DISPUTE.CURRENCY, dispute.amount().currency().name())
+                        .set(DISPUTE.CURRENCY, dispute.amount().currency())
                         .set(DISPUTE.REASON, dispute.reason())
-                        .set(DISPUTE.EVIDENCE_DUE_BY, column(dispute.evidenceDueBy()))
+                        .set(DISPUTE.EVIDENCE_DUE_BY, stored(dispute.evidenceDueBy()))
                         .set(DISPUTE.SHORTFALL, shortfall == null ? null : shortfall.amount())
-                        .set(DISPUTE.STATUS, dispute.status().name())
-                        .set(DISPUTE.OPENED_AT, Timestamps.toColumn(dispute.openedAt()))
-                        .set(DISPUTE.CLOSED_AT, column(dispute.closedAt()))
-                        .set(DISPUTE.UPDATED_AT, Timestamps.toColumn(dispute.updatedAt()))
+                        .set(DISPUTE.STATUS, dispute.status())
+                        .set(DISPUTE.OPENED_AT, Timestamps.stored(dispute.openedAt()))
+                        .set(DISPUTE.CLOSED_AT, stored(dispute.closedAt()))
+                        .set(DISPUTE.UPDATED_AT, Timestamps.stored(dispute.updatedAt()))
                         .onConflictDoNothing()
                         .execute();
         return inserted == 1;
@@ -63,16 +62,21 @@ public class DisputeRepository {
     }
 
     /**
-     * A keyset page of the disputes Stripe opened in {@code [from, to)}, ordered by id (the
-     * reconciliation, S-24.4).
+     * A keyset page of the disputes Stripe opened in {@code [from, to)}, or that last changed here
+     * in it, ordered by id (the reconciliation).
      *
      * @param after the last id of the previous page; null for the first
      */
-    public List<Dispute> findOpenedBetween(
+    public List<Dispute> findOpenedOrChangedBetween(
             Instant from, Instant to, @Nullable String after, int limit) {
+        Instant start = Timestamps.stored(from);
+        Instant end = Timestamps.stored(to);
         return dsl.selectFrom(DISPUTE)
-                .where(DISPUTE.OPENED_AT.ge(Timestamps.toColumn(from)))
-                .and(DISPUTE.OPENED_AT.lt(Timestamps.toColumn(to)))
+                .where(
+                        DISPUTE.OPENED_AT
+                                .ge(start)
+                                .and(DISPUTE.OPENED_AT.lt(end))
+                                .or(DISPUTE.UPDATED_AT.ge(start).and(DISPUTE.UPDATED_AT.lt(end))))
                 .and(after == null ? DSL.noCondition() : DISPUTE.ID.gt(after))
                 .orderBy(DISPUTE.ID)
                 .limit(limit)
@@ -87,11 +91,11 @@ public class DisputeRepository {
     public boolean move(DisputeStatus from, Dispute moved) {
         int updated =
                 dsl.update(DISPUTE)
-                        .set(DISPUTE.STATUS, moved.status().name())
-                        .set(DISPUTE.CLOSED_AT, column(moved.closedAt()))
-                        .set(DISPUTE.UPDATED_AT, Timestamps.toColumn(moved.updatedAt()))
+                        .set(DISPUTE.STATUS, moved.status())
+                        .set(DISPUTE.CLOSED_AT, stored(moved.closedAt()))
+                        .set(DISPUTE.UPDATED_AT, Timestamps.stored(moved.updatedAt()))
                         .where(DISPUTE.ID.eq(moved.id()))
-                        .and(DISPUTE.STATUS.eq(from.name()))
+                        .and(DISPUTE.STATUS.eq(from))
                         .execute();
         return updated == 1;
     }
@@ -112,23 +116,19 @@ public class DisputeRepository {
         int updated =
                 dsl.update(DISPUTE)
                         .set(DISPUTE.SHORTFALL, shortfall.amount())
-                        .set(DISPUTE.UPDATED_AT, Timestamps.toColumn(held.updatedAt()))
+                        .set(DISPUTE.UPDATED_AT, Timestamps.stored(held.updatedAt()))
                         .where(DISPUTE.ID.eq(held.id()))
                         .and(DISPUTE.SHORTFALL.isNull())
                         .execute();
         return updated == 1;
     }
 
-    private static @Nullable OffsetDateTime column(@Nullable Instant instant) {
-        return instant == null ? null : Timestamps.toColumn(instant);
-    }
-
-    private static @Nullable Instant instant(@Nullable OffsetDateTime column) {
-        return column == null ? null : column.toInstant();
+    private static @Nullable Instant stored(@Nullable Instant instant) {
+        return instant == null ? null : Timestamps.stored(instant);
     }
 
     private static Dispute row(Record row) {
-        Currency currency = Currency.valueOf(row.get(DISPUTE.CURRENCY));
+        Currency currency = row.get(DISPUTE.CURRENCY);
         BigDecimal shortfall = row.get(DISPUTE.SHORTFALL);
         return new Dispute(
                 row.get(DISPUTE.ID),
@@ -136,11 +136,11 @@ public class DisputeRepository {
                 row.get(DISPUTE.TOP_UP_ID),
                 new Money(row.get(DISPUTE.AMOUNT), currency),
                 row.get(DISPUTE.REASON),
-                instant(row.get(DISPUTE.EVIDENCE_DUE_BY)),
+                row.get(DISPUTE.EVIDENCE_DUE_BY),
                 shortfall == null ? null : new Money(shortfall, currency),
-                DisputeStatus.valueOf(row.get(DISPUTE.STATUS)),
-                row.get(DISPUTE.OPENED_AT).toInstant(),
-                instant(row.get(DISPUTE.CLOSED_AT)),
-                row.get(DISPUTE.UPDATED_AT).toInstant());
+                row.get(DISPUTE.STATUS),
+                row.get(DISPUTE.OPENED_AT),
+                row.get(DISPUTE.CLOSED_AT),
+                row.get(DISPUTE.UPDATED_AT));
     }
 }

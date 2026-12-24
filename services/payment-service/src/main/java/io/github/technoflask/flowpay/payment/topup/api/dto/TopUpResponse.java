@@ -14,8 +14,9 @@ import org.jspecify.annotations.Nullable;
  * @param state {@code CREATED}, {@code REFUSED}, {@code FAILED}, {@code AWAITING_PAYMENT}, {@code
  *     PAID}, {@code FUNDED}, {@code CANCELLED}, {@code REFUNDING}, {@code REFUNDED}, {@code
  *     REFUND_FAILED}, {@code REFUNDED_MANUALLY}, {@code DISPUTED} or {@code REFUND_NEEDS_ATTENTION}
- * @param walletDeclineReason why the Wallet said no, wallet-service's code ({@code WALLET_…}):
- *     before the charge (REFUSED) or after it (the refund states, S-21.2); else null
+ * @param walletDeclineReason why the Wallet wasn't funded: wallet-service's code ({@code WALLET_…})
+ *     when it said no, before the charge (REFUSED) or after it (the refund states); {@code
+ *     PAYMENT_FUNDING_FAILED} when funding it broke on our side after the charge; else null
  * @param failureCode our code when we failed the Customer: {@value #FAILURE_CODE} for a Failed
  *     Top-up (S-20.6), {@value #REFUND_FAILURE_CODE} for a refund that failed or is held for an
  *     operator, meaning "your money is with us; contact support" (S-21.3, S-21.14); else null
@@ -56,12 +57,31 @@ public record TopUpResponse(
         return new TopUpResponse(
                 topUp.id(),
                 Amount.of(topUp.amount()),
-                topUp.state().name(),
+                state(topUp.state()),
                 topUp.walletDeclineReason(),
                 failureCode(topUp.state()),
                 clientSecret,
                 topUp.createdAt(),
                 topUp.updatedAt());
+    }
+
+    /** Written out, so renaming a state in the code never changes the API. */
+    private static String state(TopUpState state) {
+        return switch (state) {
+            case CREATED -> "CREATED";
+            case REFUSED -> "REFUSED";
+            case FAILED -> "FAILED";
+            case AWAITING_PAYMENT -> "AWAITING_PAYMENT";
+            case CANCELLED -> "CANCELLED";
+            case PAID -> "PAID";
+            case FUNDED -> "FUNDED";
+            case REFUNDING -> "REFUNDING";
+            case REFUND_NEEDS_ATTENTION -> "REFUND_NEEDS_ATTENTION";
+            case DISPUTED -> "DISPUTED";
+            case REFUNDED -> "REFUNDED";
+            case REFUND_FAILED -> "REFUND_FAILED";
+            case REFUNDED_MANUALLY -> "REFUNDED_MANUALLY";
+        };
     }
 
     private static @Nullable String failureCode(TopUpState state) {

@@ -26,7 +26,8 @@ class TopUpReconciliationRecords implements TopUpRecords {
     }
 
     @Override
-    public List<TopUp> createdBetween(Instant from, Instant to, @Nullable UUID after, int limit) {
-        return topUps.findCreatedBetween(from, to, after, limit);
+    public List<TopUp> createdOrChangedBetween(
+            Instant from, Instant to, @Nullable UUID after, int limit) {
+        return topUps.findCreatedOrChangedBetween(from, to, after, limit);
     }
 }

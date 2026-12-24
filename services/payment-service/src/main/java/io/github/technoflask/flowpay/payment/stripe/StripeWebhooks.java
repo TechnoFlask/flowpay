@@ -16,6 +16,8 @@ import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents.NotConfi
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,25 +26,24 @@ import org.jspecify.annotations.Nullable;
  * ticked for it in the dashboard; a type ticked on the wrong endpoint is told apart from one we
  * never handle, so it can alert instead of being ignored.
  */
-final class StripeWebhooks {
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+public final class StripeWebhooks {
 
-    static final String PAYMENT_SUCCEEDED = "payment_intent.succeeded";
-    static final String PAYMENT_CANCELED = "payment_intent.canceled";
-    static final String REFUND_EVENTS = "refund.";
+    public static final String PAYMENT_SUCCEEDED = "payment_intent.succeeded";
+    public static final String PAYMENT_CANCELED = "payment_intent.canceled";
+    public static final String REFUND_EVENTS = "refund.";
     static final String DISPUTE_CREATED = "charge.dispute.created";
     static final String DISPUTE_CLOSED = "charge.dispute.closed";
 
-    private StripeWebhooks() {}
-
     /** The types the top-up endpoint handles: payments and refunds. */
-    static boolean isTopUpType(String type) {
+    public static boolean isTopUpType(String type) {
         return type.equals(PAYMENT_SUCCEEDED)
                 || type.equals(PAYMENT_CANCELED)
                 || type.startsWith(REFUND_EVENTS);
     }
 
     /** The types the dispute endpoint handles. Other {@code charge.dispute.*} are ignored. */
-    static boolean isDisputeType(String type) {
+    public static boolean isDisputeType(String type) {
         return type.equals(DISPUTE_CREATED) || type.equals(DISPUTE_CLOSED);
     }
 
@@ -52,7 +53,7 @@ final class StripeWebhooks {
      *
      * @param setting the property that holds {@code secret}, for the not-configured message
      */
-    static Event verify(
+    public static Event verify(
             String payload,
             @Nullable String signature,
             String secret,
@@ -78,7 +79,7 @@ final class StripeWebhooks {
      * back to the lenient read. The fields we use (ids, amounts, currency, statuses, metadata) are
      * stable.
      */
-    static StripeObject object(Event event) {
+    public static StripeObject object(Event event) {
         EventDataObjectDeserializer data = event.getDataObjectDeserializer();
         if (data.getObject().isPresent()) {
             return data.getObject().get();
@@ -91,7 +92,7 @@ final class StripeWebhooks {
     }
 
     /** Stripe's minor units back to Money; null for a currency FlowPay doesn't hold. */
-    static @Nullable Money money(@Nullable Long minorUnits, @Nullable String currency) {
+    public static @Nullable Money money(@Nullable Long minorUnits, @Nullable String currency) {
         if (minorUnits == null || currency == null) {
             return null;
         }
@@ -105,7 +106,7 @@ final class StripeWebhooks {
     }
 
     /** The {@code pi_} an event's object names, if it names one. */
-    static @Nullable String paymentIntentOf(StripeObject object) {
+    public static @Nullable String paymentIntentOf(StripeObject object) {
         return switch (object) {
             case Refund refund -> refund.getPaymentIntent();
             case Dispute dispute -> dispute.getPaymentIntent();

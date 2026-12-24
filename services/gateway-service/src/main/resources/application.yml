@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: gateway-service
+  config:
+    import: classpath:flowpay-platform.yml
+  # A request waits here for as long as its service takes, so waiting must be cheap.
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      imperative:
+        factory: jdk
+      # Every service is on the same network: one that doesn't accept a connection in 2s is down.
+      connect-timeout: 2s
+      # How long a service may take to answer. Longer than payment-service's slowest honest answer,
+      # flowpay.top-ups.start-wait (10s), so the gateway never gives up on a top-up that is fine.
+      read-timeout: 15s
+
+server:
+  port: 8080
+
+---
+# Everything running on the host: each service's bootRun port.
+spring:
+  config:
+    activate:
+      on-profile: local
+flowpay:
+  gateway:
+    services:
+      kyc: http://localhost:8081
+      wallet: http://localhost:8082
+      notification: http://localhost:8083
+      payment: http://localhost:8084
+      reporting: http://localhost:8085
+
+---
+# Everything on the compose network, where Docker's DNS resolves each service's name.
+spring:
+  config:
+    activate:
+      on-profile: docker
+flowpay:
+  gateway:
+    services:
+      kyc: http://kyc-service:8081
+      wallet: http://wallet-service:8082
+      notification: http://notification-service:8083
+      payment: http://payment-service:8084
+      reporting: http://reporting-service:8085

@@ -1,5 +1,7 @@
 [versions]
 spring-boot = "4.1.1"
+# Not managed by Boot. The gateway's. 2025.1.x is the release train for Boot 4.0 and 4.1.
+spring-cloud = "2025.1.6"
 spotless = "8.10.4"
 # 1.37.0 breaks Spotless (diffplug/spotless#3126); bump once a release includes google/google-java-format@a51e46a
 google-java-format = "1.36.1"
@@ -26,6 +28,7 @@ wiremock = "3.13.2"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+spring-cloud-bom = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
 opentelemetry-logback-appender = { module = "io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0", version.ref = "opentelemetry-logback-appender" }
 archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
 resilience4j-spring-boot = { module = "io.github.resilience4j:resilience4j-spring-boot4", version.ref = "resilience4j" }

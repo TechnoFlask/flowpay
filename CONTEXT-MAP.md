@@ -10,7 +10,7 @@ FlowPay is a digital wallet where verified customers hold money, set it aside in
 - [Payment](./services/payment-service/CONTEXT.md): moves money between FlowPay and outside payment providers (card top-ups through Stripe)
 - [Reporting](./services/reporting-service/CONTEXT.md): gives admins daily totals and current counts, from events, holding no personal data
 
-Identity (registration, login, credentials) belongs to Keycloak and is not a FlowPay context.
+Identity (registration, login, credentials) belongs to Keycloak and is not a FlowPay context. Neither is `gateway-service`, the one address clients call: it routes requests and holds no domain rules (ADR-0015).
 
 ## Shared language
 

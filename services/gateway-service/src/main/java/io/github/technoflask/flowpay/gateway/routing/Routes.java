@@ -1,0 +1,91 @@
+package io.github.technoflask.flowpay.gateway.routing;
+
+import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.stripPrefix;
+import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
+import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
+import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
+import static org.springframework.web.servlet.function.RequestPredicates.POST;
+import static org.springframework.web.servlet.function.RequestPredicates.path;
+
+import io.github.technoflask.flowpay.platform.authz.Admin;
+import io.github.technoflask.flowpay.platform.authz.Ops;
+import java.net.URI;
+import java.util.Arrays;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.function.RequestPredicate;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.ServerResponse;
+
+/**
+ * The route table. Only what is listed here can be reached through the gateway; any other path is a
+ * 404. Clients put {@code /api} in front of a service's own path, and the gateway takes it off
+ * again: {@code /api/v1/transfers} here is {@code /v1/transfers} in wallet-service.
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(ServiceAddresses.class)
+class Routes {
+
+    private static final String API = "/api";
+    private static final String OPS = API + Ops.PATH_PREFIX;
+
+    @Bean
+    RouterFunction<ServerResponse> kycRoutes(ServiceAddresses services) {
+        return api("kyc", services.kyc(), API + "/v1/kyc/**");
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> walletRoutes(ServiceAddresses services) {
+        return api(
+                "wallet",
+                services.wallet(),
+                API + "/v1/wallets/**",
+                API + "/v1/transfers/**",
+                API + "/v1/fundings/**",
+                OPS + "/fundings/**");
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> notificationRoutes(ServiceAddresses services) {
+        return api("notification", services.notification(), API + "/v1/notifications/**");
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> paymentRoutes(ServiceAddresses services) {
+        return api(
+                "payment",
+                services.payment(),
+                API + "/v1/top-ups/**",
+                OPS + "/top-ups/**",
+                OPS + "/disputes/**");
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> reportingRoutes(ServiceAddresses services) {
+        return api("reporting", services.reporting(), API + Admin.PATH_PREFIX + "/**");
+    }
+
+    /** Stripe calls these, not our clients, so they keep their paths and have no {@code /api}. */
+    @Bean
+    RouterFunction<ServerResponse> stripeWebhookRoutes(ServiceAddresses services) {
+        return route("stripe-webhooks")
+                .route(POST(StripeWebhooks.TOP_UPS).or(POST(StripeWebhooks.DISPUTES)), http())
+                .before(uri(services.payment()))
+                .build();
+    }
+
+    private static RouterFunction<ServerResponse> api(
+            String service, URI address, String... patterns) {
+        RequestPredicate anyPattern =
+                Arrays.stream(patterns)
+                        .map(pattern -> path(pattern))
+                        .reduce(RequestPredicate::or)
+                        .orElseThrow();
+        return route(service)
+                .route(anyPattern, http())
+                .before(stripPrefix(1))
+                .before(uri(address))
+                .build();
+    }
+}

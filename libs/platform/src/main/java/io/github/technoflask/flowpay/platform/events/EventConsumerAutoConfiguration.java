@@ -43,6 +43,10 @@ import tools.jackson.databind.json.JsonMapper;
  * its message, and a Validation gap or Invariant breach skips the retries too ({@code
  * EventFailures}, ADR-0007).
  *
+ * <p>While the service's database is down, no attempt counts: the record waits, tried again every
+ * {@code max-interval}, and nothing is dead-lettered for it ({@link OutageBackOff}). Blocking costs
+ * nothing then, since every event behind it needs the same database.
+ *
  * <p>The inbox purge runs when {@code flowpay.inbox.retention} is set, every {@code
  * flowpay.inbox.purge-interval} (default 5h), first a minute after start.
  *
@@ -69,7 +73,8 @@ public class EventConsumerAutoConfiguration {
             @Value("${flowpay.kafka.retry.attempts:5}") int attempts,
             @Value("${flowpay.kafka.retry.initial-interval:1s}") Duration initialInterval,
             @Value("${flowpay.kafka.retry.multiplier:2}") double multiplier,
-            @Value("${flowpay.kafka.retry.max-interval:10s}") Duration maxInterval) {
+            @Value("${flowpay.kafka.retry.max-interval:10s}") Duration maxInterval,
+            ObjectProvider<DatabaseOutage> databaseOutage) {
         // No partition: the producer picks it from the key, so one aggregate's dead letters stay in
         // order whatever the DLT's partition count.
         DeadLetterPublishingRecoverer recoverer =
@@ -81,8 +86,11 @@ public class EventConsumerAutoConfiguration {
         backOff.setInitialInterval(initialInterval.toMillis());
         backOff.setMultiplier(multiplier);
         backOff.setMaxInterval(maxInterval.toMillis());
+        DatabaseOutage outage = databaseOutage.getIfAvailable();
         DefaultErrorHandler errorHandler =
-                new DefaultErrorHandler(new DeadLetterAlerts(recoverer), backOff);
+                new DefaultErrorHandler(
+                        new DeadLetterAlerts(recoverer),
+                        outage == null ? backOff : new OutageBackOff(outage, maxInterval, backOff));
         errorHandler.addNotRetryableExceptions(NonRetryableEventException.class);
         return errorHandler;
     }
@@ -93,8 +101,13 @@ public class EventConsumerAutoConfiguration {
     static class InboxConfiguration {
 
         @Bean
-        Inbox inbox(DSLContext dsl, ObjectProvider<Clock> clock) {
-            return new Inbox(dsl, clock.getIfAvailable(Clock::systemUTC));
+        DatabaseOutage databaseOutage(DSLContext dsl, ObjectProvider<Clock> clock) {
+            return new DatabaseOutage(dsl, clock.getIfAvailable(Clock::systemUTC));
+        }
+
+        @Bean
+        Inbox inbox(DSLContext dsl, ObjectProvider<Clock> clock, DatabaseOutage databaseOutage) {
+            return new Inbox(dsl, clock.getIfAvailable(Clock::systemUTC), databaseOutage);
         }
 
         @Bean

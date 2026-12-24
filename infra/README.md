@@ -60,6 +60,7 @@ A service consumes with a `@KafkaListener` that hands each record to an `EventDi
 - Otherwise the event is recorded in the service's `inbox` under the listener's consumer group, and the handler runs, in one transaction. A duplicate (redelivery, re-emit, re-drive) finds its inbox row and is skipped.
 - Bad CloudEvents headers, an unknown `ce_eventversion` of a handled type, and a payload that does not deserialize or validate go to `<topic>.DLT` at once.
 - Any other failure is retried in place, 5 attempts in all with backoff from 1s to 10s, then goes to the DLT. Retries keep one aggregate's events in order; until the record is dead-lettered they hold up every partition the listener's consumer thread reads.
+- Every dead letter logs an `ALERT` with the event's id and type, the consumer group and the kind of failure. The DLT keeps it for 7 days, so re-drive it within that.
 
 Each consumed record gets a consumer span that continues the producer's trace from `traceparent`.
 

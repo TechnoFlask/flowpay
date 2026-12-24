@@ -1,7 +1,9 @@
 package io.github.technoflask.flowpay.kyc;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
@@ -39,10 +41,13 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -65,6 +70,7 @@ import org.springframework.util.function.SingletonSupplier;
             "flowpay.kafka.retry.max-interval=100ms"
         })
 @AutoConfigureTracing
+@ExtendWith(OutputCaptureExtension.class)
 class EventConsumerTest {
 
     private static final String TOPIC = "flowpay.test.events";
@@ -281,7 +287,7 @@ class EventConsumerTest {
     }
 
     @Test
-    void poisonEventsGoToTheDltAtOnceAndLaterEventsStillFlow() {
+    void poisonEventsGoToTheDltAtOnceAndLaterEventsStillFlow(CapturedOutput output) {
         UUID key = UUID.randomUUID();
         UUID notJson = send(key, UUID.randomUUID(), NOTED, "1", "not json");
         UUID invalid = send(key, UUID.randomUUID(), NOTED, "1", "{\"note\":\"\"}");
@@ -297,6 +303,9 @@ class EventConsumerTest {
             assertThat(header(deadLetter, "kafka_dlt-original-consumer-group")).contains(GROUP);
             assertThat(deadLetter.key()).isEqualTo(key.toString());
             assertThat(handler.attempts).doesNotContainKey(poison);
+            assertThat(alerts(output, poison))
+                    .singleElement(as(STRING))
+                    .contains(NonRetryableEventException.class.getName());
         }
     }
 
@@ -310,7 +319,7 @@ class EventConsumerTest {
     }
 
     @Test
-    void aTransientFailureIsRetriedThenSentToTheDlt() {
+    void aTransientFailureIsRetriedThenSentToTheDlt(CapturedOutput output) {
         UUID key = UUID.randomUUID();
         UUID failing = send(key, UUID.randomUUID(), NOTED, "1", "{\"note\":\"fail-always\"}");
         sendAndAwaitHandled(key);
@@ -325,10 +334,16 @@ class EventConsumerTest {
                 .doesNotContain(LEAKED_PAN);
         assertThat(header(deadLetter, "kafka_dlt-exception-stacktrace").orElseThrow())
                 .doesNotContain(LEAKED_PAN);
+        // Once, not per attempt, and with what someone needs to find and re-drive it.
+        assertThat(alerts(output, failing))
+                .singleElement(as(STRING))
+                .contains(NOTED, key.toString(), GROUP, DLT)
+                .contains(DatabaseEventException.class.getName())
+                .doesNotContain(LEAKED_PAN);
     }
 
     @Test
-    void aTransientFailureThatClearsIsHandledOnce() {
+    void aTransientFailureThatClearsIsHandledOnce(CapturedOutput output) {
         UUID key = UUID.randomUUID();
         UUID flaky = send(key, UUID.randomUUID(), NOTED, "1", "{\"note\":\"fail-twice\"}");
         sendAndAwaitHandled(key);
@@ -336,6 +351,7 @@ class EventConsumerTest {
         assertThat(handler.attempts.get(flaky)).hasValue(3);
         assertThat(sideEffects(key, flaky)).isEqualTo(1);
         assertThat(deadLetter(flaky)).isEmpty();
+        assertThat(alerts(output, flaky)).isEmpty();
     }
 
     @Test
@@ -389,6 +405,14 @@ class EventConsumerTest {
                 .add("ce_eventversion", version.getBytes(UTF_8))
                 .add("ce_subject", key.toString().getBytes(UTF_8));
         return record;
+    }
+
+    /** The dead-letter alerts logged for an event. */
+    private static List<String> alerts(CapturedOutput output, UUID event) {
+        return output.getAll()
+                .lines()
+                .filter(line -> line.contains("Event " + event) && line.contains("was not handled"))
+                .toList();
     }
 
     /** Side-effect rows written for an event. */

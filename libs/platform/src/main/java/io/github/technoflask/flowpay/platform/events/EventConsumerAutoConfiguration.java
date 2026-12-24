@@ -37,10 +37,11 @@ import tools.jackson.databind.json.JsonMapper;
  * initial-interval} (1s) by {@code multiplier} (2) up to {@code max-interval} (10s). The backoff
  * holds up every partition its consumer thread reads; with no {@code concurrency} set, that is
  * every topic of the {@code @KafkaListener}. The record then goes to {@code <topic>.DLT}, with
- * Spring Kafka's {@code kafka_dlt-*} headers saying why, and the thread moves on. {@link
- * NonRetryableEventException} and Spring Kafka's own fatal exceptions skip the retries. A database
- * failure reaches this handler without its message, and a Validation gap or Invariant breach skips
- * the retries too ({@code EventFailures}, ADR-0007).
+ * Spring Kafka's {@code kafka_dlt-*} headers saying why, someone is alerted ({@link
+ * DeadLetterAlerts}), and the thread moves on. {@link NonRetryableEventException} and Spring
+ * Kafka's own fatal exceptions skip the retries. A database failure reaches this handler without
+ * its message, and a Validation gap or Invariant breach skips the retries too ({@code
+ * EventFailures}, ADR-0007).
  *
  * <p>The inbox purge runs when {@code flowpay.inbox.retention} is set, every {@code
  * flowpay.inbox.purge-interval} (default 5h), first a minute after start.
@@ -80,7 +81,8 @@ public class EventConsumerAutoConfiguration {
         backOff.setInitialInterval(initialInterval.toMillis());
         backOff.setMultiplier(multiplier);
         backOff.setMaxInterval(maxInterval.toMillis());
-        DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, backOff);
+        DefaultErrorHandler errorHandler =
+                new DefaultErrorHandler(new DeadLetterAlerts(recoverer), backOff);
         errorHandler.addNotRetryableExceptions(NonRetryableEventException.class);
         return errorHandler;
     }

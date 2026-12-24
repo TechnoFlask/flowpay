@@ -2345,6 +2345,18 @@ Walked from the workflow outward (2026-12-13): `TopUpWorkflowImpl.run()` as the 
 - Why (you): it is an inconsistency, so a human should know immediately.
 - Who: you (alert at once); Claude (where).
 
+**S-39.16 A manual settlement records who settled it and the payment's reference, on the Top-up's row.** Settling means money was sent outside FlowPay, yet the request had no body: the row said only REFUNDED_MANUALLY, the audit line names the operator but not the Top-up, and the bank transfer's reference was kept nowhere.
+- Shape (Claude): the request takes a required `reference` (the bank transfer's); a new migration adds `settled_by` (the operator's id, from the token, never the body) and `settlement_reference`, both set exactly when the state is REFUNDED_MANUALLY (a check constraint). `updated_at` is when. For a held refund they travel in the workflow's Update and its `refundedManually` step, since the workflow is the row's writer. Not shown to the Customer.
+- Repeats: the same reference answers 200 as before; a different one → 409, so a second transfer is noticed instead of hidden.
+- Why: compliance (you), and evidence if the Customer says they were never paid or opens a dispute (Claude).
+- Cost: a migration, a request body, and the Update's signature.
+- Rejected: only who settled it (doesn't show which payment repaid them).
+- Who: Claude proposed, you agreed.
+
+Earlier decisions, applied to `topup.usecase` (no new decision):
+- The service's `Clock` bean moves from `TopUpUseCaseConfiguration` to `payment.shared.ClockConfiguration`, as in kyc, wallet and reporting: reconciliation and disputes use it too.
+- `usecase` holds only use cases: `TopUpTracing` → `topup.tracing`; `TopUpProperties` and its `@Configuration` → the `topup` root, like reconciliation's.
+
 ---
 
 

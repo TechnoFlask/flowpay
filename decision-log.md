@@ -2434,6 +2434,9 @@ Internet → Caddy (443) ─ /                     → Angular files
 - Why (you): nothing else uses Redis, and we don't do distributed caching, so it would be infrastructure for one feature. Your pick for the store: Caffeine.
 - Tokens are kept per session, not per user, so logging out on one device leaves the others alone (Claude). Everything expires, so memory doesn't grow.
 - Cost: a restart ends every session (Keycloak's own cookie often makes logging in again a redirect) and resets the counters. Only one gateway can run. A second copy is the point where Redis earns its place.
+- Amended 2026-12-24 (you, in the step 3 talk): the tokens sit in the HTTP session itself, next to who is logged in, through Spring Security's own session-backed store. Caffeine keeps only the rate-limit counters.
+  - Why: work with Spring Security, not around it. One box means logout and expiry remove the tokens with the session, and the new session id at login needs no handling.
+  - Rejected: a separate Caffeine cache keyed by session id (a second lifetime to keep in step, and a key that changes at login); Spring's default store (per user, so two devices overwrite each other, and never emptied).
 - Interview: *"When would you add Redis?"*
 
 **S-40.5 The gateway verifies the token before it counts by Customer.** Reading the id from an unverified token would let an attacker use a new fake id per request, or spend someone else's limit.

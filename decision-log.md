@@ -69,6 +69,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 | 0.39 | S-29.6: "the primary key is the dedup, so no separate inbox table" | `libs/platform`'s `EventDispatcher`, which reporting needs for skipping, the DLT and validation, records every event in the `inbox` table | **Fixed** (you, 2026-11-26): S-29.6 amended; reporting keeps the inbox, the PKs stay as a second guard. Issue #67's body updated. |
 | 0.40 | Issue #66 AC: "`docker compose up` starts reporting-service with its migrations applied" | `infra/compose.yaml` runs no service, only infrastructure and the `migrate-*` jobs; services run with `bootRun` (local) or in `e2e/compose.e2e.yaml`. `up` applies reporting's migrations (`migrate-reporting`) and the service starts with `bootRun`; its e2e container comes with #70 | **Accepted** (Claude, 2026-11-26): same as every other service. Issue text not edited. |
 | 0.41 | S-38.34: "an admin endpoint cancels" a stale Funding | ADR-0010 keeps `admin` read-only; money-state actions are `ops`'s | **Fixed** (you, 2026-12-07): `ops` endpoint; S-38.34 corrected in place. |
+| 0.42 | S-30.4 puts R4 (a dispute on a REFUND_FAILED Top-up) in this fix, but the review listed it as your choice, "settled or wait?", and S-30's "Open" line still names it | Built as settled: the code already had the REFUND_FAILED alert, which waiting made unreachable, and waiting risked paying the Customer twice | **Open**: Claude's call (2026-12-24), for you to confirm. |
 
 ---
 
@@ -3851,6 +3852,28 @@ Verification so far:
   - Kept: `WalletOps` at the service root (same place as `ReportingAdmin`); the `Find*` protocol delegates (ADR-0005); the dispute-hold data clump and `FixedDelaySchedule`'s inheritance (judgement calls, not worth the churn).
   - Found outside the branch: about 165 files on main cite decision-log ids (older work); a separate session was proposed to strip them.
 
+## I-42. Payment walkthrough batch (S-30, S-39, P-1 to P-3; branch `m4/payment-walkthrough`, stacked on `m4/wallet-walkthrough`)
+
+**Built and reviewed 2026-12-24, committed as cc3aabd (pushed, no PR).** S-30.1 to .4, S-39.1 to .18, P-1 to P-3 and the "applied" items; S-39.19 left as a known gap. Migration V11. `./gradlew check` green on every module: platform 155, wallet 435, payment 321, kyc 245, reporting 81, notification 77, money 15. E2E green, 10 of 10. The new Bruno folder (`top-ups/5-what-ops-may-not-do`) has not been run.
+- Built in the worktree `/Users/technoflask/Projects/flowpay/payment-build`, because the main checkout holds the user's own uncommitted edits.
+- Claude's calls while building:
+  - S-30.1: the refund's reason for a broken FundWallet is our own code, `PAYMENT_FUNDING_FAILED`, in `wallet_decline_reason`. ADR-0013, CONTEXT.md and schema.md say so.
+  - S-30.2: `BrokenCall` holds the "ask again, alert first and then daily" rule for the Funding release and the questions to Stripe.
+  - S-30.3: a Temporal `WorkerInterceptor` in the platform (`platform.temporal.StuckActivityAlerts`), so payment and wallet both get it by auto-configuration. It reads the activity's first-scheduled time, which a real Temporal server keeps across retries (checked with a throwaway probe). When it last alerted is in memory, so a restart may repeat an alert. It skips non-retryable failures (the workflow decides) and steps that give up within a day (the reconciliation). A database failure is described without its message (ADR-0007). An attempt that returns after its own time limit counts as a failure, since Temporal has already dropped it.
+  - S-30.4: a Top-up still PAID is the new finding kind `CHARGE_NOT_FUNDED`: in flight on the first look, a mismatch on the second.
+  - S-30.4, scope extension: the Dispute workflow alerts when it stops on a broken step. R4 built as "settled": a dispute on a REFUND_FAILED Top-up no longer waits, so the "don't pay by hand" alert goes out. See row 0.42.
+  - S-39.10, .11: no `Workflow.getVersion` guard, as decided; ADR-0013 now states that exception (nothing is deployed). `refunded-by-saga.json`, the replay test's history, was recorded again.
+  - S-39.13: `recover` answers 202; `DeadWorkflows` picks the reset point. Tested on a real Temporal container: a broken step, a pending timer, a repeated recover.
+  - S-39.16: `ck_top_up_settlement` is NOT VALID (rows settled before V11 have neither value); the settlement is read apart from `TopUp`. New 409 codes: `PAYMENT_TOP_UP_SETTLED_OTHERWISE`, `PAYMENT_TOP_UP_REFUNDED_AT_PROVIDER`, `PAYMENT_TOP_UP_NOT_RECOVERABLE`.
+  - S-39.17: the start is bounded by a gRPC deadline, since the SDK alone retries for a minute; the start and its answer share one 10 s wait. `Retry-After` is 30 s.
+  - S-39.18: a counter in Temporal's metrics scope, `top_up_payment_webhook_missed`. The "3 in an hour" rule, and S-39.17's "Temporal is unreachable" alarm, come with the deploy's monitoring.
+- Review (standards and spec, two agents), fixed before the commit: database text in the stuck-step alert; the 20 s worst case of a start; two operator messages that named a step nobody can take; `UnavailableProblem` and `ActivityFailures` shared by both features (`payment.shared.api`, `payment.shared.workflow`); the last hand-written private constructors; `StripeConfiguration` package-private again; a test for `refundFailedAfterSuccess` breaking; "restart" → "recover".
+- Known limits, left as they are:
+  - A `refund.failed` heard while the release is stuck is recorded only when the release heals; the row says REFUNDED until then.
+  - S-39.12: between the check at Stripe and the settlement's Update, a refund could be made and break in the same instant. Only for a Top-up not yet held; very narrow.
+  - A REFUND_FAILED Top-up that Stripe refunded later (from its dashboard) stays REFUND_FAILED: no endpoint records it, and the 409 now says so.
+- Who: Claude (build), on the user's decisions.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -3956,3 +3979,4 @@ Verification so far:
 - 2026-12-07: I-41 review: standards and spec review of the wallet batch, fixes in 8b05903.
 - 2026-12-08: walkthrough, payment-service started (smallest package first). S-39 added with the root package (P-1, P-2, the package-info names all three jobs, S-39.1) and `stripe` (P-3, a webhook object of the wrong type alerts, S-39.2; `requires_action` refunds are pending, S-39.3; split by feature, S-39.4). Not built yet.
 - 2026-12-24: walkthrough, payment-service complete: `reconciliation` in part (S-39.5 to S-39.8) and `topup` (S-39.9 to S-39.19: daily re-alerts, the row moves before the release, no 30-day refund watch, manual settlement checks Stripe and records who and the reference, `recover` through Temporal's Reset, late webhooks judged by the state diagram, a dying workflow alerts at once, 503 when Temporal is down, the missing-webhook alarm, the won-dispute gap). `dispute` skipped. Not built yet.
+- 2026-12-24: payment batch (S-30, S-39) built, reviewed and pushed on `m4/payment-walkthrough` (cc3aabd): I-42, row 0.42. ADR-0013 amended.

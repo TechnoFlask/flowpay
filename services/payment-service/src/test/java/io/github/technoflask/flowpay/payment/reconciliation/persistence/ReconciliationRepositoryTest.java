@@ -109,8 +109,8 @@ class ReconciliationRepositoryTest {
                         "payment_migrator")) {
             DSL.using(owner, SQLDialect.POSTGRES)
                     .update(RECONCILIATION_FINDING)
-                    .set(RECONCILIATION_FINDING.STATUS, FindingStatus.RESOLVED.name())
-                    .set(RECONCILIATION_FINDING.RESOLVED_AT, Timestamps.toColumn(NOW))
+                    .set(RECONCILIATION_FINDING.STATUS, FindingStatus.RESOLVED)
+                    .set(RECONCILIATION_FINDING.RESOLVED_AT, Timestamps.stored(NOW))
                     .set(RECONCILIATION_FINDING.RESOLUTION, "Refunded by hand in the dashboard")
                     .where(RECONCILIATION_FINDING.DAY.eq(day))
                     .execute();

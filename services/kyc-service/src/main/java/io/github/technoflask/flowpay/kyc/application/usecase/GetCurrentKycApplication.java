@@ -14,7 +14,6 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** The Customer's most recent KYC Application, which the client polls after submitting (D7). */
@@ -42,20 +41,19 @@ public class GetCurrentKycApplication {
      * @param customerId the caller's JWT {@code sub}: only their own applications are read
      * @return empty if the Customer has never submitted one
      */
-    // One snapshot for both reads, so the flags describe the same state as the application.
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    // One read: the application and the flags come from the same rows.
+    @Transactional(readOnly = true)
     public Optional<CurrentApplication> handle(UUID customerId) {
-        return applications
-                .latest(customerId)
+        KycHistory history = new KycHistory(applications.history(customerId));
+        return history.latest()
                 .map(
                         latest -> {
-                            KycHistory history = applications.history(customerId);
                             SubmissionCheck check = history.checkSubmission(clock.instant(), rules);
                             return new CurrentApplication(
                                     latest,
                                     check instanceof SubmissionCheck.ReviewRequired,
-                                    check instanceof SubmissionCheck.Cooldown cooldown
-                                            ? cooldown.until()
+                                    check instanceof SubmissionCheck.Cooldown(Instant until)
+                                            ? until
                                             : null);
                         });
     }

@@ -11,7 +11,8 @@ get {
 }
 
 docs {
-  404 until KYC is Verified and wallet-service has consumed `KycVerified`; then the Wallet with its
+  409 `WALLET_NOT_PROVISIONED` until KYC is Verified and wallet-service has consumed `KycVerified`
+  (retry: the Wallet is coming, unlike a 404 for one that never will be); then the Wallet with its
   random Handle, e.g. `lucky.comet.04217@flowpay`, its status (`OPEN`), Limit Tier (`REGULAR`) and
   Main Balance (`{"amount": "0.00", "currency": "INR"}` until funded).
 

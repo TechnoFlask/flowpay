@@ -1,10 +1,12 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
+import static io.github.technoflask.flowpay.payment.topup.workflow.StatusPolling.REMINDER;
+
+import io.github.technoflask.flowpay.payment.shared.workflow.ActivityFailures;
+import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.HeldRefundDecision;
 import io.github.technoflask.flowpay.platform.Alerts;
 import io.temporal.failure.ActivityFailure;
-import io.temporal.failure.ApplicationFailure;
 import io.temporal.workflow.Workflow;
-import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -13,19 +15,18 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
- * The refund's compensation, with a human to turn to when it breaks (S-21.14). {@link
- * RefundCompensation} ends every outcome anyone planned for (refunded, failed, disputed, refused).
- * An activity failing any other way is a bug or a broken invariant, and retrying it on its own
- * would only repeat it; failing the workflow would forget a Customer whose card is charged. So it
- * holds:
+ * The refund's compensation, with a human to turn to when it breaks. {@link RefundCompensation}
+ * ends every outcome anyone planned for (refunded, failed, disputed, refused). An activity failing
+ * any other way is a bug or a broken invariant, and retrying it on its own would only repeat it;
+ * failing the workflow would forget a Customer whose card is charged. So it holds:
  *
  * <ol>
  *   <li>REFUND_NEEDS_ATTENTION, and an alert. Best effort: if that move is what breaks, it still
  *       holds and the alert says so, since the workflow is what knows;
- *   <li>wait for an operator, alerting again every {@link #REMINDER}, with no limit;
+ *   <li>wait for an operator, alerting again every {@link StatusPolling#REMINDER}, with no limit;
  *   <li>a retry moves it back to REFUNDING and runs the refund again: safe, since the refund is
- *       idempotent on the Top-up id and adopts one Stripe made already (S-21.4). Breaking again
- *       holds again, with a fresh alert;
+ *       idempotent on the Top-up id and adopts one Stripe made already. Breaking again holds again,
+ *       with a fresh alert;
  *   <li>a manual settlement moves it to REFUNDED_MANUALLY: the Customer was paid outside Stripe.
  * </ol>
  *
@@ -42,15 +43,6 @@ final class RefundAttention {
     /** Not Lombok's @Slf4j: this logger stays quiet while the workflow replays. */
     private static final Logger log = Workflow.getLogger(RefundAttention.class);
 
-    /** How often a held refund alerts again while nobody acts on it. */
-    static final Duration REMINDER = Duration.ofHours(24);
-
-    /** What an operator may decide for a held refund. */
-    enum Choice {
-        RETRY,
-        SETTLE_MANUALLY
-    }
-
     private final RefundCompensation refund;
     private final TopUpActivities topUps;
 
@@ -58,17 +50,17 @@ final class RefundAttention {
     private boolean holding;
 
     /** The operator's decision, taken by an Update; null until there is one. */
-    private @Nullable Decision decided;
+    private @Nullable Taken decided;
 
     /** Refunds the charge, holding for an operator each time the refund breaks. */
     void compensate(UUID topUpId, String paymentIntentId, String walletDeclineReason) {
         ActivityFailure broken =
                 attempt(() -> refund.compensate(topUpId, paymentIntentId, walletDeclineReason));
         while (broken != null) {
-            Decision taken = holdForOps(topUpId, walletDeclineReason, broken);
+            Taken taken = holdForOps(topUpId, walletDeclineReason, broken);
             broken =
-                    switch (taken.choice) {
-                        case RETRY -> {
+                    switch (taken.decision) {
+                        case HeldRefundDecision.Retry _ -> {
                             ActivityFailure reopened =
                                     attempt(() -> topUps.refunding(topUpId, walletDeclineReason));
                             taken.done = true;
@@ -76,17 +68,20 @@ final class RefundAttention {
                                     ? reopened
                                     : attempt(() -> refund.refund(topUpId, paymentIntentId));
                         }
-                        case SETTLE_MANUALLY -> {
-                            ActivityFailure settled =
-                                    attempt(() -> topUps.refundedManually(topUpId));
+                        case HeldRefundDecision.SettleManually settle -> {
+                            ActivityFailure unsettled =
+                                    attempt(
+                                            () ->
+                                                    topUps.refundedManually(
+                                                            topUpId, settle.settlement()));
                             taken.done = true;
-                            if (settled == null) {
+                            if (unsettled == null) {
                                 log.info(
                                         "Top-up {} was paid back outside Stripe:"
                                                 + " REFUNDED_MANUALLY",
                                         topUpId);
                             }
-                            yield settled;
+                            yield unsettled;
                         }
                     };
         }
@@ -102,29 +97,30 @@ final class RefundAttention {
      *
      * @throws IllegalStateException if the refund isn't held; the validator rejects that first
      */
-    void decide(Choice choice) {
+    void decide(HeldRefundDecision decision) {
         if (!isAwaitingOps()) {
             throw new IllegalStateException("The refund isn't waiting for an operator");
         }
-        Decision decision = new Decision(choice);
-        decided = decision;
-        Workflow.await(() -> decision.done);
+        Taken taken = new Taken(decision);
+        decided = taken;
+        Workflow.await(() -> taken.done);
     }
 
-    private Decision holdForOps(UUID topUpId, String reason, ActivityFailure broken) {
+    private Taken holdForOps(UUID topUpId, String reason, ActivityFailure broken) {
         holding = true;
         ActivityFailure unmarked = attempt(() -> topUps.needsAttention(topUpId, reason));
         log.error(
                 Alerts.ALERT,
                 "Top-up {}: its refund broke ({}){}. The card is charged and the Customer is"
-                        + " owed: fix the cause, then POST /v1/ops/top-ups/{}/refund-retry, or pay"
+                        + " owed. Check Stripe first: the refund may exist. Then fix the cause and"
+                        + " POST /v1/ops/top-ups/{}/refund-retry, or, if Stripe has no refund, pay"
                         + " them by hand and POST /v1/ops/top-ups/{}/manual-settlement",
                 topUpId,
-                describe(broken),
+                ActivityFailures.describe(broken),
                 unmarked == null
                         ? "; REFUND_NEEDS_ATTENTION"
                         : ", and so did marking it REFUND_NEEDS_ATTENTION ("
-                                + describe(unmarked)
+                                + ActivityFailures.describe(unmarked)
                                 + "); the row is behind, the workflow is holding it",
                 topUpId,
                 topUpId);
@@ -137,10 +133,10 @@ final class RefundAttention {
                             + " REFUND_NEEDS_ATTENTION",
                     topUpId,
                     REMINDER.multipliedBy(reminders).toHours(),
-                    describe(broken));
+                    ActivityFailures.describe(broken));
         }
         holding = false;
-        Decision taken = decided;
+        Taken taken = decided;
         decided = null;
         return Objects.requireNonNull(taken);
     }
@@ -155,19 +151,11 @@ final class RefundAttention {
         }
     }
 
-    private static String describe(ActivityFailure failure) {
-        String what =
-                failure.getCause() instanceof ApplicationFailure cause
-                        ? cause.getType() + ": " + cause.getOriginalMessage()
-                        : String.valueOf(failure.getCause());
-        return failure.getActivityType() + ", " + what;
-    }
-
     /** One decision; {@code done} once the workflow has moved the row for it. */
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    private static final class Decision {
+    private static final class Taken {
 
-        private final Choice choice;
+        private final HeldRefundDecision decision;
         private boolean done;
     }
 }

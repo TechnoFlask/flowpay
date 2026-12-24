@@ -1,7 +1,7 @@
 package io.github.technoflask.flowpay.wallet.activity.api;
 
-import io.github.technoflask.flowpay.wallet.wallet.api.WalletProblems;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
+import io.github.technoflask.flowpay.wallet.shared.api.WalletProblems;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.WalletNotProvisionedException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ProblemDetail;

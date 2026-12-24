@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.wallet.ledger.persistence;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.JournalEntry.JOURNAL_ENTRY;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Posting.POSTING;
 
+import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.PostingRecord;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
@@ -29,9 +30,9 @@ public class JournalEntryRepository {
     public void insert(JournalEntry entry) {
         dsl.insertInto(JOURNAL_ENTRY)
                 .set(JOURNAL_ENTRY.ID, entry.id())
-                .set(JOURNAL_ENTRY.POSTED_AT, Timestamps.toColumn(entry.postedAt()))
+                .set(JOURNAL_ENTRY.POSTED_AT, Timestamps.stored(entry.postedAt()))
                 .execute();
-        InsertValuesStep4<PostingRecord, UUID, UUID, BigDecimal, String> postings =
+        InsertValuesStep4<PostingRecord, UUID, UUID, BigDecimal, Currency> postings =
                 dsl.insertInto(
                         POSTING,
                         POSTING.JOURNAL_ENTRY_ID,
@@ -44,7 +45,7 @@ public class JournalEntryRepository {
                             entry.id(),
                             posting.ledgerAccountId(),
                             posting.amount().amount(),
-                            posting.amount().currency().name());
+                            posting.amount().currency());
         }
         postings.execute();
     }

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
+import io.github.technoflask.flowpay.kyc.application.domain.KycHistory;
 import io.github.technoflask.flowpay.kyc.application.domain.KycStatus;
 import io.github.technoflask.flowpay.kyc.application.domain.RejectionReason;
 import io.github.technoflask.flowpay.kyc.application.persistence.KycApplicationRepository;
@@ -23,7 +24,6 @@ import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.NonRetryableEventException;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
@@ -128,7 +128,8 @@ class VerifyKycApplicationTest {
         assertThat(stored.status()).isEqualTo(KycStatus.REJECTED);
         assertThat(stored.rejectionReason()).contains(RejectionReason.DUPLICATE_PAN);
         assertThat(onlyDecisionEvent(second).getType()).isEqualTo("flowpay.kyc.KycRejected");
-        assertThat(applications.latest(owner).orElseThrow().status()).isEqualTo(KycStatus.VERIFIED);
+        assertThat(new KycHistory(applications.history(owner)).latest().orElseThrow().status())
+                .isEqualTo(KycStatus.VERIFIED);
     }
 
     @Test
@@ -230,7 +231,7 @@ class VerifyKycApplicationTest {
         SubmitKycApplication.Result result =
                 submit.handle(
                         new SubmitKycApplication.Command(
-                                customer, "Ananya Verma", LocalDate.of(1990, 4, 12), pan));
+                                customer, "Ananya Verma", "1990-04-12", pan));
         assertThat(result).isInstanceOf(SubmitKycApplication.Submitted.class);
         return ((SubmitKycApplication.Submitted) result).application();
     }

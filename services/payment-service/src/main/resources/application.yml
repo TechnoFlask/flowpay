@@ -4,17 +4,25 @@ spring:
   config:
     import: classpath:flowpay-platform.yml
   # ADR-0013. The Temporal Spring Boot starter builds the client and this service's worker; any
-  # @WorkflowImpl or @ActivityImpl bean under the discovery packages is registered on it.
+  # @WorkflowImpl class under the workflow packages, and each @ActivityImpl bean, is registered on the
+  # task queue it names.
   temporal:
     namespace: default
     workers-auto-discovery:
-      packages:
+      workflow-packages:
         - io.github.technoflask.flowpay.payment
+      register-activity-beans: true
 
 server:
   port: 8084
 
 flowpay:
+  outbox:
+    # slot.name in infra/debezium/payment.json; its lag is published as a metric.
+    replication-slot: payment_outbox_slot
+    # Rows older than this are purged. Longer than any connector outage we would repair by hand:
+    # a connector that lost its slot or offsets republishes what is still here.
+    retention: 7d
   top-ups:
     # How long POST /v1/top-ups waits for the client_secret or a refusal before answering 202.
     start-wait: 10s

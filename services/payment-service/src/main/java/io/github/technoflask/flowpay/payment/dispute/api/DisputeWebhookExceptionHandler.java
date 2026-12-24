@@ -1,13 +1,13 @@
 package io.github.technoflask.flowpay.payment.dispute.api;
 
 import io.github.technoflask.flowpay.payment.dispute.domain.DisputeSaga;
+import io.github.technoflask.flowpay.payment.shared.api.UnavailableProblem;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentEvents;
 import io.github.technoflask.flowpay.platform.Alerts;
 import io.github.technoflask.flowpay.platform.Problems;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -54,12 +54,6 @@ class DisputeWebhookExceptionHandler {
     @ExceptionHandler(DisputeSaga.UnavailableException.class)
     ResponseEntity<ProblemDetail> unavailable(DisputeSaga.UnavailableException e) {
         log.warn("Stripe dispute webhook not delivered to its workflow: {}", e.getMessage());
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                .header(HttpHeaders.RETRY_AFTER, "1")
-                .body(
-                        Problems.of(
-                                HttpStatus.SERVICE_UNAVAILABLE,
-                                "TEMPORARILY_UNAVAILABLE",
-                                "Try again shortly."));
+        return UnavailableProblem.tryAgainShortly();
     }
 }

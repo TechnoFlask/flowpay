@@ -8,11 +8,13 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.worker.Worker;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,14 +32,15 @@ class NightlyReconciliationWorkflowTest {
     /** Each child run, as {@code "<day> <look>"}. */
     static final List<String> RUNS = new CopyOnWriteArrayList<>();
 
-    static volatile boolean firstLookFails;
+    /** How many more attempts at the first look fail. */
+    static final AtomicInteger firstLookFailures = new AtomicInteger();
 
     private TestWorkflowEnvironment temporal;
 
     @BeforeEach
     void startTemporal() {
         RUNS.clear();
-        firstLookFails = false;
+        firstLookFailures.set(0);
         temporal = TestWorkflowEnvironment.newInstance();
         Worker worker = temporal.newWorker(ReconciliationWorkflow.TASK_QUEUE);
         worker.registerWorkflowImplementationTypes(
@@ -61,15 +64,30 @@ class NightlyReconciliationWorkflowTest {
                         today.minusDays(1) + " FIRST", today.minusDays(2) + " SECOND");
     }
 
-    /** The failed look has alerted by itself; the night still completes. */
+    /** The failed look has alerted by itself; the night still completes, after four attempts. */
     @Test
     void aFailingLookDoesntStopTheOther() {
-        firstLookFails = true;
+        firstLookFailures.set(100);
         LocalDate today = today();
 
         run();
 
-        assertThat(RUNS).contains(today.minusDays(2) + " SECOND");
+        assertThat(RUNS).containsOnlyOnce(today.minusDays(2) + " SECOND");
+        assertThat(RUNS.stream().filter((today.minusDays(1) + " FIRST")::equals)).hasSize(4);
+    }
+
+    /** Down for an hour and a half: the third attempt passes, and there is no fourth. */
+    @Test
+    void aFailedLookRunsAgainUntilItPasses() {
+        firstLookFailures.set(2);
+        LocalDate today = today();
+        long started = temporal.currentTimeMillis();
+
+        run();
+
+        assertThat(RUNS.stream().filter((today.minusDays(1) + " FIRST")::equals)).hasSize(3);
+        assertThat(Duration.ofMillis(temporal.currentTimeMillis() - started))
+                .isGreaterThanOrEqualTo(Duration.ofMinutes(90));
     }
 
     private void run() {
@@ -94,8 +112,8 @@ class NightlyReconciliationWorkflowTest {
         @Override
         public Summary check(LocalDate day, Look look) {
             RUNS.add(day + " " + look);
-            if (firstLookFails && look == Look.FIRST) {
-                throw ApplicationFailure.newNonRetryableFailure("Stripe is down", "Test");
+            if (look == Look.FIRST && firstLookFailures.getAndDecrement() > 0) {
+                throw ApplicationFailure.newFailure("Stripe is down", "Test");
             }
             return new Summary(List.of(), 0, 0);
         }

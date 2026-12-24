@@ -39,6 +39,7 @@ public class Inbox {
 
     private final DSLContext dsl;
     private final Clock clock;
+    private final DatabaseOutage databaseOutage;
 
     /**
      * Records the event as processed by the group, in the active transaction. A concurrent delivery
@@ -54,13 +55,16 @@ public class Inbox {
                     "Inbox.recordFirstDelivery needs an active transaction, so the inbox row"
                             + " commits or rolls back with the handler's side effects");
         }
-        return dsl.insertInto(INBOX)
+        int inserted =
+                dsl.insertInto(INBOX)
                         .set(CONSUMER_GROUP, consumerGroup)
                         .set(EVENT_ID, eventId)
                         .set(PROCESSED_AT, OffsetDateTime.now(clock))
                         .onConflict(CONSUMER_GROUP, EVENT_ID)
                         .doNothing()
-                        .execute()
-                == 1;
+                        .execute();
+        // The first event to get this far after an outage is what ends it.
+        databaseOutage.answered();
+        return inserted == 1;
     }
 }

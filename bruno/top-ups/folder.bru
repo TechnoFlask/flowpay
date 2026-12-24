@@ -31,6 +31,7 @@ docs {
      its Funding are CANCELLED.
   4. **Prove the trace**: the top-up's trace spans payment-service and wallet-service, and the
      webhook's own trace links to it.
+  5. **What ops may not do**: settling by hand or recovering a Top-up that doesn't need it.
 
   Each run adds ₹200 to A's Main Balance and uses ₹200 of A's Funding Limit (₹10,000 per 24 h
   locally), so the folder reruns about 50 times a day.

@@ -6,8 +6,8 @@ import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPage;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
-import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.FindWallet;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.WalletNotProvisionedException;
 import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -33,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ReadActivity {
 
-    private final WalletRepository wallets;
+    private final FindWallet wallets;
     private final List<ActivitySource> sources;
 
     /**
@@ -45,17 +45,11 @@ public class ReadActivity {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ActivityPage page(
             UUID customerId, ActivityFilter filter, @Nullable ActivityPosition before, int limit) {
-        Wallet wallet =
-                wallets.findByCustomer(customerId).orElseThrow(WalletNotProvisionedException::new);
+        Wallet wallet = wallets.provisionedFor(customerId);
+        // One more than the page, which only says whether another follows: what merge expects.
         List<List<ActivityItem>> fromEachSource =
                 sources.stream()
-                        .map(
-                                source ->
-                                        source.page(
-                                                wallet.id(),
-                                                filter,
-                                                before,
-                                                ActivityPage.fetchSize(limit)))
+                        .map(source -> source.page(wallet.id(), filter, before, limit + 1))
                         .toList();
         return ActivityPage.merge(fromEachSource, limit);
     }

@@ -36,14 +36,51 @@ final class StripeFake {
     }
 
     /**
-     * Signs the event with the endpoint's secret and posts it to payment-service, as Stripe does.
-     * The same payload again is Stripe resending the same event.
+     * Stripe's {@code charge.dispute.created} or {@code charge.dispute.closed} event for a dispute
+     * on the PaymentIntent, not yet sent. {@code status} is Stripe's word: {@code needs_response},
+     * {@code won}, {@code lost}.
+     */
+    static String disputeEvent(
+            String type, String disputeId, String paymentIntentId, long minorUnits, String status) {
+        long now = Instant.now().getEpochSecond();
+        return """
+                {"id": "evt_%s", "object": "event", "api_version": "2025-01-01", \
+                "type": "%s", "created": %d, "data": {"object": \
+                {"id": "%s", "object": "dispute", "amount": %d, "currency": "inr", \
+                "payment_intent": "%s", "reason": "fraudulent", "status": "%s", "created": %d, \
+                "evidence_details": {"due_by": %d}}}}
+                """
+                .formatted(
+                        UUID.randomUUID().toString().replace("-", ""),
+                        type,
+                        now,
+                        disputeId,
+                        minorUnits,
+                        paymentIntentId,
+                        status,
+                        now,
+                        now + 7 * 24 * 3600)
+                .strip();
+    }
+
+    /**
+     * Signs the event with the top-up endpoint's secret and posts it to payment-service, as Stripe
+     * does. The same payload again is Stripe resending the same event.
      */
     static int deliver(String payload) {
+        return deliver("/webhooks/stripe", Stack.WEBHOOK_SECRET, payload);
+    }
+
+    /** {@link #deliver}, to the dispute endpoint, signed with its own secret. */
+    static int deliverDispute(String payload) {
+        return deliver("/webhooks/stripe/disputes", Stack.DISPUTE_WEBHOOK_SECRET, payload);
+    }
+
+    private static int deliver(String path, String secret, String payload) {
         return Http.postRaw(
-                        Stack.PAYMENT + "/webhooks/stripe",
+                        Stack.PAYMENT + path,
                         payload,
-                        Map.of("Stripe-Signature", sign(payload, Instant.now())))
+                        Map.of("Stripe-Signature", sign(payload, secret, Instant.now())))
                 .status();
     }
 
@@ -75,13 +112,11 @@ final class StripeFake {
     }
 
     /** Stripe's scheme: {@code t=<unix>,v1=hex(HMAC-SHA256(secret, "<unix>.<payload>"))}. */
-    private static String sign(String payload, Instant at) {
+    private static String sign(String payload, String secret, Instant at) {
         long t = at.getEpochSecond();
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(
-                    new SecretKeySpec(
-                            Stack.WEBHOOK_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             byte[] digest = mac.doFinal((t + "." + payload).getBytes(StandardCharsets.UTF_8));
             return "t=" + t + ",v1=" + HexFormat.of().formatHex(digest);
         } catch (GeneralSecurityException e) {

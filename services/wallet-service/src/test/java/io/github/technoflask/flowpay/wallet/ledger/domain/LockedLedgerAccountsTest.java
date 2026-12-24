@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * What a Wallet holds is the sum of all its locked Customer Ledger Accounts, whichever kind each
- * is, so M3's Pots need no change to it; and it is only answered for a Wallet locked whole. M2's
- * schema allows one Customer account per Wallet, so a second one can only be shown here.
+ * is, and it is only answered for a Wallet locked whole. Every account is in the movement's
+ * currency.
  */
 class LockedLedgerAccountsTest {
 
@@ -27,13 +27,14 @@ class LockedLedgerAccountsTest {
         LockedLedgerAccounts locked =
                 new LockedLedgerAccounts(
                         List.of(
-                                customer(wallet, "150000"),
-                                customer(wallet, "40000"),
-                                customer(UUID.randomUUID(), "999"),
+                                customer(wallet, LedgerAccountKind.MAIN_BALANCE, "150000"),
+                                customer(wallet, LedgerAccountKind.DISPUTED, "40000"),
+                                customer(UUID.randomUUID(), LedgerAccountKind.MAIN_BALANCE, "999"),
                                 system("-5000")),
-                        Set.of(wallet));
+                        Set.of(wallet),
+                        Currency.INR);
 
-        assertThat(locked.heldBy(wallet, Currency.INR)).isEqualTo(inr("190000.00"));
+        assertThat(locked.heldBy(wallet)).isEqualTo(inr("190000.00"));
     }
 
     /** A sum over some of a Wallet's accounts would be too low, so a check would pass wrongly. */
@@ -41,30 +42,41 @@ class LockedLedgerAccountsTest {
     void refusesToSayWhatAWalletNotLockedWholeHolds() {
         UUID wallet = UUID.randomUUID();
         LockedLedgerAccounts locked =
-                new LockedLedgerAccounts(List.of(customer(wallet, "100"), system("-100")));
+                new LockedLedgerAccounts(
+                        List.of(main(wallet, "100"), system("-100")), Set.of(), Currency.INR);
 
-        assertThatIllegalStateException().isThrownBy(() -> locked.heldBy(wallet, Currency.INR));
+        assertThatIllegalStateException().isThrownBy(() -> locked.heldBy(wallet));
     }
 
     @Test
     void findsAWalletsLockedMainBalance() {
         UUID wallet = UUID.randomUUID();
-        LedgerAccount main = customer(wallet, "100");
-        LockedLedgerAccounts locked = new LockedLedgerAccounts(List.of(system("-100"), main));
+        LedgerAccount main = main(wallet, "100");
+        LockedLedgerAccounts locked =
+                new LockedLedgerAccounts(List.of(system("-100"), main), Set.of(), Currency.INR);
 
         assertThat(locked.mainBalanceOf(wallet)).isEqualTo(main);
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> locked.mainBalanceOf(UUID.randomUUID()));
     }
 
-    /**
-     * A Customer account of the Wallet. The second one in a test stands for M3's Pot; it has the
-     * Main Balance's kind only because M2 has no other Customer kind, and the sum never looks at
-     * the kind.
-     */
-    private static LedgerAccount customer(UUID wallet, String balance) {
-        return new LedgerAccount(
-                UUID.randomUUID(), LedgerAccountKind.MAIN_BALANCE, wallet, inr(balance), NOW);
+    @Test
+    void refusesTheSameAccountTwice() {
+        LedgerAccount main = main(UUID.randomUUID(), "100");
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(
+                        () ->
+                                new LockedLedgerAccounts(
+                                        List.of(main, main), Set.of(), Currency.INR));
+    }
+
+    private static LedgerAccount main(UUID wallet, String balance) {
+        return customer(wallet, LedgerAccountKind.MAIN_BALANCE, balance);
+    }
+
+    private static LedgerAccount customer(UUID wallet, LedgerAccountKind kind, String balance) {
+        return new LedgerAccount(UUID.randomUUID(), kind, wallet, inr(balance), NOW);
     }
 
     private static LedgerAccount system(String balance) {

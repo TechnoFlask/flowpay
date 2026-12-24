@@ -35,7 +35,7 @@ public class PaymentEventLog {
                 .set(PAYMENT_EVENT.PAYMENT_INTENT_ID, paymentIntentId)
                 .set(PAYMENT_EVENT.TOP_UP_ID, topUpId)
                 .set(PAYMENT_EVENT.OUTCOME, outcome)
-                .set(PAYMENT_EVENT.RECEIVED_AT, Timestamps.toColumn(receivedAt))
+                .set(PAYMENT_EVENT.RECEIVED_AT, Timestamps.stored(receivedAt))
                 .onConflictDoNothing()
                 .execute();
     }

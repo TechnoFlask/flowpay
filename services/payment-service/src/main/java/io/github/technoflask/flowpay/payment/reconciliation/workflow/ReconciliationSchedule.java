@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.payment.reconciliation.workflow;
 
-import io.github.technoflask.flowpay.payment.reconciliation.usecase.ReconciliationProperties;
+import io.github.technoflask.flowpay.payment.reconciliation.ReconciliationProperties;
 import io.github.technoflask.flowpay.platform.Alerts;
 import io.temporal.api.enums.v1.ScheduleOverlapPolicy;
 import io.temporal.client.WorkflowClient;

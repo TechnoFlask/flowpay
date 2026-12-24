@@ -13,6 +13,8 @@ public enum FindingKind {
     CHARGE_UNEXPECTED,
     /** A Top-up whose state says the card was charged, with no succeeded payment at Stripe. */
     CHARGE_MISSING,
+    /** A Top-up still PAID: the card is charged and the Wallet isn't funded, nor refunded. */
+    CHARGE_NOT_FUNDED,
     /** A refund, or its failure, on a PaymentIntent that is no Top-up of ours. */
     REFUND_UNKNOWN,
     /**

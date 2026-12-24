@@ -21,3 +21,22 @@ dependencies {
     // Temporal's in-process test server (src/test/resources/config/application.yml).
     testImplementation(libs.temporal.testing)
 }
+
+// jOOQ maps the enum columns, the Limit Tier names and the times itself.
+tasks.named<JooqCodegen>("jooqCodegen") {
+    val wallet = "io.github.technoflask.flowpay.wallet"
+    // Every table's currency column, as libs:money's enum.
+    enumColumns.put(".*\\.currency", "io.github.technoflask.flowpay.money.Currency")
+    enumColumns.put("wallet\\.status", "$wallet.wallet.domain.WalletStatus")
+    enumColumns.put("ledger_account\\.kind", "$wallet.ledger.domain.LedgerAccountKind")
+    enumColumns.put("ledger_discrepancy\\.kind", "$wallet.ledger.domain.LedgerDiscrepancyKind")
+    enumColumns.put("funding\\.status", "$wallet.funding.domain.FundingStatus")
+    enumColumns.put("funding\\.decline_reason", "$wallet.funding.domain.FundingDeclineReason")
+    enumColumns.put("transfer\\.status", "$wallet.transfer.domain.TransferStatus")
+    enumColumns.put("transfer\\.decline_reason", "$wallet.transfer.domain.TransferDeclineReason")
+    enumColumns.put("dispute_hold\\.status", "$wallet.dispute.domain.DisputeHoldStatus")
+    val tierName = "$wallet.limit.domain.LimitTierName"
+    valueColumns.put("wallet\\.limit_tier|limit_tier\\.tier", tierName)
+    converters.put(tierName, "$wallet.persistence.LimitTierNameConverter")
+    instantTimestamps = true
+}

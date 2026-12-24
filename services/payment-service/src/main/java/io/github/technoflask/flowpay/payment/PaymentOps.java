@@ -1,7 +1,8 @@
 package io.github.technoflask.flowpay.payment;
 
 import io.github.technoflask.flowpay.platform.authz.Ops;
-import io.github.technoflask.flowpay.platform.authz.OpsGate;
+import io.github.technoflask.flowpay.platform.authz.StaffGate;
+import io.github.technoflask.flowpay.platform.authz.StaffRole;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -13,7 +14,7 @@ import org.springframework.context.annotation.Configuration;
 public class PaymentOps {
 
     @Bean
-    OpsGate opsGate() {
-        return new OpsGate(Ops.PAYMENT_DENIED);
+    StaffGate opsGate() {
+        return new StaffGate(StaffRole.OPS, Ops.PAYMENT_DENIED);
     }
 }

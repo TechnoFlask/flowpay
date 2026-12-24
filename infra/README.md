@@ -7,9 +7,9 @@ docker compose -f infra/compose.yaml up -d --wait
 
 | Service | Host address | Notes |
 |---|---|---|
-| Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `payment`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |
+| Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`, `reporting`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `notification` or `reporting`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |
 | Kafka (KRaft) | `localhost:9094` | `kafka:9092` inside the compose network |
-| Kafka Connect + Debezium | `http://localhost:9083` | Connectors `kyc-outbox`, `wallet-outbox` |
+| Kafka Connect + Debezium | `http://localhost:9083` | Connectors `kyc-outbox`, `wallet-outbox`, `payment-outbox` |
 | Temporal | `127.0.0.1:7233` (gRPC) | `temporal:7233` inside the compose network; namespace `default`. Loopback only: clients are not authenticated |
 | Temporal UI | `http://localhost:9233` | Workflows, their histories and the workers polling each task queue |
 | Keycloak | `http://localhost:9080` | Admin console: `admin` / `KEYCLOAK_ADMIN_PASSWORD` |
@@ -22,7 +22,7 @@ On `up`, `temporal-schema` creates or upgrades Temporal's tables with Temporal's
 
 The server and UI publish their ports on `127.0.0.1` only. Workers and clients connect without mTLS and Temporal's Authorizer is off, so anyone who reaches port 7233 could call any activity; the network boundary is the only guard locally.
 
-The init script that creates the databases and roles runs only on an empty `postgres-data` volume. A volume created before Temporal and payment-service were added lacks them: recreate it with `docker compose -f infra/compose.yaml down -v` (this deletes all local data).
+The init script that creates the databases and roles runs only on an empty `postgres-data` volume. A volume created before Temporal, payment-service and reporting-service were added lacks them: recreate it with `docker compose -f infra/compose.yaml down -v` (this deletes all local data).
 
 ## Outbox relay (ADR-0002)
 
@@ -59,7 +59,9 @@ A service consumes with a `@KafkaListener` that hands each record to an `EventDi
 - A `ce_type` the dispatcher has no handler for is skipped: a topic carries every event of its aggregate.
 - Otherwise the event is recorded in the service's `inbox` under the listener's consumer group, and the handler runs, in one transaction. A duplicate (redelivery, re-emit, re-drive) finds its inbox row and is skipped.
 - Bad CloudEvents headers, an unknown `ce_eventversion` of a handled type, and a payload that does not deserialize or validate go to `<topic>.DLT` at once.
-- Any other failure is retried in place, 5 attempts in all with backoff from 1s to 10s, then goes to the DLT. Retries block the partition, so one aggregate's events stay in order; the partition moves on once the record is dead-lettered.
+- Any other failure is retried in place, 5 attempts in all with backoff from 1s to 10s, then goes to the DLT. Retries keep one aggregate's events in order; until the record is dead-lettered they hold up every partition the listener's consumer thread reads.
+- While the service's own database is down, no attempt counts. After each failure the platform asks the database a query of its own (`SELECT 1`); without an answer, the record waits and is tried again every 10s for as long as it takes, and nothing is dead-lettered. One `ALERT` when the outage is noticed, one per 24 hours while it lasts, and a log line when it is over. Bring the database back within the topics' 7 days, or waiting events are lost.
+- Every dead letter logs an `ALERT` with the event's id and type, the consumer group and the kind of failure. The DLT keeps it for 7 days, so re-drive it within that.
 
 Each consumed record gets a consumer span that continues the producer's trace from `traceparent`.
 
@@ -78,7 +80,7 @@ The DLT's records go back to their original topic with their key, value and Clou
 
 ## Keycloak
 
-Realm `flowpay`, imported from `keycloak/flowpay-realm.json`. Self-registered users get the `customer` role; `ops` is assigned manually.
+Realm `flowpay`, imported from `keycloak/flowpay-realm.json`. Self-registered users get the `customer` role. The staff roles `ops` and `admin` are assigned manually, in the realm export only: no API creates staff or grants their roles. `admin` sits beside `ops`, not above it.
 Access tokens are signed with ES256 only (ADR-0009); services reject any other algorithm.
 
 Seeded users:
@@ -87,6 +89,7 @@ Seeded users:
 |---|---|---|
 | `customer@flowpay.local` | `customer` | `customer` |
 | `ops@flowpay.local` | `ops` | `ops` |
+| `admin@flowpay.local` | `admin` | `admin` |
 
 Bruno: OAuth 2.0, Authorization Code with PKCE (SHA-256), client `flowpay-bruno` (public, no secret),
 callback URL `https://oauth.usebruno.com/callback`, authorization URL

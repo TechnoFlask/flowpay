@@ -18,12 +18,14 @@ import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.persistence.LedgerAccountRepository;
+import io.github.technoflask.flowpay.wallet.ledger.protocol.OpenLedgerAccounts;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
-import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
+import io.github.technoflask.flowpay.wallet.limit.protocol.FindLimitTier;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
+import io.github.technoflask.flowpay.wallet.wallet.policy.ChooseLimitTier;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.HandlesExhaustedException;
 import java.time.Clock;
 import java.time.Instant;
@@ -59,9 +61,10 @@ class ProvisionWalletTest {
     }
 
     @Autowired private WalletRepository wallets;
-    @Autowired private LimitTierRepository limitTiers;
+    @Autowired private FindLimitTier limitTiers;
+    @Autowired private OpenLedgerAccounts openLedgerAccounts;
     @Autowired private LedgerAccountRepository ledgerAccounts;
-    @Autowired private LimitTierPolicy tierPolicy;
+    @Autowired private ChooseLimitTier tierPolicy;
     @Autowired private Outbox outbox;
     @Autowired private Supplier<Handle> generator;
     @Autowired private Clock clock;
@@ -79,9 +82,9 @@ class ProvisionWalletTest {
                 provisioner(tierPolicy, () -> script.isEmpty() ? generator.get() : script.pop());
     }
 
-    private ProvisionWallet provisioner(LimitTierPolicy policy, Supplier<Handle> handles) {
+    private ProvisionWallet provisioner(ChooseLimitTier policy, Supplier<Handle> handles) {
         return new ProvisionWallet(
-                wallets, limitTiers, ledgerAccounts, policy, outbox, handles, clock);
+                wallets, limitTiers, openLedgerAccounts, policy, outbox, handles, clock);
     }
 
     private ProvisionWallet.Result provision(UUID customer) {
@@ -150,11 +153,11 @@ class ProvisionWalletTest {
         var disputed =
                 dsl.selectFrom(LEDGER_ACCOUNT)
                         .where(LEDGER_ACCOUNT.WALLET_ID.eq(wallet.id()))
-                        .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.DISPUTED.name()))
+                        .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.DISPUTED))
                         .fetchSingle();
-        assertThat(disputed.getCurrency()).isEqualTo(Currency.INR.name());
+        assertThat(disputed.getCurrency()).isEqualTo(Currency.INR);
         assertThat(disputed.getBalance()).isEqualByComparingTo("0");
-        assertThat(disputed.getCreatedAt().toInstant()).isEqualTo(wallet.provisionedAt());
+        assertThat(disputed.getCreatedAt()).isEqualTo(wallet.provisionedAt());
         assertThat(ledgerAccountCount(wallet.id())).isEqualTo(2);
     }
 
@@ -164,10 +167,10 @@ class ProvisionWalletTest {
     @Test
     void anUnknownTierWritesNothing() {
         UUID customer = UUID.randomUUID();
-        LimitTierPolicy unknown =
-                new LimitTierPolicy() {
+        ChooseLimitTier unknown =
+                new ChooseLimitTier() {
                     @Override
-                    public LimitTierName tierFor(KycVerified verified) {
+                    public LimitTierName forVerified(KycVerified verified) {
                         return new LimitTierName("NO_SUCH_TIER");
                     }
                 };

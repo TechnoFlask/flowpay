@@ -41,6 +41,7 @@ public class NightlyReconciliationWorkflowImpl implements NightlyReconciliationW
                         ChildWorkflowOptions.newBuilder()
                                 .setWorkflowId(ReconciliationWorkflow.idFor(day))
                                 .setTaskQueue(ReconciliationWorkflow.TASK_QUEUE)
+                                .setRetryOptions(ReconciliationWorkflowImpl.RUN_RETRY)
                                 .build());
         return Async.function(child::check, day, look);
     }

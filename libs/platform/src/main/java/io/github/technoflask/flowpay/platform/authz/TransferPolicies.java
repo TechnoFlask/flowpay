@@ -1,9 +1,11 @@
 package io.github.technoflask.flowpay.platform.authz;
 
-/** Who may do what with a Transfer (ADR-0010). */
-final class TransferPolicies {
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
-    private TransferPolicies() {}
+/** Who may do what with a Transfer (ADR-0010). */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+final class TransferPolicies {
 
     /**
      * Its sender may read it, whatever its outcome. Its recipient may read it only once it is

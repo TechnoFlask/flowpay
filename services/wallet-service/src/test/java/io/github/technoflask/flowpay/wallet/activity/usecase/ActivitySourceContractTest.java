@@ -149,7 +149,8 @@ class ActivitySourceContractTest {
                             item ->
                                     item.kind() == ActivityItem.Kind.TRANSFER
                                             && item.direction() == ActivityItem.Direction.IN
-                                            && item.status() == ActivityItem.Status.DECLINED);
+                                            && item.status()
+                                                    == ActivityItem.MovementStatus.DECLINED);
         }
     }
 

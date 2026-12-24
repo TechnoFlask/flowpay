@@ -10,6 +10,7 @@ import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.Refund
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.RefundFailed;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.RefundSucceeded;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.StartOutcome;
+import io.grpc.Context;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.temporal.api.enums.v1.WorkflowIdConflictPolicy;
@@ -24,10 +25,12 @@ import io.temporal.client.WorkflowServiceException;
 import io.temporal.client.WorkflowUpdateException;
 import io.temporal.client.WorkflowUpdateHandle;
 import io.temporal.client.WorkflowUpdateStage;
-import io.temporal.client.WorkflowUpdateTimeoutOrCancelledException;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,8 +59,14 @@ class TemporalTopUpSaga implements TopUpSaga {
     /** One AwaitStart Update per Top-up: repeats join it. */
     private static final String START_UPDATE_ID = "await-start";
 
+    /** Fires the deadlines of the starts; a daemon, so it never holds up a shutdown. */
+    private static final ScheduledExecutorService DEADLINES =
+            Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().daemon().name("top-up-start-deadlines").factory());
+
     private final WorkflowClient client;
     private final PaymentWindow paymentWindow;
+    private final DeadWorkflows deadWorkflows;
 
     @Override
     public StartAnswer startOrAttach(TopUp topUp, Duration wait) {
@@ -81,34 +90,62 @@ class TemporalTopUpSaga implements TopUpSaga {
                         topUp.amount().toPlainString(),
                         topUp.amount().currency().name(),
                         paymentWindow.value());
+        // One wait for both: what the start leaves of it is the answer's.
+        long deadline = System.nanoTime() + wait.toNanos();
+        Optional<WorkflowUpdateHandle<StartOutcome>> update = start(workflow, input, wait);
+        if (update.isEmpty()) {
+            log.info("Top-up {}'s workflow is closed; answering from its row", topUp.id());
+            return new StillWorking();
+        }
+        long left = Math.max(1, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
         try {
-            // Returns once the worker has accepted the Update: payment-service's own worker, in
-            // this process, so at once.
-            WorkflowUpdateHandle<StartOutcome> update =
+            return answer(update.get().getResultAsync(left, TimeUnit.MILLISECONDS).get());
+        } catch (ExecutionException e) {
+            // Timed out, or Temporal went away after the start: the workflow has started, so it
+            // carries on either way.
+            if (e.getCause() instanceof WorkflowServiceException) {
+                return new StillWorking();
+            }
+            throw new IllegalStateException("Top-up " + topUp.id() + " could not start", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new StillWorking();
+        }
+    }
+
+    /**
+     * Sends the start and its Update. Returns once the worker has accepted the Update:
+     * payment-service's own worker, in this process, so at once.
+     *
+     * <p>The SDK retries an unreachable Temporal for a minute by itself. The deadline on the call's
+     * gRPC context ends that within {@code wait}, while a client is still there to be told.
+     *
+     * @return empty if the workflow has closed already, and {@code REJECT_DUPLICATE} refused a new
+     *     run: the row has the answer
+     * @throws UnavailableException if Temporal didn't take it in time
+     */
+    private static Optional<WorkflowUpdateHandle<StartOutcome>> start(
+            TopUpWorkflow workflow, Input input, Duration wait) {
+        Context.CancellableContext bounded =
+                Context.current()
+                        .withDeadlineAfter(wait.toMillis(), TimeUnit.MILLISECONDS, DEADLINES);
+        Context previous = bounded.attach();
+        try {
+            return Optional.of(
                     WorkflowClient.startUpdateWithStart(
                             workflow::awaitStart,
                             UpdateOptions.<StartOutcome>newBuilder()
                                     .setUpdateId(START_UPDATE_ID)
                                     .setWaitForStage(WorkflowUpdateStage.ACCEPTED)
                                     .build(),
-                            new WithStartWorkflowOperation<>(workflow::run, input));
-            return answer(update.getResultAsync(wait.toMillis(), TimeUnit.MILLISECONDS).get());
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof WorkflowUpdateTimeoutOrCancelledException) {
-                return new StillWorking();
-            }
-            throw new IllegalStateException("Top-up " + topUp.id() + " could not start", e);
+                            new WithStartWorkflowOperation<>(workflow::run, input)));
         } catch (WorkflowServiceException e) {
-            if (!isClosedAlready(e)) {
-                throw e;
+            if (isClosedAlready(e)) {
+                return Optional.empty();
             }
-            // Finished or failed already, and REJECT_DUPLICATE refused a new run: the row has
-            // the answer.
-            log.info("Top-up {}'s workflow is closed; answering from its row", topUp.id());
-            return new StillWorking();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new StillWorking();
+            throw new UnavailableException("Temporal could not start Top-up " + input.topUpId(), e);
+        } finally {
+            bounded.detachAndCancel(previous, null);
         }
     }
 
@@ -174,8 +211,9 @@ class TemporalTopUpSaga implements TopUpSaga {
         TopUpWorkflow workflow = client.newWorkflowStub(TopUpWorkflow.class, topUpId.toString());
         try {
             switch (decision) {
-                case RETRY -> workflow.retryRefund();
-                case SETTLE_MANUALLY -> workflow.settleRefundManually();
+                case HeldRefundDecision.Retry _ -> workflow.retryRefund();
+                case HeldRefundDecision.SettleManually settle ->
+                        workflow.settleRefundManually(settle.settlement());
             }
             return true;
         } catch (WorkflowUpdateException | WorkflowNotFoundException e) {
@@ -183,6 +221,18 @@ class TemporalTopUpSaga implements TopUpSaga {
             return false;
         } catch (WorkflowServiceException e) {
             throw new UnavailableException("Temporal could not take the decision", e);
+        }
+    }
+
+    @Override
+    public boolean recover(UUID topUpId) {
+        try {
+            return deadWorkflows.revive(topUpId.toString());
+        } catch (WorkflowNotFoundException e) {
+            log.info("Temporal remembers no workflow for Top-up {}", topUpId);
+            return false;
+        } catch (WorkflowServiceException | StatusRuntimeException e) {
+            throw new UnavailableException("Temporal could not recover the workflow", e);
         }
     }
 

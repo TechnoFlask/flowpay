@@ -20,38 +20,29 @@ public record ActivityPage(List<ActivityItem> items, @Nullable ActivityPosition 
     }
 
     /**
-     * How many items to ask each source for, for a page of {@code limit}: one more, which only says
-     * whether another page follows, without a count. {@link #merge} expects exactly this.
-     */
-    public static int fetchSize(int limit) {
-        requirePositive(limit);
-        return limit + 1;
-    }
-
-    /**
-     * Merges what each source returned for the same cursor into one page. Each source gave at most
-     * {@link #fetchSize} items, its newest after the cursor, so the newest {@code fetchSize} of all
-     * of them are among what was returned and the page is exact.
+     * Merges what each source returned for the same cursor into one page. Each source was asked for
+     * {@code limit + 1} items, its newest after the cursor: the one extra only says whether another
+     * page follows, without a count. So the newest {@code limit + 1} of all of them are among what
+     * was returned and the page is exact. The caller asks every source for exactly {@code limit +
+     * 1}.
      *
-     * @param fromEachSource every source's answer, each at most {@code fetchSize(limit)} items
+     * @param fromEachSource every source's answer, each at most {@code limit + 1} items
+     * @throws IllegalArgumentException if {@code limit} is below one
      */
     public static ActivityPage merge(Collection<List<ActivityItem>> fromEachSource, int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("A page holds at least one item, not " + limit);
+        }
         List<ActivityItem> newest =
                 fromEachSource.stream()
                         .flatMap(List::stream)
                         .sorted(NEWEST_FIRST)
-                        .limit(fetchSize(limit))
+                        .limit(limit + 1)
                         .toList();
         if (newest.size() <= limit) {
             return new ActivityPage(newest, null);
         }
         List<ActivityItem> page = newest.subList(0, limit);
         return new ActivityPage(page, page.getLast().position());
-    }
-
-    private static void requirePositive(int limit) {
-        if (limit < 1) {
-            throw new IllegalArgumentException("limit must be positive: " + limit);
-        }
     }
 }

@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.notification.inbox.Events;
 import io.github.technoflask.flowpay.notification.inbox.ServiceTest;
+import io.github.technoflask.flowpay.notification.inbox.TestKafka;
 import io.github.technoflask.flowpay.platform.testing.RecordingSpanExporter;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import java.time.Duration;
@@ -62,7 +63,7 @@ class TransferTraceTest extends ServiceTest {
                         "traceparent",
                         ("00-" + traceId + "-" + PRODUCER_SPAN_ID + "-01").getBytes(UTF_8));
 
-        Events.send(record);
+        TestKafka.send(record);
 
         await().atMost(Duration.ofSeconds(30))
                 .until(

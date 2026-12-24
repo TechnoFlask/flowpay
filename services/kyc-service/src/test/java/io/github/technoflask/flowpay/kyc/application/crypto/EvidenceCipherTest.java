@@ -10,10 +10,11 @@ import io.github.technoflask.flowpay.kyc.application.domain.Pan;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.Arrays;
-import java.util.Map;
+import java.util.Base64;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
+/** Tink's Aead itself is Tink's to test; these check how kyc uses it. */
 class EvidenceCipherTest {
 
     private static final IdentityDetails DETAILS =
@@ -23,14 +24,44 @@ class EvidenceCipherTest {
                     Pan.parse("ABCPE1234F"));
     private static final UUID APPLICATION = UUID.randomUUID();
 
-    private final EvidenceCipher cipher = EvidenceCipher.from(TestKeys.encryption("k1", "k1"));
+    /** Tink's prefix: a version byte and the 4-byte key id. Then GCM's 12-byte nonce. */
+    private static final int PREFIX = 5;
+
+    private static final int NONCE = 12;
+    private static final int TAG = 16;
+
+    private final String keyset = TestKeys.evidenceKeyset();
+    private final EvidenceCipher cipher = EvidenceCipher.from(keyset);
 
     @Test
     void roundTrips() {
         SealedEvidence sealed = cipher.seal(APPLICATION, DETAILS);
 
-        assertThat(sealed.keyId()).isEqualTo("k1");
+        assertThat(sealed.keyId()).matches("[0-9]+");
         assertThat(cipher.open(APPLICATION, sealed)).isEqualTo(DETAILS);
+    }
+
+    /**
+     * Sealed once with the test keyset (Tink 1.24): evidence is kept for years, so a Tink upgrade
+     * or a change here must still open it.
+     */
+    @Test
+    void opensEvidenceSealedEarlier() {
+        SealedEvidence sealed =
+                new SealedEvidence(
+                        Base64.getDecoder()
+                                .decode(
+                                        "AdNFqAy1puHFQWavB4Qu4N3jtap1PBE15VPiusIPWRhUp5uOjJ6EQ7nK"
+                                                + "GAlvOE1BlMjGbD1TuuB8zBfk7RRIbrBtvdcfxnXHBRiSsL01"
+                                                + "ASGEZMvbgqzQatfEPLDYEdvc2umXyPGJv/klJAc="),
+                        "3544557580");
+
+        assertThat(
+                        EvidenceCipher.from(TestKeys.CONFIGURED_EVIDENCE_KEYSET)
+                                .open(
+                                        UUID.fromString("0192f1a0-0000-7000-8000-000000000001"),
+                                        sealed))
+                .isEqualTo(DETAILS);
     }
 
     @Test
@@ -43,13 +74,14 @@ class EvidenceCipherTest {
     }
 
     @Test
-    void isNonceThenCiphertextThenTag() {
+    void isTinksPrefixThenNonceCiphertextAndTag() {
         byte[] ciphertext = cipher.seal(APPLICATION, DETAILS).ciphertext();
         String json =
                 "{\"pan\":\"ABCPE1234F\",\"legalName\":\"Ananya Verma\","
                         + "\"dateOfBirth\":\"1990-04-12\"}";
 
-        assertThat(ciphertext).hasSize(12 + json.getBytes(StandardCharsets.UTF_8).length + 16);
+        assertThat(ciphertext)
+                .hasSize(PREFIX + NONCE + json.getBytes(StandardCharsets.UTF_8).length + TAG);
     }
 
     @Test
@@ -57,7 +89,8 @@ class EvidenceCipherTest {
         byte[] first = cipher.seal(APPLICATION, DETAILS).ciphertext();
         byte[] second = cipher.seal(APPLICATION, DETAILS).ciphertext();
 
-        assertThat(Arrays.copyOf(first, 12)).isNotEqualTo(Arrays.copyOf(second, 12));
+        assertThat(Arrays.copyOfRange(first, PREFIX, PREFIX + NONCE))
+                .isNotEqualTo(Arrays.copyOfRange(second, PREFIX, PREFIX + NONCE));
         assertThat(first).isNotEqualTo(second);
     }
 
@@ -83,11 +116,15 @@ class EvidenceCipherTest {
     void rejectsATamperedCiphertext() {
         SealedEvidence sealed = cipher.seal(APPLICATION, DETAILS);
 
-        for (int i : new int[] {0, 12, sealed.ciphertext().length - 1}) {
+        for (int i : new int[] {0, 1, PREFIX, PREFIX + NONCE, sealed.ciphertext().length - 1}) {
             byte[] tampered = sealed.ciphertext();
             tampered[i] ^= 1;
 
-            assertThatThrownBy(() -> cipher.open(APPLICATION, new SealedEvidence(tampered, "k1")))
+            assertThatThrownBy(
+                            () ->
+                                    cipher.open(
+                                            APPLICATION,
+                                            new SealedEvidence(tampered, sealed.keyId())))
                     .as("byte %d flipped", i)
                     .isInstanceOf(EvidenceDecryptionException.class);
         }
@@ -96,48 +133,40 @@ class EvidenceCipherTest {
     @Test
     void rejectsATruncatedCiphertext() {
         SealedEvidence sealed = cipher.seal(APPLICATION, DETAILS);
+        int length = sealed.ciphertext().length;
 
-        for (int length : new int[] {0, 11, 27, sealed.ciphertext().length - 1}) {
-            byte[] truncated = Arrays.copyOf(sealed.ciphertext(), length);
+        for (int cut :
+                new int[] {
+                    0, PREFIX - 1, PREFIX + NONCE - 1, PREFIX + NONCE + TAG - 1, length - 1
+                }) {
+            byte[] truncated = Arrays.copyOf(sealed.ciphertext(), cut);
 
-            assertThatThrownBy(() -> cipher.open(APPLICATION, new SealedEvidence(truncated, "k1")))
-                    .as("length %d", length)
+            assertThatThrownBy(
+                            () ->
+                                    cipher.open(
+                                            APPLICATION,
+                                            new SealedEvidence(truncated, sealed.keyId())))
+                    .as("length %d", cut)
                     .isInstanceOf(EvidenceDecryptionException.class);
         }
     }
 
     @Test
-    void rejectsAnUnknownKeyId() {
-        SealedEvidence sealed = cipher.seal(APPLICATION, DETAILS);
-
-        assertThatThrownBy(
-                        () ->
-                                cipher.open(
-                                        APPLICATION, new SealedEvidence(sealed.ciphertext(), "k9")))
-                .isInstanceOf(EvidenceDecryptionException.class)
-                .hasMessageContaining("k9");
-    }
-
-    @Test
-    void rejectsEvidenceSealedUnderTheSameIdButAnotherKey() {
-        EvidenceCipher other = EvidenceCipher.from(TestKeys.encryption("k1", "k1"));
-        SealedEvidence sealed = other.seal(APPLICATION, DETAILS);
+    void rejectsEvidenceSealedWithAKeyOutsideTheKeyset() {
+        SealedEvidence sealed =
+                EvidenceCipher.from(TestKeys.evidenceKeyset()).seal(APPLICATION, DETAILS);
 
         assertThatThrownBy(() -> cipher.open(APPLICATION, sealed))
-                .isInstanceOf(EvidenceDecryptionException.class);
+                .isInstanceOf(EvidenceDecryptionException.class)
+                .hasMessageContaining(sealed.keyId());
     }
 
     @Test
     void afterRotationSealsWithTheNewKeyAndStillOpensTheOld() {
-        KycCryptoProperties.Encryption before = TestKeys.encryption("k1", "k1");
-        SealedEvidence old = EvidenceCipher.from(before).seal(APPLICATION, DETAILS);
-        EvidenceCipher rotated =
-                EvidenceCipher.from(
-                        new KycCryptoProperties.Encryption(
-                                "k2",
-                                Map.of("k1", before.keys().get("k1"), "k2", TestKeys.base64(32))));
+        SealedEvidence old = cipher.seal(APPLICATION, DETAILS);
+        EvidenceCipher rotated = EvidenceCipher.from(TestKeys.rotated(keyset));
 
-        assertThat(rotated.seal(APPLICATION, DETAILS).keyId()).isEqualTo("k2");
+        assertThat(rotated.seal(APPLICATION, DETAILS).keyId()).isNotEqualTo(old.keyId());
         assertThat(rotated.open(APPLICATION, old)).isEqualTo(DETAILS);
     }
 
@@ -163,16 +192,24 @@ class EvidenceCipherTest {
         sealed.ciphertext()[0] ^= 1;
 
         assertThat(sealed.ciphertext()).isEqualTo(original);
-        assertThat(new SealedEvidence(original, "k1")).isEqualTo(sealed).hasSameHashCodeAs(sealed);
-        assertThat(sealed).hasToString("SealedEvidence[keyId=k1, " + original.length + " bytes]");
+        assertThat(new SealedEvidence(original, sealed.keyId()))
+                .isEqualTo(sealed)
+                .hasSameHashCodeAs(sealed);
+        assertThat(sealed)
+                .hasToString(
+                        "SealedEvidence[keyId="
+                                + sealed.keyId()
+                                + ", "
+                                + original.length
+                                + " bytes]");
     }
 
     @Test
     void toStringsDoNotRevealKeys() {
-        KycCryptoProperties.Encryption properties = TestKeys.encryption("k1", "k1");
-        String key = properties.keys().get("k1");
+        KycCryptoProperties properties = new KycCryptoProperties(keyset, TestKeys.panKeyset());
 
-        assertThat(EvidenceCipher.from(properties).toString()).doesNotContain(key);
-        assertThat(properties.toString()).doesNotContain(key).contains("k1");
+        assertThat(cipher.toString()).doesNotContain("value").startsWith("EvidenceCipher[");
+        assertThat(properties.toString())
+                .isEqualTo("KycCryptoProperties[evidenceKeyset=***, panKeyset=***]");
     }
 }

@@ -24,6 +24,11 @@ dependencies {
     // without it, so the platform's own tests need no database.
     compileOnly("org.springframework.boot:spring-boot-starter-jooq")
 
+    // Alerts for workflow steps whose retries never pass (ADR-0013). Only for the services with a
+    // Temporal worker, which bring the SDK themselves; its auto-configuration backs off without it.
+    compileOnly(libs.temporal.sdk)
+    testImplementation(libs.temporal.testing)
+
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-micrometer-tracing-test")

@@ -12,8 +12,8 @@ import java.util.UUID;
 
 /**
  * One atomic, immutable movement of money: Postings in one currency that sum to zero, at most one
- * per Ledger Account. It knows nothing of Transfers, Funding or Pots; the business record that
- * caused it points to it.
+ * per Ledger Account. It knows nothing of Transfers, Fundings or dispute holds; the business record
+ * that caused it points to it.
  *
  * <p>The constructor holds the rules of {@code trg_posting_balanced} and {@code
  * trg_journal_entry_has_postings}, so an unbalanced entry fails here, not at commit.
@@ -63,9 +63,5 @@ public record JournalEntry(UUID id, Instant postedAt, List<Posting> postings) {
                 UuidV7.generate(),
                 postedAt,
                 List.of(new Posting(from, amount.negate()), new Posting(to, amount)));
-    }
-
-    public Currency currency() {
-        return postings.getFirst().amount().currency();
     }
 }

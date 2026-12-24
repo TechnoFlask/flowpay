@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.technoflask.flowpay.notification.inbox.Events;
 import io.github.technoflask.flowpay.notification.inbox.ServiceTest;
 import io.github.technoflask.flowpay.notification.inbox.domain.NewNotification;
+import io.github.technoflask.flowpay.notification.inbox.domain.NotificationType;
 import java.util.UUID;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
@@ -24,8 +25,7 @@ class NotificationRepositoryTest extends ServiceTest {
 
     @Test
     void anEventNotifiesItsRecipientOnceHoweverOftenItIsHandled() {
-        NewNotification notification =
-                NewNotification.kycVerified(UUID.randomUUID(), Events.now(), UUID.randomUUID());
+        NewNotification notification = notification(UUID.randomUUID());
 
         assertThat(notifications.insert(notification)).isTrue();
         assertThat(notifications.insert(notification)).isFalse();
@@ -41,15 +41,13 @@ class NotificationRepositoryTest extends ServiceTest {
     void oneEventCanNotifySeveralRecipients() {
         UUID event = UUID.randomUUID();
 
-        assertThat(
-                        notifications.insert(
-                                NewNotification.kycVerified(
-                                        event, Events.now(), UUID.randomUUID())))
-                .isTrue();
-        assertThat(
-                        notifications.insert(
-                                NewNotification.kycVerified(
-                                        event, Events.now(), UUID.randomUUID())))
-                .isTrue();
+        assertThat(notifications.insert(notification(event))).isTrue();
+        assertThat(notifications.insert(notification(event))).isTrue();
+    }
+
+    /** The event's Notification to a Customer of its own. */
+    private static NewNotification notification(UUID event) {
+        return new NewNotification(
+                UUID.randomUUID(), event, NotificationType.KYC_VERIFIED, "body", Events.now());
     }
 }

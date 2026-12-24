@@ -20,3 +20,20 @@ The inbox still makes the **database** side effects happen once per consumer gro
 
 - It repeats on every redelivery, duplicates included, so it must be a read or otherwise safe to repeat.
 - `handle` must re-check the state it depends on, because another delivery may have changed it since `prepare`. In #10 that's the `WHERE status = 'SUBMITTED'` guard.
+
+## Amendment (2026-12-24, #71): consumers wait out an outage of their own database
+
+A failed event was retried 5 times and then dead-lettered, whatever the cause. That is right when the event is at fault, and wrong when the database is down: every event that arrives would fail the same way, good ones included, and need a re-drive by hand.
+
+After a failure, the platform now asks the service's database a query that has nothing to do with the event (`SELECT 1`):
+
+- **No answer:** an outage. The event waits and is tried again until the database is back, however long that takes. Blocking the partition costs nothing, because every event behind it needs the same database.
+- **An answer:** the failure counts as one of the event's 5 attempts. So an event that breaks its own connection every time still ends in the DLT.
+
+We ask the database rather than read the error's SQLSTATE, because an event that breaks its connection reports the same codes as an outage. We rejected a time limit on the wait: an outage longer than the limit would dead-letter good events again.
+
+The limits:
+
+- An outage must end within the topics' retention (7 days), or waiting events are lost. It alerts at once and then daily.
+- A database that answers `SELECT 1` but refuses writes (a full disk, a read-only replica) counts as healthy, so its events are dead-lettered.
+- Only the service's own database is covered. Another system being down, such as the Identity Registry, still ends in the DLT.

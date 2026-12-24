@@ -66,6 +66,12 @@ public interface DisputeEvents {
             implements DisputeEvent {}
 
     /**
+     * A dispute event that carries no dispute. Resending it would bring the same, so it isn't
+     * refused; a human looks.
+     */
+    record UnreadableEvent(String eventId, String type) implements DisputeEvent {}
+
+    /**
      * Any other event, such as {@code charge.dispute.updated}: the workflow's own fetch (S-22.7)
      * catches what it would announce. Logged and answered 200.
      */

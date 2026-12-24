@@ -22,9 +22,11 @@ public record TransferDecline(TransferDeclineReason reason, @Nullable Money limi
 
     public TransferDecline {
         Objects.requireNonNull(reason, "reason");
-        if ((limitValue != null) != reason.isLimit()) {
-            throw new IllegalArgumentException(
-                    "A Limit decline carries the Limit's value; no other does");
+        if (reason.isLimit() && limitValue == null) {
+            throw new IllegalArgumentException("A Limit decline carries the Limit's value");
+        }
+        if (!reason.isLimit() && limitValue != null) {
+            throw new IllegalArgumentException("Only a Limit decline carries a Limit's value");
         }
     }
 

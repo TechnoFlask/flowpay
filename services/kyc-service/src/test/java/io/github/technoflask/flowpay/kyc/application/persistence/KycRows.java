@@ -7,7 +7,6 @@ import io.github.technoflask.flowpay.kyc.application.domain.RejectionReason;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import java.security.SecureRandom;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.UUID;
 import org.jooq.DSLContext;
 
@@ -46,12 +45,12 @@ public final class KycRows {
         dsl.insertInto(KYC_APPLICATION)
                 .set(KYC_APPLICATION.ID, id)
                 .set(KYC_APPLICATION.CUSTOMER_ID, customerId)
-                .set(KYC_APPLICATION.STATUS, status.name())
-                .set(KYC_APPLICATION.REJECTION_REASON, reason == null ? null : reason.name())
+                .set(KYC_APPLICATION.STATUS, status)
+                .set(KYC_APPLICATION.REJECTION_REASON, reason)
                 .set(KYC_APPLICATION.PAN_HMAC, panHmac)
                 .set(KYC_APPLICATION.PAN_HMAC_KEY_ID, "test1")
-                .set(KYC_APPLICATION.SUBMITTED_AT, submittedAt.atOffset(ZoneOffset.UTC))
-                .set(KYC_APPLICATION.DECIDED_AT, decidedAt.atOffset(ZoneOffset.UTC))
+                .set(KYC_APPLICATION.SUBMITTED_AT, submittedAt)
+                .set(KYC_APPLICATION.DECIDED_AT, decidedAt)
                 .execute();
         return id;
     }

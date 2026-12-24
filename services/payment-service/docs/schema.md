@@ -66,6 +66,15 @@ Designed in the #56 session (S-25). The migration is [V9__top_up_trace.sql](../s
 |---|---|
 | `top_up_trace` | The W3C `traceparent` of the request that created each Top-up, so a Stripe webhook, which arrives with its own trace, can link its span back (S-25.2). Telemetry, kept out of `top_up` (S-25.3); nothing decides anything by it. |
 
+## M4: Settlement evidence, and the nightly check of changed records
+
+The migration is [V11__settlement_and_changed_records.sql](../src/main/resources/db/migration/V11__settlement_and_changed_records.sql).
+
+- `top_up.settled_by` and `settlement_reference`: who recorded a manual settlement (the operator's id, from their token) and the payment's own reference, such as the bank transfer's. Both are set exactly when the state is REFUNDED_MANUALLY, in the same guarded update; `updated_at` says when. The Customer isn't shown them. `ck_top_up_settlement` is NOT VALID: a Top-up settled before the columns existed has neither.
+- `ix_top_up_updated_at` and `ix_dispute_updated_at` serve the us → Stripe pass, which reads the records created *or changed* in a day. Every state change stamps `updated_at`.
+- `reconciliation_finding.kind` gains `CHARGE_NOT_FUNDED`: the card was charged and the Top-up is still PAID.
+- `payment_event.outcome` gains `UNREADABLE`: an event of a type we handle that carries some other object. Alerted and answered 200, since Stripe would resend the same event.
+
 ## Constraint registry (ADR-0007)
 
 Registered in `PaymentConstraints`.
@@ -79,12 +88,14 @@ Registered in `PaymentConstraints`.
 | `pk_top_up` | Invariant breach | The app reused an id | 500, alert |
 | `uq_top_up_payment_intent` | Invariant breach | Two Top-ups with one PaymentIntent | 500, alert: Stripe's idempotency key is the top-up id, so this means a bug |
 | `ck_top_up_state` | Invariant breach | A state the schema doesn't know | 500, alert |
-| `ck_top_up_wallet_decline` | Invariant breach | A state where the Wallet said no (REFUSED, the refund states) without a reason, or a reason on another state | 500, alert |
+| `ck_top_up_wallet_decline` | Invariant breach | REFUSED or a refund state without a reason (the Wallet's, or our `PAYMENT_FUNDING_FAILED`), or a reason on another state | 500, alert |
 | `ck_top_up_wallet_decline_reason` | Invariant breach | A reason that isn't an UPPER_SNAKE code | 500, alert |
 | `ck_top_up_payment_intent` | Invariant breach | A PaymentIntent before AWAITING_PAYMENT, or none from then on (CANCELLED keeps it); none on FAILED | 500, alert |
 | `ck_top_up_payment_intent_id` | Invariant breach | An id that isn't `pi_…` | 500, alert |
 | `ck_top_up_refund` | Invariant breach | REFUNDED without a refund id, or a refund id before the refund's outcome | 500, alert |
 | `ck_top_up_refund_id` | Invariant breach | An id that isn't `re_…` | 500, alert |
+| `ck_top_up_settlement` | Invariant breach | REFUNDED_MANUALLY without who settled it and the payment's reference, or either on another state | 500, alert |
+| `ck_top_up_settlement_reference` | Validation gap | A reference that isn't 1–100 characters, or has spaces around it | Java refuses it first: 422 `VALIDATION_FAILED`; it trims the spaces |
 | `pk_payment_event` | Expected | Stripe delivers the same event again | `ON CONFLICT DO NOTHING`: the first row stays |
 | `ck_payment_event_id` | Invariant breach | An id that isn't `evt_…` (only verified events are written) | 500; Stripe retries |
 | `ck_payment_event_outcome` | Invariant breach | An outcome the schema doesn't know | 500; Stripe retries |
@@ -121,7 +132,7 @@ Registered in `PaymentConstraints`.
 
 | Table | `payment_app` |
 |---|---|
-| `top_up` | SELECT, INSERT; UPDATE (`state`, `wallet_decline_reason`, `payment_intent_id`, `refund_id`, `updated_at`) |
+| `top_up` | SELECT, INSERT; UPDATE (`state`, `wallet_decline_reason`, `payment_intent_id`, `refund_id`, `settled_by`, `settlement_reference`, `updated_at`) |
 | `payment_event` | SELECT, INSERT |
 | `top_up_trace` | SELECT, INSERT |
 | `dispute` | SELECT, INSERT; UPDATE (`status`, `shortfall`, `closed_at`, `updated_at`) |

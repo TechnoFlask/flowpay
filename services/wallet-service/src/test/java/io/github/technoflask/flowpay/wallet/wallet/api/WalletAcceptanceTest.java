@@ -12,6 +12,7 @@ import io.github.technoflask.flowpay.contracts.events.wallet.WalletProvisioned;
 import io.github.technoflask.flowpay.platform.testing.ServiceKafka;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
+import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -53,7 +54,7 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 class WalletAcceptanceTest {
 
-    private static final String TOPIC = KycEventListener.TOPIC;
+    private static final String TOPIC = KycVerified.TOPIC;
     private static final Duration WAIT = Duration.ofSeconds(30);
     private static final TestTokens tokens = new TestTokens();
 
@@ -82,7 +83,8 @@ class WalletAcceptanceTest {
     @Test
     void aVerifiedCustomerGetsAWalletWithAHandle() {
         UUID customer = UUID.randomUUID();
-        assertThat(me(customer)).hasStatus(HttpStatus.NOT_FOUND);
+        // Not provisioned yet: a 409 the app retries, not a 404 for a Wallet that never will be.
+        assertThat(me(customer)).hasStatus(HttpStatus.CONFLICT);
 
         send(UUID.randomUUID(), UUID.randomUUID(), KycVerified.TYPE, customer);
         await().atMost(WAIT).until(() -> walletCount(customer) == 1);
@@ -116,7 +118,9 @@ class WalletAcceptanceTest {
                                 LEDGER_ACCOUNT
                                         .WALLET_ID
                                         .eq(walletId)
-                                        .and(LEDGER_ACCOUNT.KIND.eq("MAIN_BALANCE"))))
+                                        .and(
+                                                LEDGER_ACCOUNT.KIND.eq(
+                                                        LedgerAccountKind.MAIN_BALANCE))))
                 .isEqualTo(1);
         assertThat(
                         dsl.fetchCount(
@@ -124,7 +128,7 @@ class WalletAcceptanceTest {
                                 LEDGER_ACCOUNT
                                         .WALLET_ID
                                         .eq(walletId)
-                                        .and(LEDGER_ACCOUNT.KIND.eq("DISPUTED"))))
+                                        .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.DISPUTED))))
                 .isEqualTo(1);
 
         assertThat(
@@ -170,7 +174,8 @@ class WalletAcceptanceTest {
         send(UUID.randomUUID(), event, KycVerified.TYPE, verified);
         await().atMost(WAIT).until(() -> handled(event));
 
-        assertThat(me(UUID.randomUUID())).hasStatus(HttpStatus.NOT_FOUND);
+        // Another Customer, with no Wallet of their own, never gets this one.
+        assertThat(me(UUID.randomUUID())).hasStatus(HttpStatus.CONFLICT);
         assertThat(mvc.get().uri("/v1/wallets/me").exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
     }
 
@@ -188,6 +193,29 @@ class WalletAcceptanceTest {
                 .exchange();
     }
 
+    /**
+     * The contract record refuses a missing field, so the event never reaches provisioning: the
+     * dispatcher dead-letters it instead of provisioning from half an event.
+     */
+    @Test
+    void aKycVerifiedMissingAFieldProvisionsNothing() {
+        UUID application = UUID.randomUUID();
+        UUID incomplete = UUID.randomUUID();
+        send(
+                application,
+                UUID.randomUUID(),
+                KycVerified.TYPE,
+                """
+                {"customerId": "%s"}
+                """
+                        .formatted(incomplete));
+        UUID later = UUID.randomUUID();
+        send(application, later, KycVerified.TYPE, UUID.randomUUID());
+        await().atMost(WAIT).until(() -> handled(later));
+
+        assertThat(walletCount(incomplete)).isZero();
+    }
+
     /** Sends the record Debezium would: keyed by the KYC application, CloudEvents headers. */
     private static void send(UUID application, UUID eventId, String type, UUID customer) {
         String payload =
@@ -200,6 +228,10 @@ class WalletAcceptanceTest {
                           {"applicationId": "%s", "customerId": "%s"}
                           """
                                 .formatted(application, customer);
+        send(application, eventId, type, payload);
+    }
+
+    private static void send(UUID application, UUID eventId, String type, String payload) {
         ProducerRecord<String, String> record =
                 new ProducerRecord<>(TOPIC, application.toString(), payload);
         record.headers()

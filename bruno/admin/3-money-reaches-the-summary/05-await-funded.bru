@@ -1,0 +1,57 @@
+meta {
+  name: Await FUNDED
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{paymentUrl}}/v1/top-ups/{{reportedTopUpId}}
+  body: none
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: authorization_code
+  callback_url: https://oauth.usebruno.com/callback
+  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth?prompt=login
+  access_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  refresh_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  client_id: flowpay-bruno
+  client_secret:
+  scope: openid
+  state:
+  pkce: true
+  credentials_placement: body
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+script:pre-request {
+  // Polls until the webhook has reached payment-service and FundWallet has run (seconds).
+  const url = bru.interpolate("{{paymentUrl}}/v1/top-ups/{{reportedTopUpId}}");
+  const token = bru.getOauth2CredentialVar("$oauth2.credentials.access_token");
+  const get = () =>
+    new Promise((resolve) =>
+      bru.sendRequest(
+        { method: "GET", url, headers: { Authorization: "Bearer " + token }, timeout: 5000 },
+        (err, res) => resolve(err ? null : res)
+      )
+    );
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const res = await get();
+    if (res && res.data && res.data.state === "FUNDED") {
+      return;
+    }
+    await bru.sleep(1000);
+  }
+}
+
+tests {
+  test("FUNDED", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.state).to.equal("FUNDED");
+  });
+}

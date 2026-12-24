@@ -11,6 +11,7 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.OpenFundingResu
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.payment.topup.domain.ManualSettlement;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentIntent;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.PaymentStatus;
 import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.Refund;
@@ -81,7 +82,11 @@ class TopUpWorkflowTest {
         temporal.newWorker(WalletActivities.TASK_QUEUE).registerActivitiesImplementations(wallet);
         temporal.start();
         client = temporal.getWorkflowClient();
-        saga = new TemporalTopUpSaga(client, new PaymentWindow(PaymentWindow.DEFAULT));
+        saga =
+                new TemporalTopUpSaga(
+                        client,
+                        new PaymentWindow(PaymentWindow.DEFAULT),
+                        new DeadWorkflows(client));
     }
 
     @AfterEach
@@ -225,7 +230,8 @@ class TopUpWorkflowTest {
     @Test
     void theConfiguredWindowIsTheOneTheWorkflowWaits() {
         Duration window = Duration.ofSeconds(30);
-        TemporalTopUpSaga shortSaga = new TemporalTopUpSaga(client, new PaymentWindow(window));
+        TemporalTopUpSaga shortSaga =
+                new TemporalTopUpSaga(client, new PaymentWindow(window), new DeadWorkflows(client));
         TopUp topUp = topUp("500.00");
         long started = temporal.currentTimeMillis();
         shortSaga.startOrAttach(topUp, WAIT);
@@ -375,8 +381,19 @@ class TopUpWorkflowTest {
         volatile CountDownLatch openFundingGate = new CountDownLatch(0);
         final AtomicInteger fundWalletOutages = new AtomicInteger();
 
+        /** Calls, by name, that fail non-retryable, as no wallet-service answer would. */
+        final Set<String> broken = ConcurrentHashMap.newKeySet();
+
+        private void breakIfTold(String name) {
+            if (broken.contains(name)) {
+                throw ApplicationFailure.newNonRetryableFailure(
+                        "wallet-service broke on " + name, "FundingNotFound");
+            }
+        }
+
         @Override
         public OpenFundingResult openFunding(OpenFundingRequest request) {
+            breakIfTold("openFunding");
             try {
                 openFundingGate.await(10, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -391,6 +408,7 @@ class TopUpWorkflowTest {
         @Override
         public FundWalletResult fundWallet(FundWalletRequest request) {
             fundWallets.add(request);
+            breakIfTold("fundWallet");
             if (fundWalletOutages.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
                 throw new IllegalStateException("wallet-service is unavailable");
             }
@@ -400,9 +418,6 @@ class TopUpWorkflowTest {
         /** Overrides what Cancel Funding finds; unset, it answers like wallet-service. */
         volatile CancelFundingResult.@Nullable Outcome cancelFundingOutcome;
 
-        /** Cancel Funding fails non-retryable with this type, as no wallet-service answer would. */
-        volatile @Nullable String cancelFundingFailureType;
-
         /**
          * Like wallet-service: a Pending Funding is cancelled, and one a FundWallet declined stays
          * DECLINED.
@@ -410,10 +425,7 @@ class TopUpWorkflowTest {
         @Override
         public CancelFundingResult cancelFunding(CancelFundingRequest request) {
             cancelFundings.add(request);
-            String failure = cancelFundingFailureType;
-            if (failure != null) {
-                throw ApplicationFailure.newNonRetryableFailure("wallet-service broke", failure);
-            }
+            breakIfTold("cancelFunding");
             CancelFundingResult.Outcome scripted = cancelFundingOutcome;
             if (scripted != null) {
                 return new CancelFundingResult(scripted);
@@ -456,7 +468,18 @@ class TopUpWorkflowTest {
         final Queue<RefundStatus> refundStatusAnswers = new ConcurrentLinkedQueue<>();
         final AtomicInteger refundOutagesAfterCreating = new AtomicInteger();
         volatile @Nullable String refundFailureType;
+
+        /** Calls, by name, that fail non-retryable, in a way no code plans for, until removed. */
+        final Set<String> broken = ConcurrentHashMap.newKeySet();
+
         private final LongSupplier clock;
+
+        private void breakIfTold(String name) {
+            if (broken.contains(name)) {
+                throw ApplicationFailure.newNonRetryableFailure(
+                        "Stripe answered nonsense to " + name, "SomethingNobodyExpected");
+            }
+        }
 
         static String refundId(UUID topUpId) {
             return "re_" + topUpId.toString().replace("-", "");
@@ -472,6 +495,7 @@ class TopUpWorkflowTest {
 
         @Override
         public PaymentIntent createPaymentIntent(UUID topUpId, String amount, String currency) {
+            breakIfTold("create");
             if (refuseToCreate) {
                 throw ApplicationFailure.newNonRetryableFailure(
                         "Invalid API Key provided", PaymentActivitiesImpl.PAYMENT_GATEWAY_REJECTED);
@@ -484,6 +508,7 @@ class TopUpWorkflowTest {
         @Override
         public PaymentStatus cancelPaymentIntent(String paymentIntentId) {
             cancels.add(new Cancel(paymentIntentId, clock.getAsLong()));
+            breakIfTold("cancel");
             PaymentStatus scripted = cancelAnswers.poll();
             return scripted != null ? scripted : PaymentStatus.CANCELED;
         }
@@ -491,6 +516,7 @@ class TopUpWorkflowTest {
         @Override
         public PaymentStatus paymentStatus(String paymentIntentId) {
             statusChecks.add(clock.getAsLong());
+            breakIfTold("status");
             PaymentStatus scripted = statusAnswers.poll();
             if (scripted == null) {
                 throw new IllegalStateException("No status scripted for check " + statusChecks);
@@ -529,6 +555,7 @@ class TopUpWorkflowTest {
         @Override
         public Refund refundStatus(String refundId) {
             refundChecks.add(clock.getAsLong());
+            breakIfTold("refundStatus");
             RefundStatus scripted = refundStatusAnswers.poll();
             if (scripted != null) {
                 return new Refund(
@@ -565,32 +592,32 @@ class TopUpWorkflowTest {
 
         @Override
         public void refuse(UUID topUpId, String reason) {
-            moves.add("refuse " + reason);
+            attempt("refuse", "refuse " + reason);
         }
 
         @Override
         public void awaitPayment(UUID topUpId, String paymentIntentId) {
-            moves.add("awaitPayment " + paymentIntentId);
+            attempt("awaitPayment", "awaitPayment " + paymentIntentId);
         }
 
         @Override
         public void fail(UUID topUpId) {
-            moves.add("fail");
+            attempt("fail", "fail");
         }
 
         @Override
         public void cancel(UUID topUpId) {
-            moves.add("cancel");
+            attempt("cancel", "cancel");
         }
 
         @Override
         public void paid(UUID topUpId) {
-            moves.add("paid");
+            attempt("paid", "paid");
         }
 
         @Override
         public void funded(UUID topUpId) {
-            moves.add("funded");
+            attempt("funded", "funded");
         }
 
         @Override
@@ -600,22 +627,22 @@ class TopUpWorkflowTest {
 
         @Override
         public void refunded(UUID topUpId, String refundId) {
-            moves.add("refunded " + refundId);
+            attempt("refunded", "refunded " + refundId);
         }
 
         @Override
         public void refundFailed(UUID topUpId, @Nullable String refundId) {
-            moves.add("refundFailed " + refundId);
+            attempt("refundFailed", "refundFailed " + refundId);
         }
 
         @Override
         public void refundFailedAfterSuccess(UUID topUpId) {
-            moves.add("refundFailedAfterSuccess");
+            attempt("refundFailedAfterSuccess", "refundFailedAfterSuccess");
         }
 
         @Override
         public void disputed(UUID topUpId) {
-            moves.add("disputed");
+            attempt("disputed", "disputed");
         }
 
         @Override
@@ -624,8 +651,8 @@ class TopUpWorkflowTest {
         }
 
         @Override
-        public void refundedManually(UUID topUpId) {
-            attempt("refundedManually", "refundedManually");
+        public void refundedManually(UUID topUpId, ManualSettlement settlement) {
+            attempt("refundedManually", "refundedManually " + settlement.reference());
         }
     }
 }

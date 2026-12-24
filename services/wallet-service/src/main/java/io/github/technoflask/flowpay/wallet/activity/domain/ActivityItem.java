@@ -40,7 +40,7 @@ public record ActivityItem(
         Instant occurredAt,
         @Nullable UUID fundingId) {
 
-    /** What moved the money. Pot movements join in M3. */
+    /** What moved the money. */
     public enum Kind {
         TRANSFER,
         FUNDING,
@@ -58,28 +58,31 @@ public record ActivityItem(
     }
 
     /**
-     * Where the movement stands: {@code PENDING} until it settles (a top-up in flight), then {@code
-     * COMPLETED} if money moved, {@code DECLINED} if it was refused and recorded, or {@code
-     * CANCELLED} if it was abandoned and no money moved. Only a Funding is ever Pending or
-     * Cancelled.
-     *
-     * <p>A dispute hold's own item has its own three, since its money has already left the Main
-     * Balance: {@code HELD} while the dispute is open, then {@code RELEASED} if it was won (an IN
-     * item, {@code COMPLETED}, brings the money back) or {@code LOST} if it was not.
+     * Where the movement stands: a {@link MovementStatus}, or a dispute hold's {@link HoldStatus}.
      */
-    public enum Status {
+    public sealed interface Status permits MovementStatus, HoldStatus {}
+
+    /**
+     * {@code PENDING} until it settles (a top-up in flight), then {@code COMPLETED} if money moved,
+     * {@code DECLINED} if it was refused and recorded, or {@code CANCELLED} if it was abandoned and
+     * no money moved. Only a Funding is ever Pending or Cancelled.
+     */
+    public enum MovementStatus implements Status {
         PENDING,
         COMPLETED,
         DECLINED,
-        CANCELLED,
+        CANCELLED
+    }
+
+    /**
+     * A dispute hold's own item, whose money has already left the Main Balance: {@code HELD} while
+     * the dispute is open, then {@code RELEASED} if it was won (an IN item, {@code COMPLETED},
+     * brings the money back) or {@code LOST} if it was not.
+     */
+    public enum HoldStatus implements Status {
         HELD,
         RELEASED,
-        LOST;
-
-        /** Only a dispute hold's item is ever in one of these. */
-        public boolean isHoldOutcome() {
-            return this == HELD || this == RELEASED || this == LOST;
-        }
+        LOST
     }
 
     public ActivityItem {
@@ -92,14 +95,23 @@ public record ActivityItem(
         if (!amount.isPositive()) {
             throw new IllegalArgumentException("An Activity amount is positive: " + amount);
         }
-        if ((status == Status.DECLINED) != (declineReason != null)) {
-            throw new IllegalArgumentException("A decline reason goes with DECLINED, and only it");
+        boolean declined = status == MovementStatus.DECLINED;
+        if (declined && declineReason == null) {
+            throw new IllegalArgumentException("A DECLINED item has a decline reason");
+        }
+        if (!declined && declineReason != null) {
+            throw new IllegalArgumentException("Only a DECLINED item has a decline reason");
         }
         boolean hold = kind == Kind.DISPUTE_HOLD;
-        if (hold != (fundingId != null)) {
-            throw new IllegalArgumentException("A Funding id goes with DISPUTE_HOLD, and only it");
+        if (hold && fundingId == null) {
+            throw new IllegalArgumentException("A DISPUTE_HOLD item names its Funding");
         }
-        if (status.isHoldOutcome() && !(hold && direction == Direction.OUT)) {
+        if (!hold && fundingId != null) {
+            throw new IllegalArgumentException("Only a DISPUTE_HOLD item names a Funding");
+        }
+        // Depends on kind and direction, so the type alone can't carry it: a release is a
+        // DISPUTE_HOLD IN item, COMPLETED.
+        if (status instanceof HoldStatus && !(hold && direction == Direction.OUT)) {
             throw new IllegalArgumentException(status + " is a dispute hold's own status");
         }
     }
@@ -112,7 +124,7 @@ public record ActivityItem(
     public static ActivityItem sent(
             UUID id,
             Money amount,
-            Status status,
+            MovementStatus status,
             @Nullable String shownReason,
             Handle recipientHandle,
             Instant occurredAt) {
@@ -136,7 +148,7 @@ public record ActivityItem(
                 Kind.TRANSFER,
                 Direction.IN,
                 amount,
-                Status.COMPLETED,
+                MovementStatus.COMPLETED,
                 null,
                 Objects.requireNonNull(senderHandle, "senderHandle"),
                 occurredAt,
@@ -149,7 +161,11 @@ public record ActivityItem(
      * @param reason the decline, the owner's own to see; null unless Declined
      */
     public static ActivityItem funding(
-            UUID id, Money amount, Status status, @Nullable String reason, Instant occurredAt) {
+            UUID id,
+            Money amount,
+            MovementStatus status,
+            @Nullable String reason,
+            Instant occurredAt) {
         return new ActivityItem(
                 id, Kind.FUNDING, Direction.IN, amount, status, reason, null, occurredAt, null);
     }
@@ -157,14 +173,9 @@ public record ActivityItem(
     /**
      * Money a dispute held back from the Main Balance. It keeps its place at the instant it was
      * held; its status follows the dispute.
-     *
-     * @param status {@code HELD}, {@code RELEASED} or {@code LOST}
      */
     public static ActivityItem disputeHold(
-            UUID id, Money amount, Status status, UUID fundingId, Instant occurredAt) {
-        if (!status.isHoldOutcome()) {
-            throw new IllegalArgumentException("A dispute hold is HELD, RELEASED or LOST");
-        }
+            UUID id, Money amount, HoldStatus status, UUID fundingId, Instant occurredAt) {
         return new ActivityItem(
                 id,
                 Kind.DISPUTE_HOLD,
@@ -185,7 +196,7 @@ public record ActivityItem(
                 Kind.DISPUTE_HOLD,
                 Direction.IN,
                 amount,
-                Status.COMPLETED,
+                MovementStatus.COMPLETED,
                 null,
                 null,
                 occurredAt,

@@ -25,7 +25,9 @@ public final class ServicePostgres {
     /** Shared by the containers of a test JVM. */
     public static final Network NETWORK = Network.newNetwork();
 
-    private static final String[] SERVICES = {"kyc", "wallet", "notification", "payment"};
+    private static final String[] SERVICES = {
+        "kyc", "wallet", "notification", "payment", "reporting"
+    };
     private static final String[] ROLES = {"migrator", "app", "debezium"};
 
     private static final PostgreSQLContainer POSTGRES = start();

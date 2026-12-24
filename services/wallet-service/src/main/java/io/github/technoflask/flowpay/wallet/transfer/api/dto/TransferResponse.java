@@ -1,11 +1,12 @@
 package io.github.technoflask.flowpay.wallet.transfer.api.dto;
 
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.wallet.shared.api.MoneyResponse;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
+import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.GetTransfer;
-import io.github.technoflask.flowpay.wallet.wallet.api.dto.MoneyResponse;
 import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -38,12 +39,12 @@ public record TransferResponse(
         Money limitValue = decline == null ? null : decline.limitValue();
         return new TransferResponse(
                 transfer.id(),
-                view.direction().name(),
+                direction(view.direction()),
                 view.counterpartyHandle().value(),
                 MoneyResponse.of(transfer.amount()),
                 note == null ? null : note.value(),
-                transfer.status().name(),
-                decline == null ? null : decline.reason().name(),
+                status(transfer.status()),
+                decline == null ? null : decline.reason().code(),
                 limitValue == null ? null : MoneyResponse.of(limitValue),
                 transfer.createdAt());
     }
@@ -51,5 +52,20 @@ public record TransferResponse(
     /** A Transfer the caller just sent, as they would read it back. */
     public static TransferResponse sent(Transfer transfer) {
         return of(GetTransfer.View.forSender(transfer));
+    }
+
+    /** Spelled out, so renaming a Java constant never changes the API. */
+    private static String direction(GetTransfer.Direction direction) {
+        return switch (direction) {
+            case SENT -> "SENT";
+            case RECEIVED -> "RECEIVED";
+        };
+    }
+
+    private static String status(TransferStatus status) {
+        return switch (status) {
+            case COMPLETED -> "COMPLETED";
+            case DECLINED -> "DECLINED";
+        };
     }
 }

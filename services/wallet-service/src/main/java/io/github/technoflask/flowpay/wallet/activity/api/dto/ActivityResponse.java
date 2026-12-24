@@ -1,9 +1,15 @@
 package io.github.technoflask.flowpay.wallet.activity.api.dto;
 
+import io.github.technoflask.flowpay.wallet.activity.api.ActivityCursor;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem.Direction;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem.HoldStatus;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem.Kind;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem.MovementStatus;
+import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem.Status;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPage;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
-import io.github.technoflask.flowpay.wallet.wallet.api.dto.MoneyResponse;
+import io.github.technoflask.flowpay.wallet.shared.api.MoneyResponse;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import java.time.Instant;
 import java.util.List;
@@ -16,10 +22,10 @@ import org.jspecify.annotations.Nullable;
  * /v1/fundings/{id}} for a Funding). A dispute hold has no endpoint of its own: the app opens the
  * disputed top-up by {@code fundingId}.
  *
- * @param kind {@code TRANSFER}, {@code FUNDING} or {@code DISPUTE_HOLD} ({@code POT} joins in M3).
- *     A dispute hold is up to two items: the money held (OUT, at the instant it was held), and, if
- *     the dispute was won, the money coming back (IN, {@code COMPLETED}). A hold of nothing, when
- *     the Customer had already spent it, is not listed
+ * @param kind {@code TRANSFER}, {@code FUNDING} or {@code DISPUTE_HOLD}. A dispute hold is up to
+ *     two items: the money held (OUT, at the instant it was held), and, if the dispute was won, the
+ *     money coming back (IN, {@code COMPLETED}). A hold of nothing, when the Customer had already
+ *     spent it, is not listed
  * @param direction {@code IN} or {@code OUT} of the Wallet. Not the Transfer endpoint's {@code
  *     SENT}/{@code RECEIVED}: it covers every kind, and Funding is neither
  * @param amount always positive; {@code direction} gives the sign
@@ -53,22 +59,57 @@ public record ActivityResponse(
         Handle counterparty = item.counterpartyHandle();
         return new ActivityResponse(
                 item.id(),
-                item.kind().name(),
-                item.direction().name(),
+                kind(item.kind()),
+                direction(item.direction()),
                 MoneyResponse.of(item.amount()),
-                item.status().name(),
+                status(item.status()),
                 item.declineReason(),
                 counterparty == null ? null : counterparty.value(),
                 item.occurredAt(),
                 item.fundingId());
     }
 
+    // The API's strings, spelled out: renaming a Java constant never changes the API, and a new
+    // constant breaks the build here until it is given one.
+
+    private static String kind(Kind kind) {
+        return switch (kind) {
+            case TRANSFER -> "TRANSFER";
+            case FUNDING -> "FUNDING";
+            case DISPUTE_HOLD -> "DISPUTE_HOLD";
+        };
+    }
+
+    private static String direction(Direction direction) {
+        return switch (direction) {
+            case IN -> "IN";
+            case OUT -> "OUT";
+        };
+    }
+
+    private static String status(Status status) {
+        return switch (status) {
+            case MovementStatus movement ->
+                    switch (movement) {
+                        case PENDING -> "PENDING";
+                        case COMPLETED -> "COMPLETED";
+                        case DECLINED -> "DECLINED";
+                        case CANCELLED -> "CANCELLED";
+                    };
+            case HoldStatus hold ->
+                    switch (hold) {
+                        case HELD -> "HELD";
+                        case RELEASED -> "RELEASED";
+                        case LOST -> "LOST";
+                    };
+        };
+    }
+
     /**
      * @param nextCursor pass it back as {@code cursor} for the next page; null on the last page. A
      *     cursor pages through what is older than the last item shown, so a movement dated a moment
-     *     earlier but committed after the page was read (clock skew between instances, or a
-     *     Transfer Maximum decline dated before the locks) is not on a later page. It is never
-     *     lost: refreshing starts again without a cursor and shows it.
+     *     earlier but committed after the page was read (clock skew between instances) is not on a
+     *     later page. It is never lost: refreshing starts again without a cursor and shows it.
      */
     public record Page(List<ActivityResponse> items, @Nullable String nextCursor) {
 

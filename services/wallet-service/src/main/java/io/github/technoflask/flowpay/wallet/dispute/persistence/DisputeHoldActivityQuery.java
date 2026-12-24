@@ -3,7 +3,7 @@ package io.github.technoflask.flowpay.wallet.dispute.persistence;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.DisputeHold.DISPUTE_HOLD;
 
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
-import io.github.technoflask.flowpay.wallet.activity.persistence.ActivityPaging;
+import io.github.technoflask.flowpay.wallet.activity.protocol.ActivityPaging;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHold;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHoldStatus;
 import java.math.BigDecimal;
@@ -51,7 +51,7 @@ public class DisputeHoldActivityQuery {
     public List<DisputeHold> released(UUID walletId, @Nullable ActivityPosition before, int limit) {
         return dsl.selectFrom(DISPUTE_HOLD)
                 .where(DISPUTE_HOLD.WALLET_ID.eq(walletId))
-                .and(DISPUTE_HOLD.STATUS.eq(DisputeHoldStatus.RELEASED.name()))
+                .and(DISPUTE_HOLD.STATUS.eq(DisputeHoldStatus.RELEASED))
                 .and(DISPUTE_HOLD.HELD_AMOUNT.gt(BigDecimal.ZERO))
                 .and(
                         ActivityPaging.olderThan(

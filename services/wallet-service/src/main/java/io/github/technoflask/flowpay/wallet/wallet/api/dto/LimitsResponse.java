@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.wallet.wallet.api.dto;
 import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitUse;
 import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
+import io.github.technoflask.flowpay.wallet.shared.api.MoneyResponse;
 
 /**
  * The caller's Limits as {@code GET /v1/wallets/me} returns them, under {@code limits}.
@@ -13,8 +14,8 @@ import io.github.technoflask.flowpay.wallet.limit.domain.WalletLimits;
  * @param fundingMaximum the largest single top-up
  * @param funding top-ups opened in the window; {@code used} counts ones still in flight, since each
  *     holds its place until it settles
- * @param balanceCap {@code held} is what the Wallet holds across its Main Balance and Pots, {@code
- *     reserved} what its top-ups in flight will bring in
+ * @param balanceCap {@code held} is what the Wallet holds across its Main Balance and Disputed
+ *     account, {@code reserved} what its top-ups in flight will bring in
  */
 public record LimitsResponse(
         String window,

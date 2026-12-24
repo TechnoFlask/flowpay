@@ -1,0 +1,59 @@
+meta {
+  name: The summary after
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary?days=2
+  body: none
+  auth: inherit
+}
+
+params:query {
+  days: 2
+}
+
+script:pre-request {
+  // Waits (up to 30 s) until both facts show; the tests then check they show exactly once.
+  const summary = require("./lib/summary.js");
+  const before = JSON.parse(bru.getVar("summaryBefore"));
+  await summary.until(
+    bru,
+    bru.getOauth2CredentialVar("$oauth2.admin.access_token"),
+    (now) =>
+      summary.grown(before, now, "payIns", "INR").count >= 1 &&
+      summary.grown(before, now, "transfers", "INR").count >= 1,
+    30
+  );
+}
+
+docs {
+  Compared with **The summary before**: today's (or, across midnight, tomorrow's) totals grew by
+  this run's pay-in and Transfer, once each.
+}
+
+tests {
+  const summary = require("./lib/summary.js");
+  const before = JSON.parse(bru.getVar("summaryBefore"));
+  const after = summary.snapshot(res.body);
+
+  test("200", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("pay-ins grew by A's ₹100, once", function () {
+    expect(summary.grown(before, after, "payIns", "INR")).to.deep.equal({ paise: 10000, count: 1 });
+  });
+
+  test("Transfers grew by A's ₹50, once", function () {
+    expect(summary.grown(before, after, "transfers", "INR")).to.deep.equal({
+      paise: 5000,
+      count: 1,
+    });
+  });
+
+  test("no new Wallet", function () {
+    expect(after.wallets - before.wallets).to.equal(0);
+  });
+}

@@ -2,7 +2,7 @@ package io.github.technoflask.flowpay.payment.reconciliation.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.technoflask.flowpay.payment.reconciliation.usecase.ReconciliationProperties;
+import io.github.technoflask.flowpay.payment.reconciliation.ReconciliationProperties;
 import io.temporal.api.enums.v1.ScheduleOverlapPolicy;
 import io.temporal.client.schedules.Schedule;
 import io.temporal.client.schedules.ScheduleActionStartWorkflow;

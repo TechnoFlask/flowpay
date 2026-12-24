@@ -14,6 +14,10 @@ public interface TopUpSaga {
     /**
      * Starts the Top-up's workflow, or attaches to the one already running with its id, and waits
      * up to {@code wait} for it to have a {@code client_secret}, a refusal or a failure.
+     *
+     * @throws UnavailableException if the workflow engine can't be reached. The workflow may have
+     *     started all the same (only the answer was lost), so the Top-up mustn't be marked FAILED;
+     *     asking again joins it
      */
     StartAnswer startOrAttach(TopUp topUp, Duration wait);
 
@@ -54,12 +58,23 @@ public interface TopUpSaga {
      */
     boolean decideHeldRefund(UUID topUpId, HeldRefundDecision decision);
 
+    /**
+     * Brings back a workflow that died (failed, terminated or timed out): it carries on from the
+     * step it stopped at. Safe to repeat.
+     *
+     * @return false if it didn't die: it is running, it completed, or none is remembered
+     * @throws UnavailableException if the workflow engine can't be reached; worth retrying
+     */
+    boolean recover(UUID topUpId);
+
     /** What an operator may decide for a held refund. */
-    enum HeldRefundDecision {
+    sealed interface HeldRefundDecision {
+
         /** Back to REFUNDING, and the refund runs again. */
-        RETRY,
+        record Retry() implements HeldRefundDecision {}
+
         /** The Customer was paid outside Stripe: REFUNDED_MANUALLY. */
-        SETTLE_MANUALLY
+        record SettleManually(ManualSettlement settlement) implements HeldRefundDecision {}
     }
 
     /** The workflow engine can't be reached right now. */

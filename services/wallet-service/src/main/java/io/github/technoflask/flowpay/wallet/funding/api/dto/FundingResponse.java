@@ -3,15 +3,16 @@ package io.github.technoflask.flowpay.wallet.funding.api.dto;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
-import io.github.technoflask.flowpay.wallet.wallet.api.dto.MoneyResponse;
+import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
+import io.github.technoflask.flowpay.wallet.shared.api.MoneyResponse;
 import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
  * A Funding, as its Wallet's owner sees it: what happened in the Wallet. Whether the card was
- * charged or refunded is the Top-up's story, at payment-service's {@code GET /v1/top-ups/{id}}
- * (S-16.7). Data only: the app writes the wording.
+ * charged or refunded is the Top-up's story, at payment-service's {@code GET /v1/top-ups/{id}}.
+ * Data only: the app writes the wording.
  *
  * @param id the Funding's id, which is its top-up id
  * @param status {@code PENDING} (the top-up is in flight), {@code COMPLETED} (the money is in the
@@ -38,10 +39,20 @@ public record FundingResponse(
         return new FundingResponse(
                 funding.id(),
                 MoneyResponse.of(funding.amount()),
-                funding.status().name(),
-                reason == null ? null : reason.name(),
+                status(funding.status()),
+                reason == null ? null : reason.code(),
                 limitValue == null ? null : MoneyResponse.of(limitValue),
                 funding.createdAt(),
                 funding.settledAt());
+    }
+
+    /** Spelled out, so renaming a Java constant never changes the API. */
+    private static String status(FundingStatus status) {
+        return switch (status) {
+            case PENDING -> "PENDING";
+            case COMPLETED -> "COMPLETED";
+            case DECLINED -> "DECLINED";
+            case CANCELLED -> "CANCELLED";
+        };
     }
 }

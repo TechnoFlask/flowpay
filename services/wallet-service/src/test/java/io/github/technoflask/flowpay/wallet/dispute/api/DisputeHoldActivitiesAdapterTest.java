@@ -11,9 +11,9 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivitie
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestFundings;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import io.temporal.activity.ActivityOptions;
@@ -56,7 +56,7 @@ class DisputeHoldActivitiesAdapterTest {
 
     @Autowired private DisputeHoldActivitiesAdapter adapter;
     @Autowired private TestFundings testFundings;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
 

@@ -17,9 +17,11 @@ public interface TopUpRecords {
     Optional<TopUp> byPaymentIntent(String paymentIntentId);
 
     /**
-     * A keyset page of the Top-ups created in {@code [from, to)}, ordered by id.
+     * A keyset page of the Top-ups created in {@code [from, to)}, or last changed in it, ordered by
+     * id. Changed too, because a Top-up can move weeks after its day, with no money line at Stripe
+     * to show it.
      *
      * @param after the last id of the previous page; null for the first
      */
-    List<TopUp> createdBetween(Instant from, Instant to, @Nullable UUID after, int limit);
+    List<TopUp> createdOrChangedBetween(Instant from, Instant to, @Nullable UUID after, int limit);
 }

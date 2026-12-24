@@ -4,17 +4,18 @@ import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHold;
+import io.github.technoflask.flowpay.wallet.dispute.outbox.DisputeHoldEvents;
 import io.github.technoflask.flowpay.wallet.dispute.persistence.DisputeHoldRepository;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldMismatchException;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
-import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundingNotFoundException;
+import io.github.technoflask.flowpay.wallet.funding.protocol.FindFunding;
+import io.github.technoflask.flowpay.wallet.funding.protocol.FundingNotFoundException;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
-import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
-import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
+import io.github.technoflask.flowpay.wallet.ledger.protocol.PostToLedger;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.FindWallet;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -55,10 +56,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class HoldForDispute {
 
-    private final FundingRepository fundings;
+    private final FindFunding findFunding;
+    private final FindWallet findWallet;
     private final DisputeHoldRepository holds;
-    private final Ledger ledger;
-    private final WalletRepository wallets;
+    private final PostToLedger ledger;
     private final Outbox outbox;
     private final Clock clock;
 
@@ -74,16 +75,17 @@ public class HoldForDispute {
     @Transactional
     public DisputeHold hold(String disputeId, UUID topUpId, Money disputed) {
         Funding funding =
-                fundings.find(topUpId).orElseThrow(() -> new FundingNotFoundException(topUpId));
+                findFunding.byId(topUpId).orElseThrow(() -> new FundingNotFoundException(topUpId));
         requireHoldable(disputeId, funding, disputed);
         UUID walletId = funding.walletId();
 
-        LockedLedgerAccounts locked = ledger.lockWithWholeWallet(walletId, List.of());
-        locked.requireCurrency(disputed.currency());
+        LockedLedgerAccounts locked =
+                ledger.lockWithWholeWallet(walletId, List.of(), disputed.currency());
         Optional<DisputeHold> existing = holds.find(disputeId);
         if (existing.isPresent()) {
             return retried(existing.get(), topUpId, disputed);
         }
+        requireNoOtherDispute(disputeId, topUpId);
         // Taken once the lock is held, so it is never earlier than a movement that committed first.
         Instant now = Timestamps.now(clock);
         LedgerAccount main = locked.mainBalanceOf(walletId);
@@ -93,7 +95,7 @@ public class HoldForDispute {
                 DisputeHold.place(disputeId, topUpId, walletId, disputed, held, entryId, now);
         holds.insert(hold);
         if (hold.holdsMoney()) {
-            outbox.append(DisputeHoldEvents.placed(hold, funding, walletOf(funding)));
+            outbox.append(DisputeHoldEvents.placed(hold, funding, findWallet.byId(walletId)));
         }
         log.info("Dispute {} holds {} of {} in Wallet {}", disputeId, held, disputed, walletId);
         return hold;
@@ -110,8 +112,9 @@ public class HoldForDispute {
                             + funding.status()
                             + ", not Completed");
         }
+        // The currency first: exceeds refuses to compare two currencies.
         if (disputed.currency() != funding.amount().currency()
-                || disputed.compareTo(funding.amount()) > 0) {
+                || disputed.exceeds(funding.amount())) {
             throw new DisputeHoldMismatchException(
                     "Dispute "
                             + disputeId
@@ -124,12 +127,23 @@ public class HoldForDispute {
         }
     }
 
-    private Wallet walletOf(Funding funding) {
-        return wallets.find(funding.walletId())
-                .orElseThrow(
-                        () ->
-                                new IllegalStateException(
-                                        "Funding " + funding.id() + " has no Wallet"));
+    /**
+     * A top-up is one card charge, and Stripe opens at most one dispute per charge, so a second
+     * dispute id on the same Funding contradicts what we know ({@code uq_dispute_hold_funding}).
+     * Read under the Wallet's lock, which every hold of the Funding's Wallet takes first.
+     */
+    private void requireNoOtherDispute(String disputeId, UUID topUpId) {
+        Optional<DisputeHold> other = holds.findForFunding(topUpId);
+        if (other.isPresent()) {
+            throw new DisputeHoldMismatchException(
+                    "Dispute "
+                            + disputeId
+                            + " is on Funding "
+                            + topUpId
+                            + ", which dispute "
+                            + other.get().disputeId()
+                            + " already holds");
+        }
     }
 
     /** A retry must repeat the first request; anything else is not the same hold. */

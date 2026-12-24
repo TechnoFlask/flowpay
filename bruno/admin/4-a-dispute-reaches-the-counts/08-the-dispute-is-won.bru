@@ -1,0 +1,51 @@
+meta {
+  name: The dispute is won
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary?days=2
+  body: none
+  auth: inherit
+}
+
+params:query {
+  days: 2
+}
+
+script:pre-request {
+  // Stripe closes it some seconds after the evidence; up to two minutes, then the tests fail.
+  const summary = require("./lib/summary.js");
+  const before = JSON.parse(bru.getVar("disputesBefore"));
+  await summary.until(
+    bru,
+    bru.getOauth2CredentialVar("$oauth2.admin.access_token"),
+    (now) => summary.disputesGrown(before, now, "won", "INR").count >= 1,
+    120
+  );
+}
+
+docs {
+  The dispute is one row that only moves up (OPEN < LOST < WON), so it leaves open as it enters
+  won: counted once, at its outcome.
+}
+
+tests {
+  const summary = require("./lib/summary.js");
+  const before = JSON.parse(bru.getVar("disputesBefore"));
+  const after = summary.snapshot(res.body);
+
+  test("won grew by A's ₹100, once", function () {
+    expect(res.status).to.equal(200);
+    expect(summary.disputesGrown(before, after, "won", "INR")).to.deep.equal({
+      paise: 10000,
+      count: 1,
+    });
+  });
+
+  test("open is back where it was; lost untouched", function () {
+    expect(summary.disputesGrown(before, after, "open", "INR")).to.deep.equal({ paise: 0, count: 0 });
+    expect(summary.disputesGrown(before, after, "lost", "INR")).to.deep.equal({ paise: 0, count: 0 });
+  });
+}

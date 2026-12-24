@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.contracts.activities.wallet;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -7,4 +8,8 @@ import java.util.UUID;
  *
  * @param topUpId the top-up whose PENDING Funding is cancelled
  */
-public record CancelFundingRequest(UUID topUpId) {}
+public record CancelFundingRequest(UUID topUpId) {
+    public CancelFundingRequest {
+        Objects.requireNonNull(topUpId, "topUpId");
+    }
+}

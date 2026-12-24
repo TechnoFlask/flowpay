@@ -9,7 +9,6 @@ import io.github.technoflask.flowpay.kyc.application.persistence.KycRows;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.UUID;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,7 +45,7 @@ class GetCurrentKycApplicationTest {
         var result =
                 submit.handle(
                         new SubmitKycApplication.Command(
-                                customer, "Ananya Verma", LocalDate.of(1990, 4, 12), "ABCPE1234F"));
+                                customer, "Ananya Verma", "1990-04-12", "ABCPE1234F"));
         return ((SubmitKycApplication.Submitted) result).application().id();
     }
 

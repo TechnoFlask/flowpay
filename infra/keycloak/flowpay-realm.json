@@ -26,6 +26,10 @@
         "description": "FlowPay operations staff. Assigned manually, never by self-registration."
       },
       {
+        "name": "admin",
+        "description": "FlowPay staff who read the reporting dashboards. Beside ops, not above it: moves no money. Assigned manually, never by self-registration."
+      },
+      {
         "name": "default-roles-flowpay",
         "description": "Roles granted to every new user.",
         "composite": true,
@@ -76,6 +80,16 @@
       "enabled": true,
       "credentials": [{ "type": "password", "value": "ops", "temporary": false }],
       "realmRoles": ["ops"]
+    },
+    {
+      "username": "admin@flowpay.local",
+      "email": "admin@flowpay.local",
+      "emailVerified": true,
+      "firstName": "Ada",
+      "lastName": "Admin",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
+      "realmRoles": ["admin"]
     }
   ]
 }

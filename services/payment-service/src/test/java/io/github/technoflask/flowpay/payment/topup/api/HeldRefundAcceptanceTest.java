@@ -6,6 +6,9 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.payment.topup.api.TopUpAcceptanceTest.FakeGateway;
 import io.github.technoflask.flowpay.payment.topup.api.TopUpAcceptanceTest.FakeWallet;
+import io.github.technoflask.flowpay.payment.topup.domain.ManualSettlement;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.Refund;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.RefundStatus;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
@@ -18,6 +21,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -92,7 +96,7 @@ class HeldRefundAcceptanceTest {
         Response again = retry(opsToken(), id);
         assertThat(again.status()).isEqualTo(409);
         assertThat(json(again).get("code").asString())
-                .isEqualTo(RefundRetryController.NOT_NEEDING_ATTENTION);
+                .isEqualTo(TopUpOpsController.NOT_NEEDING_ATTENTION);
     }
 
     /** Paid by hand while held: the workflow moves the row, and the Customer sees it. */
@@ -109,6 +113,30 @@ class HeldRefundAcceptanceTest {
         assertThat(seen.get("failureCode").isNull()).isTrue();
         temporal.newUntypedWorkflowStub(id.toString()).getResult(Void.class);
         assertThat(settle(opsToken(), id).status()).isEqualTo(200);
+        assertThat(topUps.findSettlement(id))
+                .contains(new ManualSettlement(operator, "UTR-2026-001"));
+    }
+
+    /** The refund broke after Stripe had made it: paying by hand is refused, a retry adopts it. */
+    @Test
+    void aHeldRefundStripeAlreadyMadeIsNotSettledByHand() throws InterruptedException {
+        UUID id = heldTopUp();
+        gateway.refundsAtStripe.put(
+                FakeGateway.paymentIntentId(id.toString()),
+                List.of(
+                        new Refund(
+                                FakeGateway.refundId(id.toString()),
+                                RefundStatus.SUCCEEDED,
+                                null)));
+
+        Response refused = settle(opsToken(), id);
+
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(json(refused).get("code").asString())
+                .isEqualTo(TopUpOpsController.REFUNDED_AT_PROVIDER);
+        assertThat(json(refused).get("detail").asString()).contains("use refund-retry");
+        assertThat(topUps.find(id).orElseThrow().state())
+                .isEqualTo(TopUpState.REFUND_NEEDS_ATTENTION);
     }
 
     /** A role gate: the Top-up's own Customer can't retry their refund. */
@@ -133,7 +161,7 @@ class HeldRefundAcceptanceTest {
 
         assertThat(conflict.status()).isEqualTo(409);
         assertThat(json(conflict).get("code").asString())
-                .isEqualTo(RefundRetryController.NOT_NEEDING_ATTENTION);
+                .isEqualTo(TopUpOpsController.NOT_NEEDING_ATTENTION);
         assertThat(retry(opsToken(), UUID.randomUUID()).status()).isEqualTo(404);
     }
 
@@ -189,17 +217,22 @@ class HeldRefundAcceptanceTest {
     }
 
     private Response retry(String token, UUID id) {
-        return post(token, "/v1/ops/top-ups/" + id + "/refund-retry");
+        return post(token, "/v1/ops/top-ups/" + id + "/refund-retry", "");
     }
 
     private Response settle(String token, UUID id) {
-        return post(token, "/v1/ops/top-ups/" + id + "/manual-settlement");
+        return post(
+                token,
+                "/v1/ops/top-ups/" + id + "/manual-settlement",
+                "{\"reference\": \"UTR-2026-001\"}");
     }
 
-    private Response post(String token, String path) {
+    private Response post(String token, String path, String body) {
         return http.post()
                 .uri(path)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
                 .exchange(HeldRefundAcceptanceTest::read);
     }
 

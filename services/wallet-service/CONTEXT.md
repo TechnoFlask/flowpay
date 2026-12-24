@@ -62,7 +62,7 @@ Money entering a Wallet from outside FlowPay. Payment's Top-up opens it, and its
 _Avoid_: Top-up (Payment's card payment that causes a Funding), deposit, injection
 
 **Pending Funding**:
-A Funding whose Top-up is in flight. It already counts towards the Funding Limit and reserves its room under the Balance Cap, so nothing else can take that room before its money arrives; settling releases the reservation.
+A Funding whose Top-up is in flight. It already counts towards the Funding Limit and reserves its room under the Balance Cap, so nothing else can take that room before its money arrives; settling releases the reservation. One still Pending more than an hour after opening is **stale**: its Top-up's workflow is gone, so a metric raises it. An operator recovers the Top-up in Payment, whose workflow then settles the Funding; only with nothing to recover do they cancel it here, after checking in Stripe that the card was never charged. Nothing expires it on its own.
 _Avoid_: Hold (reserved for money set aside inside a balance)
 
 **Dispute hold**:
@@ -112,7 +112,7 @@ _Avoid_: Wallet limit, max balance
 ### Ledger
 
 **Ledger Account**:
-A single balance in the ledger. Every Main Balance and every Pot is backed by exactly one.
+A single balance in the ledger. Every Main Balance and every Pot is backed by exactly one, and so is each Wallet's Disputed account, which holds what its dispute holds took from the Main Balance.
 
 **Customer Ledger Account**:
 A Ledger Account that holds a Customer's money. Its balance can never be negative.
@@ -127,3 +127,6 @@ _Avoid_: Transaction (collides with database transactions)
 **Posting**:
 A signed amount applied to one Ledger Account within a Journal Entry. Negative is a debit and positive is a credit.
 _Avoid_: Ledger line, entry (alone)
+
+**Ledger discrepancy**:
+A disagreement reconciliation found in the ledger's own numbers: a Ledger Account whose stored balance is not the sum of its Postings, a Journal Entry whose Postings don't sum to zero, or a currency whose balances together don't. It is recorded and counted by a metric, never corrected: a human resolves it.

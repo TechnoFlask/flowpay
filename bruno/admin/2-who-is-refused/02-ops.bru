@@ -1,0 +1,44 @@
+meta {
+  name: Ops
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary
+  body: none
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: authorization_code
+  callback_url: https://oauth.usebruno.com/callback
+  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth?prompt=login
+  access_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  refresh_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  client_id: flowpay-bruno
+  client_secret:
+  scope: openid
+  state:
+  pkce: true
+  credentials_placement: body
+  credentials_id: ops
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+docs {
+  Signed in as `ops@flowpay.local` / `ops` (`credentials_id: ops`; **Get Access Token** the first
+  time). `ops` and `admin` are two jobs, neither above the other: ops acts on money, admin reads
+  the dashboards.
+}
+
+tests {
+  test("403 REPORTING_ADMIN_ONLY", function () {
+    expect(res.status).to.equal(403);
+    expect(res.headers["content-type"]).to.include("application/problem+json");
+    expect(res.body.code).to.equal("REPORTING_ADMIN_ONLY");
+  });
+}

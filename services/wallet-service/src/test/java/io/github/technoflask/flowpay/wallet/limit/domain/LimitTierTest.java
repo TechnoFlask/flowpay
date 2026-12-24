@@ -5,31 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import io.github.technoflask.flowpay.money.Currency;
-import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.TestTiers;
-import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
+/** Whether a movement goes over a Limit is {@code Money.exceeds}, tested with Money. */
 class LimitTierTest {
-
-    @Test
-    void reachingALimitExactlyDoesNotExceedIt() {
-        assertThat(LimitTier.wouldExceed(inr("60"), inr("40"), inr("100"))).isFalse();
-    }
-
-    @Test
-    void aPaisaOverExceedsIt() {
-        assertThat(LimitTier.wouldExceed(inr("60"), inr("40.01"), inr("100"))).isTrue();
-    }
-
-    /** By value: 100 and 100.00 are the same Limit, though {@code BigDecimal.equals} disagrees. */
-    @Test
-    void comparesByValueNotScale() {
-        Money limit = new Money(new BigDecimal("100"), Currency.INR);
-        assertThat(LimitTier.wouldExceed(inr("0"), inr("100.00"), limit)).isFalse();
-    }
 
     @Test
     void theWindowStartsOneWindowBeforeNow() {

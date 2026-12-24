@@ -6,15 +6,16 @@ import io.github.technoflask.flowpay.payment.reconciliation.domain.ProviderState
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Stripe → us (S-24.4): one line of Stripe's statement against the record that owns it, found by
  * the line's own id with no date filter (S-24.3). Empty when they agree.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class StatementLineCheck {
-
-    private StatementLineCheck() {}
 
     /**
      * A charge, refund or refund failure against the Top-up its PaymentIntent names.

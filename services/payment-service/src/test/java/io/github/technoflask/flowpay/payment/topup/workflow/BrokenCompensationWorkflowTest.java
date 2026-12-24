@@ -7,6 +7,8 @@ import io.github.technoflask.flowpay.contracts.activities.wallet.FundWalletResul
 import io.github.technoflask.flowpay.contracts.activities.wallet.WalletActivities;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
+import io.github.technoflask.flowpay.payment.topup.domain.ManualSettlement;
+import io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway.RefundStatus;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.HeldRefundDecision;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
@@ -26,6 +28,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -44,6 +48,11 @@ class BrokenCompensationWorkflowTest {
 
     /** A failure type no code names: the refund activity broke, not Stripe's "no". */
     private static final String UNEXPECTED = "SomethingNobodyExpected";
+
+    private static final HeldRefundDecision RETRY = new HeldRefundDecision.Retry();
+    private static final HeldRefundDecision SETTLE =
+            new HeldRefundDecision.SettleManually(
+                    new ManualSettlement(UUID.randomUUID(), "UTR-2026-001"));
 
     private TestWorkflowEnvironment temporal;
     private WorkflowClient client;
@@ -65,7 +74,11 @@ class BrokenCompensationWorkflowTest {
         temporal.newWorker(WalletActivities.TASK_QUEUE).registerActivitiesImplementations(wallet);
         temporal.start();
         client = temporal.getWorkflowClient();
-        saga = new TemporalTopUpSaga(client, new PaymentWindow(PaymentWindow.DEFAULT));
+        saga =
+                new TemporalTopUpSaga(
+                        client,
+                        new PaymentWindow(PaymentWindow.DEFAULT),
+                        new DeadWorkflows(client));
     }
 
     @AfterEach
@@ -91,7 +104,7 @@ class BrokenCompensationWorkflowTest {
                 .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
     }
 
-    /** Fixed, then retried: REFUNDING, the refund, REFUNDED, then the release and the watch. */
+    /** Fixed, then retried: REFUNDING, the refund, REFUNDED, then the release. */
     @Test
     void aRetryAfterTheFixRefundsThenReleases() {
         payments.refundFailureType = UNEXPECTED;
@@ -99,7 +112,7 @@ class BrokenCompensationWorkflowTest {
         awaitHeld(topUp, 1);
         payments.refundFailureType = null;
 
-        assertThat(saga.decideHeldRefund(topUp.id(), HeldRefundDecision.RETRY)).isTrue();
+        assertThat(saga.decideHeldRefund(topUp.id(), RETRY)).isTrue();
         // The Update answers once the row is back to REFUNDING.
         assertThat(topUps.moves).last().isEqualTo("refunding " + DECLINE);
         awaitClose(topUp);
@@ -120,15 +133,15 @@ class BrokenCompensationWorkflowTest {
         TopUp topUp = paid();
         awaitHeld(topUp, 1);
 
-        assertThat(saga.decideHeldRefund(topUp.id(), HeldRefundDecision.RETRY)).isTrue();
+        assertThat(saga.decideHeldRefund(topUp.id(), RETRY)).isTrue();
         awaitHeld(topUp, 2);
         assertThat(output.getAll().split("its refund broke", -1)).hasSize(3);
 
-        assertThat(saga.decideHeldRefund(topUp.id(), HeldRefundDecision.SETTLE_MANUALLY)).isTrue();
+        assertThat(saga.decideHeldRefund(topUp.id(), SETTLE)).isTrue();
         awaitClose(topUp);
 
         assertThat(payments.refundCalls).hasSize(2);
-        assertThat(topUps.moves).last().isEqualTo("refundedManually");
+        assertThat(topUps.moves).last().isEqualTo("refundedManually UTR-2026-001");
         assertThat(wallet.cancelFundings).hasSize(1);
     }
 
@@ -139,8 +152,8 @@ class BrokenCompensationWorkflowTest {
         TopUp topUp = paid();
         awaitHeld(topUp, 1);
 
-        assertThat(saga.decideHeldRefund(topUp.id(), HeldRefundDecision.SETTLE_MANUALLY)).isTrue();
-        assertThat(topUps.moves).last().isEqualTo("refundedManually");
+        assertThat(saga.decideHeldRefund(topUp.id(), SETTLE)).isTrue();
+        assertThat(topUps.moves).last().isEqualTo("refundedManually UTR-2026-001");
         awaitClose(topUp);
 
         assertThat(payments.refundsAtStripe).isEmpty();
@@ -154,7 +167,7 @@ class BrokenCompensationWorkflowTest {
         TopUp topUp = paid();
         awaitHeld(topUp, 1);
 
-        temporal.sleep(RefundAttention.REMINDER.multipliedBy(3).plusHours(1));
+        temporal.sleep(StatusPolling.REMINDER.multipliedBy(3).plusHours(1));
 
         assertThat(output.getAll())
                 .contains("waited 24 hours")
@@ -173,7 +186,7 @@ class BrokenCompensationWorkflowTest {
         assertThat(payments.refundCalls).isEmpty();
         topUps.broken.remove("refunding");
 
-        assertThat(saga.decideHeldRefund(topUp.id(), HeldRefundDecision.RETRY)).isTrue();
+        assertThat(saga.decideHeldRefund(topUp.id(), RETRY)).isTrue();
         awaitClose(topUp);
 
         assertThat(topUps.moves)
@@ -195,20 +208,68 @@ class BrokenCompensationWorkflowTest {
         payments.refundFailureType = null;
         topUps.broken.remove("needsAttention");
 
-        assertThat(saga.decideHeldRefund(topUp.id(), HeldRefundDecision.RETRY)).isTrue();
+        assertThat(saga.decideHeldRefund(topUp.id(), RETRY)).isTrue();
         awaitClose(topUp);
         assertThat(topUps.moves).last().isEqualTo("refunded " + FakePayments.refundId(topUp.id()));
+    }
+
+    /** Recording the settlement breaks: held again, and the operator's next try records it. */
+    @Test
+    void aSettlementThatCannotBeRecordedIsHeldAgain() {
+        payments.refundFailureType = UNEXPECTED;
+        topUps.broken.add("refundedManually");
+        TopUp topUp = paid();
+        awaitHeld(topUp, 1);
+
+        assertThat(saga.decideHeldRefund(topUp.id(), SETTLE)).isTrue();
+        awaitHeld(topUp, 2);
+        topUps.broken.remove("refundedManually");
+        assertThat(saga.decideHeldRefund(topUp.id(), SETTLE)).isTrue();
+        awaitClose(topUp);
+
+        assertThat(topUps.moves).last().isEqualTo("refundedManually UTR-2026-001");
+    }
+
+    /**
+     * Every other step of the refund breaking holds it too, each after its own answer from Stripe:
+     * the row's last moves, and asking about a pending refund.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"refunded", "refundFailed", "disputed", "refundStatus"})
+    void anyStepOfTheRefundBreakingIsHeld(String step, CapturedOutput output) {
+        topUps.broken.add(step);
+        payments.broken.add(step);
+        switch (step) {
+            case "refundFailed" -> payments.refundAnswers.add(RefundStatus.FAILED);
+            case "disputed" -> payments.refundFailureType = PaymentActivitiesImpl.CHARGE_DISPUTED;
+            case "refundStatus" -> payments.refundAnswers.add(RefundStatus.PENDING);
+            default -> {}
+        }
+        TopUp topUp = paid();
+        // Lets the test server skip the minute before the first question about a pending refund.
+        temporal.sleep(Duration.ofMinutes(2));
+
+        awaitHeld(topUp, 1);
+
+        assertThat(output.getAll()).contains("its refund broke");
+        assertThat(wallet.cancelFundings).isEmpty();
+        assertThat(status(topUp))
+                .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
     }
 
     /** No refund is held, so a decision is refused: while running, and once closed. */
     @Test
     void aDecisionWithoutAHeldRefundIsRefused() {
+        // Stuck on the release, so the workflow stays open with its refund done.
+        wallet.broken.add("cancelFunding");
         TopUp topUp = paid();
-        assertThat(saga.decideHeldRefund(topUp.id(), HeldRefundDecision.RETRY)).isFalse();
+        await(() -> !wallet.cancelFundings.isEmpty());
+        wallet.broken.remove("cancelFunding");
+        assertThat(saga.decideHeldRefund(topUp.id(), RETRY)).isFalse();
 
         awaitClose(topUp);
 
-        assertThat(saga.decideHeldRefund(topUp.id(), HeldRefundDecision.SETTLE_MANUALLY)).isFalse();
+        assertThat(saga.decideHeldRefund(topUp.id(), SETTLE)).isFalse();
         assertThat(topUps.moves).doesNotContain("needsAttention " + DECLINE);
     }
 
@@ -218,7 +279,7 @@ class BrokenCompensationWorkflowTest {
      */
     @Test
     void aReleaseThatFailsIsCalledAgainUntilWalletServiceAnswers(CapturedOutput output) {
-        wallet.cancelFundingFailureType = "FundingNotFound";
+        wallet.broken.add("cancelFunding");
         TopUp topUp = paid();
         await(() -> !wallet.cancelFundings.isEmpty());
         assertThat(status(topUp))
@@ -227,7 +288,7 @@ class BrokenCompensationWorkflowTest {
                 .contains("releasing its Funding failed")
                 .contains("FundingNotFound");
 
-        wallet.cancelFundingFailureType = null;
+        wallet.broken.remove("cancelFunding");
         awaitClose(topUp);
 
         assertThat(wallet.cancelFundings).hasSize(2);
@@ -238,11 +299,11 @@ class BrokenCompensationWorkflowTest {
     /** Still failing: called again at most hourly, and the alert repeats every day, with no end. */
     @Test
     void aReleaseThatKeepsFailingAlertsEveryDay(CapturedOutput output) {
-        wallet.cancelFundingFailureType = "FundingNotFound";
+        wallet.broken.add("cancelFunding");
         TopUp topUp = paid();
         await(() -> !wallet.cancelFundings.isEmpty());
 
-        temporal.sleep(FundingRelease.REMINDER.multipliedBy(2).plusHours(2));
+        temporal.sleep(StatusPolling.REMINDER.multipliedBy(2).plusHours(2));
 
         assertThat(output.getAll())
                 .contains("still failing after 24 hours")

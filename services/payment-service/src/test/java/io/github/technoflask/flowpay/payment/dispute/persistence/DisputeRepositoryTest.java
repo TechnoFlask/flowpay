@@ -12,8 +12,10 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -115,6 +117,27 @@ class DisputeRepositoryTest {
         Dispute stored = disputes.find(open.id()).orElseThrow();
         assertThat(stored.status()).isEqualTo(DisputeStatus.WON);
         assertThat(stored.closedAt()).isEqualTo(lost.closedAt());
+    }
+
+    /** A day's records are those opened in it and those changed in it, weeks later or not. */
+    @Test
+    void aDayHoldsTheDisputesOpenedOrChangedInIt() {
+        Dispute open = dispute(DisputeStatus.OPEN);
+        disputes.insertIfNew(open);
+        Instant weeksLater = OPENED.plus(Duration.ofDays(21));
+        disputes.move(DisputeStatus.OPEN, open.moveTo(DisputeStatus.WON, weeksLater));
+
+        assertThat(idsOfTheDayFrom(OPENED)).contains(open.id());
+        assertThat(idsOfTheDayFrom(weeksLater)).contains(open.id());
+        assertThat(idsOfTheDayFrom(OPENED.plus(Duration.ofDays(10)))).doesNotContain(open.id());
+    }
+
+    private List<String> idsOfTheDayFrom(Instant start) {
+        return disputes
+                .findOpenedOrChangedBetween(start, start.plus(Duration.ofDays(1)), null, 1000)
+                .stream()
+                .map(Dispute::id)
+                .toList();
     }
 
     /** The first hold recorded stays, so a racing or repeated run can't overwrite it. */

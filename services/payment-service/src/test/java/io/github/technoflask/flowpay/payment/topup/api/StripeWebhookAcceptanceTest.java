@@ -202,6 +202,60 @@ class StripeWebhookAcceptanceTest {
                 .containsExactly("IGNORED", "pi_3Refunded");
     }
 
+    /** A payment event carrying something else: nothing to act on, so a human looks. */
+    @Test
+    void aPaymentEventWithoutAPaymentIsUnreadableAndAlerts(CapturedOutput output) {
+        String eventId = newEventId();
+        String odd =
+                event(
+                        eventId,
+                        "payment_intent.succeeded",
+                        """
+                        {"id": "cus_3Test", "object": "customer"}
+                        """);
+
+        assertThat(deliver(odd)).isEqualTo(200);
+
+        assertThat(
+                        db.select(PAYMENT_EVENT.OUTCOME)
+                                .from(PAYMENT_EVENT)
+                                .where(PAYMENT_EVENT.ID.eq(eventId))
+                                .fetchOne(PAYMENT_EVENT.OUTCOME))
+                .isEqualTo("UNREADABLE");
+        assertThat(output.getAll())
+                .contains(eventId)
+                .contains("doesn't carry the object its type should");
+    }
+
+    /**
+     * Late news about a Top-up that has moved further since: a payment that was refunded agrees, a
+     * cancellation of it doesn't.
+     */
+    @Test
+    void lateNewsAgreesWithWhateverCanFollowIt() {
+        UUID id = UUID.randomUUID();
+        Instant then = Timestamps.now(Clock.systemUTC()).minus(Duration.ofDays(40));
+        topUps.insertIfKeyIsNew(
+                new TopUp(
+                        id,
+                        asha,
+                        "key-" + id,
+                        Money.parse("500.00", Currency.INR),
+                        TopUpState.REFUND_FAILED,
+                        "WALLET_NOT_OPEN",
+                        FakeGateway.paymentIntentId(id.toString()),
+                        FakeGateway.refundId(id.toString()),
+                        then,
+                        then));
+
+        deliver(paymentEvent(newEventId(), "payment_intent.succeeded", id, 50000));
+        assertThat(loggedOutcomes(id)).containsExactly("LATE");
+        deliver(refundEvent(newEventId(), "refund.updated", id, "succeeded"));
+        assertThat(loggedOutcomes(id)).containsExactly("LATE", "LATE");
+        deliver(paymentEvent(newEventId(), "payment_intent.canceled", id, 50000));
+        assertThat(loggedOutcomes(id)).containsExactlyInAnyOrder("LATE", "LATE", "CONTRADICTS");
+    }
+
     /**
      * A dispute event belongs on the dispute endpoint: ticked here by mistake, it alerts, or the
      * dispute would never start its workflow.

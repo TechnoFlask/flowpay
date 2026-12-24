@@ -3,9 +3,9 @@ package io.github.technoflask.flowpay.kyc.application.crypto;
 import java.util.UUID;
 
 /**
- * Stored evidence could not be opened: an unknown key id, a ciphertext that was altered or moved
- * from another application, or a wrong key. The message names the application and the key id, never
- * the evidence.
+ * Stored evidence could not be opened: no key in the keyset opens it (a missing key, a ciphertext
+ * altered or moved from another application), or what it holds is not evidence. The message names
+ * the application and the key id, never the evidence.
  */
 public class EvidenceDecryptionException extends RuntimeException {
 

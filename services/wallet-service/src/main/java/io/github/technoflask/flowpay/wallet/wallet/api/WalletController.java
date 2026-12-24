@@ -1,12 +1,11 @@
 package io.github.technoflask.flowpay.wallet.wallet.api;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
-import io.github.technoflask.flowpay.platform.Problems;
+import io.github.technoflask.flowpay.wallet.shared.api.WalletProblems;
 import io.github.technoflask.flowpay.wallet.wallet.api.dto.WalletResponse;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.GetMyWallet;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,14 +24,14 @@ class WalletController {
 
     private final GetMyWallet myWallet;
 
-    /** 404 until KYC is Verified and the Wallet has been provisioned; the client polls. */
+    /**
+     * 409 {@code WALLET_NOT_PROVISIONED} until KYC is Verified and the Wallet has been provisioned;
+     * the client polls.
+     */
     @GetMapping("/me")
     ResponseEntity<?> me(@CurrentCustomerId UUID customerId) {
         return myWallet.forCustomer(customerId)
                 .<ResponseEntity<?>>map(mine -> ResponseEntity.ok(WalletResponse.of(mine)))
-                .orElseGet(
-                        () ->
-                                ResponseEntity.status(HttpStatus.NOT_FOUND)
-                                        .body(Problems.notFound()));
+                .orElseGet(WalletProblems::notProvisioned);
     }
 }

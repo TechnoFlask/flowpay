@@ -74,6 +74,27 @@ class TopUpStateTest {
                 .containsExactlyInAnyOrder(PAID, REFUNDING, REFUND_NEEDS_ATTENTION);
     }
 
+    /** Late news agrees with a row that has moved on since, and only with one that could have. */
+    @Test
+    void aStateIsAtOrAfterTheOnesThatLeadToIt() {
+        assertThat(PAID.isAtOrAfter(PAID)).isTrue();
+        assertThat(FUNDED.isAtOrAfter(PAID)).isTrue();
+        assertThat(REFUND_FAILED.isAtOrAfter(REFUNDED)).isTrue();
+        assertThat(REFUNDED_MANUALLY.isAtOrAfter(PAID)).isTrue();
+        assertThat(FUNDED.isAtOrAfter(CANCELLED)).isFalse();
+        assertThat(CANCELLED.isAtOrAfter(PAID)).isFalse();
+        assertThat(REFUNDED.isAtOrAfter(REFUND_FAILED)).isFalse();
+        assertThat(FUNDED.isAtOrAfter(REFUNDING)).isFalse();
+    }
+
+    /** REFUNDING and REFUND_NEEDS_ATTENTION lead to each other: each is after the other. */
+    @Test
+    void theRetriedRefundsLoopEnds() {
+        assertThat(REFUNDING.isAtOrAfter(REFUND_NEEDS_ATTENTION)).isTrue();
+        assertThat(REFUND_NEEDS_ATTENTION.isAtOrAfter(REFUNDING)).isTrue();
+        assertThat(PAID.isAtOrAfter(REFUNDING)).isFalse();
+    }
+
     @Test
     void neverMovesBackOrSkipsAStep() {
         assertThat(PAID.canMoveTo(AWAITING_PAYMENT)).isFalse();

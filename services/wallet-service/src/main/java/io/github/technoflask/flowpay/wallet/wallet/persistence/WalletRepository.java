@@ -4,7 +4,6 @@ import static io.github.technoflask.flowpay.wallet.jooq.tables.Handle.HANDLE;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Wallet.WALLET;
 
 import io.github.technoflask.flowpay.platform.time.Timestamps;
-import io.github.technoflask.flowpay.wallet.limit.domain.LimitTierName;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
@@ -40,9 +39,9 @@ public class WalletRepository {
         return dsl.insertInto(WALLET)
                         .set(WALLET.ID, wallet.id())
                         .set(WALLET.CUSTOMER_ID, wallet.customerId())
-                        .set(WALLET.STATUS, wallet.status().name())
-                        .set(WALLET.LIMIT_TIER, wallet.limitTier().value())
-                        .set(WALLET.PROVISIONED_AT, Timestamps.toColumn(wallet.provisionedAt()))
+                        .set(WALLET.STATUS, wallet.status())
+                        .set(WALLET.LIMIT_TIER, wallet.limitTier())
+                        .set(WALLET.PROVISIONED_AT, Timestamps.stored(wallet.provisionedAt()))
                         .onConflict(WALLET.CUSTOMER_ID)
                         .doNothing()
                         .execute()
@@ -103,23 +102,16 @@ public class WalletRepository {
                                         row.get(WALLET.ID),
                                         row.get(WALLET.CUSTOMER_ID),
                                         new Handle(row.get(HANDLE.HANDLE_)),
-                                        WalletStatus.valueOf(row.get(WALLET.STATUS)),
-                                        new LimitTierName(row.get(WALLET.LIMIT_TIER)),
-                                        row.get(WALLET.PROVISIONED_AT).toInstant()));
+                                        row.get(WALLET.STATUS),
+                                        row.get(WALLET.LIMIT_TIER),
+                                        row.get(WALLET.PROVISIONED_AT)));
     }
 
-    /**
-     * The Wallet's status as last committed. A money movement reads it after locking the Wallet's
-     * Ledger Accounts, so it is at least as fresh as the locks.
-     *
-     * @throws IllegalStateException if the Wallet does not exist: the caller found it earlier in
-     *     the same transaction, and Wallets are never deleted
-     */
-    public WalletStatus statusOf(UUID walletId) {
+    /** The Wallet's status as last committed; empty if there is no such Wallet. */
+    public Optional<WalletStatus> statusOf(UUID walletId) {
         return dsl.select(WALLET.STATUS)
                 .from(WALLET)
                 .where(WALLET.ID.eq(walletId))
-                .fetchOptional(row -> WalletStatus.valueOf(row.value1()))
-                .orElseThrow(() -> new IllegalStateException("No Wallet " + walletId));
+                .fetchOptional(WALLET.STATUS);
     }
 }

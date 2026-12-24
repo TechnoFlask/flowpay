@@ -59,20 +59,25 @@ public record Transfer(
         if (!amount.isPositive()) {
             throw new IllegalArgumentException("A Transfer moves money; its amount is positive");
         }
-        boolean completed = status == TransferStatus.COMPLETED;
-        boolean hasJournalEntry = journalEntryId != null;
-        boolean hasDeclineReason = declineReason != null;
-        boolean declinedByLimit = declineReason != null && declineReason.isLimit();
         // ck_transfer_outcome
-        if (completed != hasJournalEntry || completed == hasDeclineReason) {
+        if (status == TransferStatus.COMPLETED
+                && (journalEntryId == null || declineReason != null)) {
             throw new IllegalArgumentException(
-                    "A Completed Transfer has a Journal Entry and no reason; a Declined one has a"
-                            + " reason and no Journal Entry");
+                    "A Completed Transfer has a Journal Entry and no decline reason");
+        }
+        if (status == TransferStatus.DECLINED
+                && (journalEntryId != null || declineReason == null)) {
+            throw new IllegalArgumentException(
+                    "A Declined Transfer has a decline reason and no Journal Entry");
         }
         // ck_transfer_limit_value
-        if ((limitValue != null) != declinedByLimit) {
+        boolean declinedByLimit = declineReason != null && declineReason.isLimit();
+        if (declinedByLimit && limitValue == null) {
+            throw new IllegalArgumentException("A Transfer a Limit declined has the Limit's value");
+        }
+        if (!declinedByLimit && limitValue != null) {
             throw new IllegalArgumentException(
-                    "A Transfer has a limit value exactly when a Limit declined it");
+                    "Only a Transfer a Limit declined has a limit value");
         }
         if (limitValue != null && limitValue.currency() != amount.currency()) {
             throw new IllegalArgumentException("The limit value is in the Transfer's currency");
@@ -130,7 +135,7 @@ public record Transfer(
     }
 
     /** The precise decline; empty for a Completed Transfer. */
-    public Optional<TransferDecline> decline() {
+    private Optional<TransferDecline> decline() {
         return declineReason == null
                 ? Optional.empty()
                 : Optional.of(new TransferDecline(declineReason, limitValue));

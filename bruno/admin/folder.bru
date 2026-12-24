@@ -1,0 +1,53 @@
+meta {
+  name: Admin
+  seq: 5
+}
+
+auth {
+  mode: oauth2
+}
+
+auth:oauth2 {
+  grant_type: authorization_code
+  callback_url: https://oauth.usebruno.com/callback
+  authorization_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/auth?prompt=login
+  access_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  refresh_token_url: {{keycloakUrl}}/realms/flowpay/protocol/openid-connect/token
+  client_id: flowpay-bruno
+  client_secret:
+  scope: openid
+  state:
+  pkce: true
+  credentials_placement: body
+  credentials_id: admin
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: true
+}
+
+docs {
+  # Admin (M4)
+
+  The admin dashboard end to end (#69, #70): its one endpoint on reporting-service, and money moved
+  in the other services showing up in it. Signed in as the realm's admin, apart from Customer A:
+  the first time, click **Get Access Token** here and sign in as `admin@flowpay.local` / `admin`
+  (infra/README.md, "Keycloak"). The token is kept apart from A's (`credentials_id: admin`).
+  Requests that act as someone else sign in per request.
+
+  1. **Reads**: the summary's shape and the `days` parameter's bounds.
+  2. **Who is refused**: Customer A and ops (403 `REPORTING_ADMIN_ONLY`), and no token (401).
+  3. **Money reaches the summary**: A's ₹100 card pay-in and ₹50 Transfer to B each show on
+     today's totals, once.
+  4. **A dispute reaches the counts**: a disputed ₹100 payment shows as open, then, after A's
+     winning evidence, as won.
+
+  1 and 2 need only the stack. 3 needs **Top-ups**' Stripe setup and B signed up once (**Money**);
+  4 also needs the dispute endpoint's `stripe listen` and the `stripeSecretKey` secret: each
+  folder's docs say how.
+
+  Totals only grow, so no test checks one: 3 and 4 read the summary before acting and check how
+  much each total grew (bruno/lib/summary.js), counting across IST midnight correctly. The folder
+  reruns: each run leaves A ₹150 better off and uses ₹200 of A's Funding Limit (₹10,000 per 24 h
+  locally) and ₹50 of A's Outflow Limit.
+}

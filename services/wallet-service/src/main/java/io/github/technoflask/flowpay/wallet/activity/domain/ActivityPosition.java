@@ -7,9 +7,11 @@ import java.util.UUID;
 
 /**
  * Where an item sits in a Wallet's Activity: newest first by {@code occurredAt}, and by {@code id},
- * also descending, between items of the same instant. Every movement's ID is a UUIDv7 of its own,
- * so no two items share a position and the order is total: a page boundary can never fall between
- * two items that compare equal. How a position travels as a cursor is the API's business.
+ * also descending, between items of the same instant. Every item's ID is unique across Activity (a
+ * Transfer's, a Funding's, a Journal Entry's), so no two items share a position and the order is
+ * total: a page boundary can never fall between two items that compare equal. Not every ID is
+ * wallet's own UUIDv7 (a Funding's is payment-service's top-up id); the order needs them unique,
+ * not time-ordered. How a position travels as a cursor is the API's business.
  */
 public record ActivityPosition(Instant occurredAt, UUID id) {
 

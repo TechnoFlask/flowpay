@@ -2,46 +2,20 @@ package io.github.technoflask.flowpay.kyc.application.crypto;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 class KycCryptoConfigurationTest {
 
-    private static final String ENCRYPTION_KEY = TestKeys.base64(32);
-    private static final String HMAC_KEY = TestKeys.base64(32);
+    private static final String EVIDENCE_KEYSET = TestKeys.evidenceKeyset();
+    private static final String PAN_KEYSET = TestKeys.panKeyset();
 
     private final ApplicationContextRunner runner =
             new ApplicationContextRunner().withUserConfiguration(KycCryptoConfiguration.class);
 
-    /** Every property set and valid; each test overrides or removes one. */
-    private static List<String> valid() {
-        return new ArrayList<>(
-                List.of(
-                        "flowpay.kyc.crypto.encryption.active-key-id=k1",
-                        "flowpay.kyc.crypto.encryption.keys.k1=" + ENCRYPTION_KEY,
-                        "flowpay.kyc.crypto.hmac.key-id=h1",
-                        "flowpay.kyc.crypto.hmac.key=" + HMAC_KEY));
-    }
-
-    private static String[] with(String property) {
-        List<String> properties = valid();
-        String name = property.substring(0, property.indexOf('=') + 1);
-        properties.removeIf(p -> p.startsWith(name));
-        properties.add(property);
-        return properties.toArray(String[]::new);
-    }
-
-    private static String[] without(String name) {
-        List<String> properties = valid();
-        properties.removeIf(p -> p.startsWith(name + "="));
-        return properties.toArray(String[]::new);
-    }
-
     @Test
-    void createsTheCipherAndTheHmac() {
-        runner.withPropertyValues(valid().toArray(String[]::new))
+    void createsTheCipherAndTheFingerprint() {
+        runner.withPropertyValues(evidence(EVIDENCE_KEYSET), pan(PAN_KEYSET))
                 .run(
                         context -> {
                             assertThat(context).hasSingleBean(EvidenceCipher.class);
@@ -50,71 +24,31 @@ class KycCryptoConfigurationTest {
     }
 
     @Test
-    void acceptsALongerHmacKey() {
-        runner.withPropertyValues(with("flowpay.kyc.crypto.hmac.key=" + TestKeys.base64(64)))
-                .run(context -> assertThat(context).hasNotFailed());
+    void failsWithoutTheEvidenceKeyset() {
+        assertFails(
+                new String[] {pan(PAN_KEYSET)}, "flowpay.kyc.crypto.evidence-keyset is required");
     }
 
     @Test
-    void failsWithoutTheActiveKeyId() {
+    void failsWithoutThePanKeyset() {
         assertFails(
-                without("flowpay.kyc.crypto.encryption.active-key-id"),
-                "flowpay.kyc.crypto.encryption.active-key-id is required");
+                new String[] {evidence(EVIDENCE_KEYSET)},
+                "flowpay.kyc.crypto.pan-keyset is required");
     }
 
     @Test
-    void failsWhenTheActiveKeyIsMissing() {
+    void failsWhenAKeysetIsNotTinkJson() {
         assertFails(
-                with("flowpay.kyc.crypto.encryption.active-key-id=k2"),
-                "flowpay.kyc.crypto.encryption.keys.k2 is required");
+                new String[] {evidence("{\"not\":\"a keyset\"}"), pan(PAN_KEYSET)},
+                "flowpay.kyc.crypto.evidence-keyset is not a Tink JSON keyset");
     }
 
+    /** One key for two purposes is refused: each keyset must be of its own kind. */
     @Test
-    void failsWhenAnEncryptionKeyIsNot32Bytes() {
+    void failsWhenTheKeysetsAreSwapped() {
         assertFails(
-                with("flowpay.kyc.crypto.encryption.keys.k1=" + TestKeys.base64(16)),
-                "flowpay.kyc.crypto.encryption.keys.k1 must be 32 bytes, base64-encoded");
-    }
-
-    @Test
-    void failsWhenAnInactiveEncryptionKeyIsInvalid() {
-        assertFails(
-                with("flowpay.kyc.crypto.encryption.keys.old=" + TestKeys.base64(31)),
-                "flowpay.kyc.crypto.encryption.keys.old must be 32 bytes, base64-encoded");
-    }
-
-    @Test
-    void failsWhenAKeyIsNotBase64() {
-        assertFails(
-                with("flowpay.kyc.crypto.encryption.keys.k1=not base64!"),
-                "flowpay.kyc.crypto.encryption.keys.k1 must be 32 bytes, base64-encoded");
-    }
-
-    @Test
-    void failsWhenAKeyIdIsNotLowerCaseAlphanumeric() {
-        assertFails(
-                with("flowpay.kyc.crypto.encryption.active-key-id=Key-1"),
-                "flowpay.kyc.crypto.encryption.active-key-id must match [a-z0-9]{1,32}");
-    }
-
-    @Test
-    void failsWithoutTheHmacKeyId() {
-        assertFails(
-                without("flowpay.kyc.crypto.hmac.key-id"),
-                "flowpay.kyc.crypto.hmac.key-id is required");
-    }
-
-    @Test
-    void failsWithoutTheHmacKey() {
-        assertFails(
-                without("flowpay.kyc.crypto.hmac.key"), "flowpay.kyc.crypto.hmac.key is required");
-    }
-
-    @Test
-    void failsWhenTheHmacKeyIsShorterThan32Bytes() {
-        assertFails(
-                with("flowpay.kyc.crypto.hmac.key=" + TestKeys.base64(31)),
-                "flowpay.kyc.crypto.hmac.key must be at least 32 bytes, base64-encoded");
+                new String[] {evidence(PAN_KEYSET), pan(EVIDENCE_KEYSET)},
+                "flowpay.kyc.crypto.evidence-keyset is not a Aead keyset");
     }
 
     @Test
@@ -122,23 +56,28 @@ class KycCryptoConfigurationTest {
         runner.run(context -> assertThat(context).hasFailed());
     }
 
+    private static String evidence(String keyset) {
+        return "flowpay.kyc.crypto.evidence-keyset=" + keyset;
+    }
+
+    private static String pan(String keyset) {
+        return "flowpay.kyc.crypto.pan-keyset=" + keyset;
+    }
+
     private void assertFails(String[] properties, String message) {
         runner.withPropertyValues(properties)
                 .run(
                         context -> {
                             assertThat(context).hasFailed();
-                            Throwable root = context.getStartupFailure();
-                            while (root.getCause() != null) {
-                                root = root.getCause();
+                            Throwable failure = context.getStartupFailure();
+                            Throwable ours = failure;
+                            while (ours != null && !(ours instanceof IllegalStateException)) {
+                                ours = ours.getCause();
                             }
-                            assertThat(root)
-                                    .isInstanceOf(IllegalStateException.class)
-                                    .hasMessage(message);
-                            for (Throwable t = context.getStartupFailure();
-                                    t != null;
-                                    t = t.getCause()) {
+                            assertThat(ours).hasMessage(message);
+                            for (Throwable t = failure; t != null; t = t.getCause()) {
                                 assertThat(String.valueOf(t.getMessage()))
-                                        .doesNotContain(ENCRYPTION_KEY, HMAC_KEY);
+                                        .doesNotContain(EVIDENCE_KEYSET, PAN_KEYSET, "\"value\"");
                             }
                         });
     }

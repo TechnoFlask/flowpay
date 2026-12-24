@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.notification.inbox.api.dto;
 
 import io.github.technoflask.flowpay.notification.inbox.domain.Notification;
+import io.github.technoflask.flowpay.notification.inbox.usecase.ListNotifications;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -34,5 +35,12 @@ public record NotificationResponse(
      *
      * @param nextCursor pass as {@code cursor} for the next page; {@code null} on the last page
      */
-    public record Page(List<NotificationResponse> items, @Nullable UUID nextCursor) {}
+    public record Page(List<NotificationResponse> items, @Nullable UUID nextCursor) {
+
+        public static Page of(ListNotifications.Page page) {
+            return new Page(
+                    page.items().stream().map(NotificationResponse::of).toList(),
+                    page.nextCursor());
+        }
+    }
 }

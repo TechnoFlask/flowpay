@@ -9,16 +9,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldPlaced;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
-import io.github.technoflask.flowpay.wallet.TestBarriers;
+import io.github.technoflask.flowpay.platform.testing.TestBarriers;
 import io.github.technoflask.flowpay.wallet.TestDisputes;
 import io.github.technoflask.flowpay.wallet.TestFundings;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHold;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHoldStatus;
 import io.github.technoflask.flowpay.wallet.dispute.persistence.DisputeHoldRepository;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldMismatchException;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
-import io.github.technoflask.flowpay.wallet.funding.usecase.FundingNotFoundException;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.funding.protocol.FundingNotFoundException;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.SendTransfer;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
@@ -53,7 +54,7 @@ class HoldForDisputeTest {
     @Autowired private TestFundings testFundings;
     @Autowired private TestDisputes disputes;
     @Autowired private SendTransfer sendTransfer;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
@@ -170,6 +171,20 @@ class HoldForDisputeTest {
                 .isInstanceOf(DisputeHoldMismatchException.class);
         assertThatThrownBy(() -> holdForDispute.hold(disputeId, other.id(), inr("100")))
                 .isInstanceOf(DisputeHoldMismatchException.class);
+        assertThat(disputes.disputedBalance(wallet.id())).isEqualTo(inr("300"));
+    }
+
+    /** One charge, one dispute: a second dispute id on the same top-up holds nothing more. */
+    @Test
+    void aSecondDisputeOnTheSameTopUpIsAMismatch() {
+        holdForDispute.hold(disputeId, topUp.id(), inr("300"));
+
+        assertThatThrownBy(
+                        () ->
+                                holdForDispute.hold(
+                                        "du_" + UuidV7.generate(), topUp.id(), inr("100")))
+                .isInstanceOf(DisputeHoldMismatchException.class)
+                .hasMessageContaining(disputeId);
         assertThat(disputes.disputedBalance(wallet.id())).isEqualTo(inr("300"));
     }
 

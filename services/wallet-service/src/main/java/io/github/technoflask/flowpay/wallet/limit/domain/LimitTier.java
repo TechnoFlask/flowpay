@@ -57,13 +57,4 @@ public record LimitTier(
     public Instant windowStart(Instant now) {
         return now.minus(limitWindow);
     }
-
-    /**
-     * Whether moving {@code amount} on top of {@code soFar} would go over the {@code limit}.
-     * Reaching a Limit exactly is allowed; only exceeding it is not. Compared by value, never with
-     * {@code equals}, which also compares the scale.
-     */
-    public static boolean wouldExceed(Money soFar, Money amount, Money limit) {
-        return soFar.plus(amount).compareTo(limit) > 0;
-    }
 }

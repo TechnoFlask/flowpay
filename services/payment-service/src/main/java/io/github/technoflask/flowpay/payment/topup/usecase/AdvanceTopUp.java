@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.payment.topup.usecase;
 
+import io.github.technoflask.flowpay.payment.topup.domain.ManualSettlement;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
@@ -46,14 +47,17 @@ public class AdvanceTopUp {
     }
 
     /**
-     * The PaymentIntent couldn't be created, for a reason that is our fault (S-20.5); the workflow
-     * has already released the Funding's reservation.
+     * The PaymentIntent couldn't be created, for a reason that is our fault. The workflow releases
+     * the Funding's reservation next.
      */
     public void fail(UUID id) {
         move(id, TopUpState.CREATED, TopUpState.FAILED, Written.nothing());
     }
 
-    /** Stripe confirmed the PaymentIntent is cancelled and the Funding is released (S-20.7). */
+    /**
+     * Stripe confirmed the PaymentIntent is cancelled, so nobody can pay any more. The workflow
+     * releases the Funding's reservation next.
+     */
     public void cancel(UUID id) {
         move(id, TopUpState.AWAITING_PAYMENT, TopUpState.CANCELLED, Written.nothing());
     }
@@ -69,9 +73,9 @@ public class AdvanceTopUp {
     }
 
     /**
-     * The card was charged but FundWallet declined; {@code reason} is wallet-service's code.
-     * Written before the refund is asked for (S-21.1). Also an operator's retry of a held refund
-     * (S-21.14).
+     * The card was charged but the Wallet wasn't funded; {@code reason} is wallet-service's code,
+     * or ours if FundWallet broke. Written before the refund is asked for. Also an operator's retry
+     * of a held refund.
      */
     public void refunding(UUID id, String reason) {
         move(
@@ -93,13 +97,16 @@ public class AdvanceTopUp {
                 Written.walletDeclineReason(reason));
     }
 
-    /** An operator paid the Customer back outside Stripe while the refund was held (S-21.14). */
-    public void refundedManually(UUID id) {
+    /**
+     * An operator paid the Customer back outside Stripe while the refund was held; {@code
+     * settlement} is their proof.
+     */
+    public void refundedManually(UUID id, ManualSettlement settlement) {
         move(
                 id,
                 TopUpState.REFUND_NEEDS_ATTENTION,
                 TopUpState.REFUNDED_MANUALLY,
-                Written.nothing());
+                Written.settlement(settlement));
     }
 
     /** Stripe says the refund succeeded (S-21.6). */
@@ -149,10 +156,15 @@ public class AdvanceTopUp {
     }
 
     /** A move only writes the columns it was given, so only those must match. */
-    private static boolean wasWritten(Written written, TopUp current) {
+    private boolean wasWritten(Written written, TopUp current) {
+        ManualSettlement settlement = written.settlement();
         return matches(written.walletDeclineReason(), current.walletDeclineReason())
                 && matches(written.paymentIntentId(), current.paymentIntentId())
-                && matches(written.refundId(), current.refundId());
+                && matches(written.refundId(), current.refundId())
+                && (settlement == null
+                        || topUps.findSettlement(current.id())
+                                .filter(settlement::equals)
+                                .isPresent());
     }
 
     private static boolean matches(@Nullable String written, @Nullable String stored) {

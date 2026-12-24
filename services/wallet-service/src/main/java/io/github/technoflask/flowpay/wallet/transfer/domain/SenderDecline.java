@@ -23,7 +23,18 @@ public record SenderDecline(Reason reason, @Nullable Money limitValue) {
         WALLET_INSUFFICIENT_MAIN_BALANCE,
         WALLET_TRANSFER_MAXIMUM_EXCEEDED,
         WALLET_OUTFLOW_LIMIT_EXCEEDED,
-        WALLET_RECIPIENT_CANNOT_RECEIVE
+        WALLET_RECIPIENT_CANNOT_RECEIVE;
+
+        /** Spelled out, so renaming a Java constant never changes the API or the event. */
+        public String code() {
+            return switch (this) {
+                case WALLET_SENDER_NOT_OPEN -> "WALLET_SENDER_NOT_OPEN";
+                case WALLET_INSUFFICIENT_MAIN_BALANCE -> "WALLET_INSUFFICIENT_MAIN_BALANCE";
+                case WALLET_TRANSFER_MAXIMUM_EXCEEDED -> "WALLET_TRANSFER_MAXIMUM_EXCEEDED";
+                case WALLET_OUTFLOW_LIMIT_EXCEEDED -> "WALLET_OUTFLOW_LIMIT_EXCEEDED";
+                case WALLET_RECIPIENT_CANNOT_RECEIVE -> "WALLET_RECIPIENT_CANNOT_RECEIVE";
+            };
+        }
     }
 
     public SenderDecline {

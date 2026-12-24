@@ -1,8 +1,8 @@
 /**
- * Stripe, behind the Top-up's {@link
- * io.github.technoflask.flowpay.payment.topup.domain.PaymentGateway} port (S-19.9): the only
- * package that knows Stripe's SDK. payment-service is the anti-corruption layer facing Stripe
- * (ADR-0001), and this is its outer edge.
+ * Stripe: the only packages that know its SDK. payment-service is the anti-corruption layer facing
+ * Stripe (ADR-0001), and this is its outer edge. Each feature's ports are implemented in the
+ * sub-package named after it ({@code topup}, {@code dispute}, {@code reconciliation}); here is what
+ * they share: the client, the settings, how a call's errors map, how a webhook is verified.
  */
 @NullMarked
 package io.github.technoflask.flowpay.payment.stripe;

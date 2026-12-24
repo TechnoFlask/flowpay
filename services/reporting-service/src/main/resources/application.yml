@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: reporting-service
+  config:
+    import: classpath:flowpay-platform.yml
+
+server:
+  port: 8085
+
+# No outbox: reporting-service publishes no events, so it has no Debezium connector.
+flowpay:
+  inbox:
+    # Rows older than this are purged. Topics and DLTs keep records 7d (the broker default), so an
+    # event can come back up to 14d after it was processed: an offset reset or a connector re-emit,
+    # then a re-drive from the DLT. The inbox must still remember it then.
+    retention: 14d
+
+---
+# Service running on the host against infra/compose.yaml. Passwords default to .env.example's.
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/reporting
+    username: reporting_app
+    password: ${REPORTING_APP_PASSWORD:reporting_app}
+
+---
+# Service running as a container on the compose network.
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: jdbc:postgresql://postgres:5432/reporting
+    username: reporting_app
+    password: ${REPORTING_APP_PASSWORD}

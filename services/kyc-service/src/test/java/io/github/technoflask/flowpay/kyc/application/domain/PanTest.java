@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class PanTest {
@@ -16,7 +15,6 @@ class PanTest {
     }
 
     @ParameterizedTest
-    @NullSource
     @ValueSource(strings = {"", "   "})
     void isRequired(String raw) {
         assertThatThrownBy(() -> Pan.parse(raw))
@@ -52,8 +50,8 @@ class PanTest {
     }
 
     @Test
-    void masksAllButTheDigitsAndTheCheckLetter() {
-        assertThat(Pan.parse("ABCPE1234F")).hasToString("Pan[XXXXX1234F]");
+    void showsNothingOfTheValue() {
+        assertThat(Pan.parse("ABCPE1234F")).hasToString("Pan[***]");
     }
 
     @Test

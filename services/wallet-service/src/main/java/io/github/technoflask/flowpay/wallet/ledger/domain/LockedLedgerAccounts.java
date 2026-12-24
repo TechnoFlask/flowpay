@@ -13,9 +13,12 @@ import java.util.UUID;
 
 /**
  * Ledger Accounts as they were read under their row locks ({@code SELECT … FOR UPDATE}, ADR-0006).
- * Only the Ledger builds one (an ArchUnit rule holds it); the balances here are current until the
- * transaction ends, so the caller's checks against them (enough Main Balance, a limit on what a
- * Wallet holds) hold when it posts.
+ * Only {@code PostToLedger} builds one (an ArchUnit rule holds it); the balances here are current
+ * until the transaction ends, so the caller's checks against them (enough Main Balance, a limit on
+ * what a Wallet holds) hold when it posts.
+ *
+ * <p>Every account is in the one currency the movement is in: a movement in one currency only
+ * touches accounts in it. The API validates the currency first, so another one here is a bug.
  *
  * <p>It also knows which Wallets had <em>every</em> Customer Ledger Account locked, so it can
  * answer what such a Wallet holds and refuse to answer for any other: a partial sum would be too
@@ -25,41 +28,25 @@ public final class LockedLedgerAccounts {
 
     private final Map<UUID, LedgerAccount> accounts;
     private final Set<UUID> wholeWallets;
-
-    /** Accounts in the order they were locked; no Wallet is known to be locked whole. */
-    public LockedLedgerAccounts(Collection<LedgerAccount> accounts) {
-        // Not this(…): ArchUnit counts a delegating call as building one outside the Ledger.
-        this.accounts = byId(accounts);
-        this.wholeWallets = Set.of();
-    }
+    private final Currency currency;
 
     /**
      * @param accounts in the order they were locked
      * @param wholeWallets the Wallets whose Customer Ledger Accounts are all among {@code accounts}
+     * @param currency the movement's currency, which every account holds
+     * @throws IllegalArgumentException if an account is listed twice or holds another currency
      */
-    public LockedLedgerAccounts(Collection<LedgerAccount> accounts, Set<UUID> wholeWallets) {
-        this.accounts = byId(accounts);
+    public LockedLedgerAccounts(
+            Collection<LedgerAccount> accounts, Set<UUID> wholeWallets, Currency currency) {
+        this.currency = Objects.requireNonNull(currency, "currency");
+        this.accounts = byId(accounts, currency);
         this.wholeWallets = Set.copyOf(wholeWallets);
     }
 
-    private static Map<UUID, LedgerAccount> byId(Collection<LedgerAccount> accounts) {
+    private static Map<UUID, LedgerAccount> byId(
+            Collection<LedgerAccount> accounts, Currency currency) {
         Map<UUID, LedgerAccount> byId = new LinkedHashMap<>();
         for (LedgerAccount account : accounts) {
-            if (byId.put(account.id(), account) != null) {
-                throw new IllegalArgumentException("Ledger Account " + account.id() + " twice");
-            }
-        }
-        return byId;
-    }
-
-    /**
-     * Checks that every locked account holds this currency: a movement in one currency only touches
-     * accounts in it. The API validates the currency first, so a failure here is a bug.
-     *
-     * @throws IllegalArgumentException naming the first account in another currency
-     */
-    public void requireCurrency(Currency currency) {
-        for (LedgerAccount account : accounts.values()) {
             if (account.currency() != currency) {
                 throw new IllegalArgumentException(
                         "Ledger Account "
@@ -69,22 +56,27 @@ public final class LockedLedgerAccounts {
                                 + ", not "
                                 + currency);
             }
+            if (byId.put(account.id(), account) != null) {
+                throw new IllegalArgumentException("Ledger Account " + account.id() + " twice");
+            }
         }
+        return byId;
     }
 
     /**
      * What the Wallet holds: the sum of all its Customer Ledger Accounts, as locked.
      *
      * @throws IllegalStateException unless the Wallet was locked whole ({@code
-     *     Ledger.lockWithWholeWallet}): a sum over only some of its accounts would understate it
+     *     PostToLedger.lockWithWholeWallet}): a sum over only some of its accounts would understate
+     *     it
      */
-    public Money heldBy(UUID walletId, Currency currency) {
+    public Money heldBy(UUID walletId) {
         Objects.requireNonNull(walletId, "walletId");
         if (!wholeWallets.contains(walletId)) {
             throw new IllegalStateException(
                     "Wallet " + walletId + " was not locked whole, so what it holds is unknown");
         }
-        Money held = Money.zero(currency);
+        Money held = Money.zero(this.currency);
         for (LedgerAccount account : accounts.values()) {
             if (walletId.equals(account.walletId())) {
                 held = held.plus(account.balance());
@@ -137,7 +129,7 @@ public final class LockedLedgerAccounts {
 
     /**
      * The accounts after the Journal Entry, one per Posting, in the entry's Posting order. Nothing
-     * is changed here: the Ledger writes the result.
+     * is changed here: {@code PostToLedger} writes the result.
      *
      * @throws IllegalArgumentException if a Posting's account was not locked, or is in another
      *     currency (the database's composite foreign key would also refuse it)

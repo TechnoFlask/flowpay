@@ -83,17 +83,30 @@ class TransferChecksTest {
                 .isEqualTo(WALLET_SENDER_NOT_OPEN);
     }
 
-    // --- Transfer Maximum, before the locks ---
+    // --- Transfer Maximum ---
 
     @Test
     void exactlyTheTransferMaximumIsAllowed() {
-        assertThat(TransferChecks.beforeLocks(inr("50"), TIER)).isEmpty();
+        assertThat(TransferChecks.firstFailure(scenario().amount("50").facts())).isEmpty();
     }
 
     @Test
     void aboveTheTransferMaximumIsDeclinedWithItsValue() {
-        assertThat(TransferChecks.beforeLocks(inr("50.01"), TIER))
+        assertThat(TransferChecks.firstFailure(scenario().amount("50.01").facts()))
                 .contains(new TransferDecline(WALLET_TRANSFER_MAXIMUM_EXCEEDED, inr("50")));
+    }
+
+    /** A FROZEN or CLOSED sender is told so, whatever the amount. */
+    @Test
+    void aSenderNotOpenIsToldSoBeforeTheTransferMaximum() {
+        assertThat(reasonOf(scenario().senderStatus(FROZEN).amount("50.01")))
+                .isEqualTo(WALLET_SENDER_NOT_OPEN);
+    }
+
+    @Test
+    void theTransferMaximumComesBeforeTheMainBalance() {
+        assertThat(reasonOf(scenario().amount("50.01").senderBalance("0")))
+                .isEqualTo(WALLET_TRANSFER_MAXIMUM_EXCEEDED);
     }
 
     // --- Outflow ---

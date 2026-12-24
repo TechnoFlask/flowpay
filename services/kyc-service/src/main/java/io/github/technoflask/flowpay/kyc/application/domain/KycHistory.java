@@ -8,6 +8,7 @@ import io.github.technoflask.flowpay.kyc.application.domain.SubmissionCheck.Revi
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * One Customer's KYC Applications, oldest or newest first: order does not matter. Review Required
@@ -31,9 +32,20 @@ public final class KycHistory {
         }
     }
 
+    /**
+     * The most recently submitted application; empty if the Customer has never submitted one.
+     * UUIDv7 ids sort by creation, so they break a tie in {@code submittedAt}.
+     */
+    public Optional<KycApplication> latest() {
+        return applications.stream()
+                .max(
+                        Comparator.comparing(KycApplication::submittedAt)
+                                .thenComparing(KycApplication::id));
+    }
+
     /** Rejections since the latest review; M1 has no review, so every rejection counts. */
     public int rejectionCount() {
-        return (int) applications.stream().filter(a -> a.status() == KycStatus.REJECTED).count();
+        return rejected().size();
     }
 
     /**
@@ -50,8 +62,7 @@ public final class KycHistory {
         if (applications.stream().anyMatch(a -> a.status() == KycStatus.VERIFIED)) {
             return new AlreadyVerified();
         }
-        List<KycApplication> rejected =
-                applications.stream().filter(a -> a.status() == KycStatus.REJECTED).toList();
+        List<KycApplication> rejected = rejected();
         if (rejected.size() >= rules.reviewCap()) {
             return new ReviewRequired();
         }
@@ -70,5 +81,9 @@ public final class KycHistory {
             }
         }
         return new Allowed();
+    }
+
+    private List<KycApplication> rejected() {
+        return applications.stream().filter(a -> a.status() == KycStatus.REJECTED).toList();
     }
 }

@@ -5,6 +5,7 @@ import io.github.technoflask.flowpay.kyc.application.crypto.PanHmac;
 import io.github.technoflask.flowpay.kyc.application.domain.DateOfBirth;
 import io.github.technoflask.flowpay.kyc.application.domain.IdentityDetails;
 import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
+import io.github.technoflask.flowpay.kyc.application.domain.KycHistory;
 import io.github.technoflask.flowpay.kyc.application.domain.LegalName;
 import io.github.technoflask.flowpay.kyc.application.domain.Pan;
 import io.github.technoflask.flowpay.kyc.application.domain.SubmissionCheck;
@@ -50,7 +51,7 @@ public class SubmitKycApplication {
      *
      * @param customerId the caller's JWT {@code sub} (ADR-0009)
      */
-    public record Command(UUID customerId, String legalName, LocalDate dateOfBirth, String pan) {
+    public record Command(UUID customerId, String legalName, String dateOfBirth, String pan) {
 
         public Command {
             Objects.requireNonNull(customerId, "customerId");
@@ -81,11 +82,11 @@ public class SubmitKycApplication {
         IdentityDetails details =
                 new IdentityDetails(
                         LegalName.parse(command.legalName()),
-                        DateOfBirth.of(command.dateOfBirth(), LocalDate.ofInstant(now, INDIA)),
+                        DateOfBirth.parse(command.dateOfBirth(), LocalDate.ofInstant(now, INDIA)),
                         Pan.parse(command.pan()));
 
-        if (applications.history(command.customerId()).checkSubmission(now, rules)
-                instanceof SubmissionCheck.Refusal refusal) {
+        KycHistory history = new KycHistory(applications.history(command.customerId()));
+        if (history.checkSubmission(now, rules) instanceof SubmissionCheck.Refusal refusal) {
             return new Refused(refusal);
         }
 

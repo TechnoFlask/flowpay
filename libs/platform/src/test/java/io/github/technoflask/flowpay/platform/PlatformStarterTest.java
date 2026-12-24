@@ -7,6 +7,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import io.github.technoflask.flowpay.platform.authz.Admin;
 import io.github.technoflask.flowpay.platform.authz.Ops;
 import io.github.technoflask.flowpay.platform.testapp.TestApplication;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
@@ -205,6 +206,78 @@ class PlatformStarterTest {
         void opsPassesTheEdge() {
             MvcTestResult result =
                     get(UNCHECKED, tokens.token(UUID.randomUUID(), TestTokens.roles("ops")));
+
+            assertThat(result).hasStatus(HttpStatus.OK);
+            assertThat(result).hasBodyTextEqualTo("reached");
+        }
+
+        @Test
+        void noTokenIsStill401() {
+            assertThat(mvc.get().uri(UNCHECKED).exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
+        }
+
+        /** admin sits beside ops, not above it. */
+        @Test
+        void adminIsRefusedWithTheOpsCode() {
+            MvcTestResult result =
+                    get(UNCHECKED, tokens.token(UUID.randomUUID(), TestTokens.roles("admin")));
+
+            assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("TEST_OPS_ONLY");
+        }
+    }
+
+    /** Every service guards the admin prefix, even one that declared no admin gate. */
+    @Nested
+    class AdminGate {
+
+        private static final String UNCHECKED = Admin.PATH_PREFIX + "/test/unchecked";
+
+        @Test
+        void customerIsRefusedAtTheEdgeWithTheGenericCode() {
+            UUID customerId = UUID.randomUUID();
+            Logger audit =
+                    (Logger) LoggerFactory.getLogger("io.github.technoflask.flowpay.authz.audit");
+            ListAppender<ILoggingEvent> audited = new ListAppender<>();
+            audited.start();
+            audit.addAppender(audited);
+
+            MvcTestResult result;
+            try {
+                result = get(UNCHECKED, tokens.token(customerId));
+            } finally {
+                audit.detachAppender(audited);
+            }
+
+            assertThat(result)
+                    .hasStatus(HttpStatus.FORBIDDEN)
+                    .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("ACCESS_DENIED");
+            assertThat(audited.list)
+                    .singleElement()
+                    .satisfies(
+                            event ->
+                                    assertThat(event.getKeyValuePairs())
+                                            .extracting(pair -> pair.key + "=" + pair.value)
+                                            .contains(
+                                                    "authz.decision=deny",
+                                                    "authz.action=ADMIN_PATH",
+                                                    "authz.reason=ACCESS_DENIED",
+                                                    "authz.customerId=" + customerId));
+        }
+
+        @Test
+        void opsIsRefused() {
+            MvcTestResult result =
+                    get(UNCHECKED, tokens.token(UUID.randomUUID(), TestTokens.roles("ops")));
+
+            assertThat(result).hasStatus(HttpStatus.FORBIDDEN);
+        }
+
+        @Test
+        void adminPassesTheEdge() {
+            MvcTestResult result =
+                    get(UNCHECKED, tokens.token(UUID.randomUUID(), TestTokens.roles("admin")));
 
             assertThat(result).hasStatus(HttpStatus.OK);
             assertThat(result).hasBodyTextEqualTo("reached");

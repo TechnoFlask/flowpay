@@ -2,28 +2,30 @@ package io.github.technoflask.flowpay.wallet.transfer.usecase;
 
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
+import io.github.technoflask.flowpay.platform.outbox.OutboxEvent;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.platform.tracing.SpanAttributes;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.ledger.protocol.PostToLedger;
 import io.github.technoflask.flowpay.wallet.limit.domain.BalanceCapReservations;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
 import io.github.technoflask.flowpay.wallet.limit.domain.WindowTotals;
-import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
+import io.github.technoflask.flowpay.wallet.limit.protocol.FindLimitTier;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferChecks;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
+import io.github.technoflask.flowpay.wallet.transfer.outbox.TransferEvents;
 import io.github.technoflask.flowpay.wallet.transfer.persistence.TransferRepository;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.exception.HandleNotFoundException;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.exception.SelfTransferException;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
-import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.FindWallet;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.WalletNotProvisionedException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -45,11 +47,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <ol>
  *   <li>{@code findParties}: who sends and who receives. A problem here is not a Transfer: it
- *       throws, and nothing is kept;
- *   <li>{@code checkBeforeLocking}: the one check that needs no lock;
+ *       throws, and nothing is kept. These and the amount check fail fast, before any lock;
  *   <li>{@code lock}: the Ledger Accounts the Transfer reads and moves, so nothing else changes
  *       them until it commits;
- *   <li>{@code checkUnderLocks}: every other check, on facts read under those locks;
+ *   <li>{@code checkUnderLocks}: every business check, on facts read under those locks;
  *   <li>{@code decline} or {@code complete}: record the outcome and append its event.
  * </ol>
  *
@@ -68,11 +69,11 @@ public class SendTransfer {
     /** The span attribute holding the Transfer's ID. */
     public static final String TRANSFER_ID_ATTRIBUTE = "flowpay.transfer.id";
 
-    private final WalletRepository wallets;
-    private final LimitTierRepository limitTiers;
+    private final FindWallet findWallet;
+    private final FindLimitTier findLimitTier;
     private final WindowTotals windowTotals;
     private final BalanceCapReservations reservations;
-    private final Ledger ledger;
+    private final PostToLedger ledger;
     private final TransferRepository transfers;
     private final Outbox outbox;
     private final SpanAttributes spanAttributes;
@@ -109,11 +110,6 @@ public class SendTransfer {
         requirePositive(amount);
         Parties parties = findParties(customerId, recipientHandle);
 
-        Optional<TransferDecline> tooLarge = checkBeforeLocking(parties, amount);
-        if (tooLarge.isPresent()) {
-            return decline(parties, amount, note, tooLarge.get(), Timestamps.now(clock));
-        }
-
         LockedAccounts accounts = lock(parties, amount);
         Instant now = Timestamps.now(clock);
 
@@ -134,46 +130,26 @@ public class SendTransfer {
 
     /** The sender by the caller, the recipient by the Handle; never the same Wallet. */
     private Parties findParties(UUID customerId, Handle recipientHandle) {
-        Wallet sender =
-                wallets.findByCustomer(customerId).orElseThrow(WalletNotProvisionedException::new);
+        Wallet sender = findWallet.provisionedFor(customerId);
         Wallet recipient =
-                wallets.findByCurrentHandle(recipientHandle)
+                findWallet
+                        .byCurrentHandle(recipientHandle)
                         .orElseThrow(HandleNotFoundException::new);
         if (recipient.id().equals(sender.id())) {
             throw new SelfTransferException();
         }
-        LimitTier senderTier = limitTiers.get(sender.limitTier());
-        LimitTier recipientTier = recipientTier(sender, senderTier, recipient);
+        LimitTier senderTier = findLimitTier.named(sender.limitTier());
+        LimitTier recipientTier = findLimitTier.named(recipient.limitTier());
         return new Parties(sender, senderTier, recipient, recipientTier);
     }
 
-    /** One read when both Wallets share a tier, as every Wallet does in M2. */
-    private LimitTier recipientTier(Wallet sender, LimitTier senderTier, Wallet recipient) {
-        return recipient.limitTier().equals(sender.limitTier())
-                ? senderTier
-                : limitTiers.get(recipient.limitTier());
-    }
-
-    // ---- 2. The check that needs no lock ----
-
-    /**
-     * Declines above the sender's Transfer Maximum, which depends only on the amount and the tier.
-     *
-     * <p>No lock is taken on this path, so its instant is not ordered against the sender's locked
-     * Transfers. It never counts towards a Limit (it is Declined); only the sender's own Activity
-     * could list it a moment out of commit order.
-     */
-    private static Optional<TransferDecline> checkBeforeLocking(Parties parties, Money amount) {
-        return TransferChecks.beforeLocks(amount, parties.senderTier());
-    }
-
-    // ---- 3. Lock ----
+    // ---- 2. Lock ----
 
     /**
      * Locks the sender's Main Balance and every one of the recipient's Customer Ledger Accounts, in
      * one call, in ascending id order (ADR-0006), so two Transfers between the same Wallets in
-     * opposite directions queue instead of deadlocking. Checks they all hold the Transfer's
-     * currency.
+     * opposite directions queue instead of deadlocking. The lock refuses an account in another
+     * currency than the Transfer's.
      *
      * <p>Both Main Balance ids are read before the locks: a Ledger Account's id never changes and
      * the account is never deleted, so they cannot go stale. The recipient's is among the accounts
@@ -191,12 +167,12 @@ public class SendTransfer {
         UUID senderAccountId = ledger.mainBalanceId(parties.sender().id());
         UUID recipientAccountId = ledger.mainBalanceId(parties.recipient().id());
         LockedLedgerAccounts locked =
-                ledger.lockWithWholeWallet(parties.recipient().id(), List.of(senderAccountId));
-        locked.requireCurrency(amount.currency());
+                ledger.lockWithWholeWallet(
+                        parties.recipient().id(), List.of(senderAccountId), amount.currency());
         return new LockedAccounts(senderAccountId, recipientAccountId, locked);
     }
 
-    // ---- 4. The checks under the locks ----
+    // ---- 3. The checks under the locks ----
 
     /**
      * Every sender-side check before any recipient-side one, on facts read under the locks. The
@@ -216,7 +192,7 @@ public class SendTransfer {
             Parties parties, LockedAccounts accounts, Instant now) {
         UUID walletId = parties.sender().id();
         LimitTier tier = parties.senderTier();
-        WalletStatus status = wallets.statusOf(walletId);
+        WalletStatus status = findWallet.statusOf(walletId);
         Money mainBalance = accounts.senderBalance();
         Money outflowUsed = windowTotals.outflow(walletId, tier, now);
         return new TransferChecks.SenderFacts(status, mainBalance, outflowUsed, tier);
@@ -226,14 +202,14 @@ public class SendTransfer {
             Parties parties, LockedAccounts accounts, Money amount, Instant now) {
         UUID walletId = parties.recipient().id();
         LimitTier tier = parties.recipientTier();
-        WalletStatus status = wallets.statusOf(walletId);
+        WalletStatus status = findWallet.statusOf(walletId);
         Money inflowUsed = windowTotals.inflow(walletId, tier, now);
-        Money held = accounts.locked().heldBy(walletId, amount.currency());
+        Money held = accounts.locked().heldBy(walletId);
         Money reserved = reservations.reservedFor(walletId, amount.currency());
         return new TransferChecks.RecipientFacts(status, inflowUsed, held, reserved, tier);
     }
 
-    // ---- 5. Record the outcome ----
+    // ---- 4. Record the outcome ----
 
     /** Records the Declined Transfer and appends its event; nothing moves. */
     private Declined decline(
@@ -245,10 +221,11 @@ public class SendTransfer {
         Transfer transfer =
                 Transfer.declined(
                         parties.sender(), parties.recipient(), amount, note, decline, now);
-        transfers.insert(transfer);
-        spanAttributes.put(TRANSFER_ID_ATTRIBUTE, transfer.id());
         Declined declined = new Declined(transfer);
-        outbox.append(TransferEvents.declined(transfer, parties.sender(), declined.decline()));
+        record(
+                parties,
+                transfer,
+                TransferEvents.declined(transfer, parties.sender(), declined.decline()));
         // The precise reason, for operations; the sender is only ever told the shown one.
         log.info(
                 "Transfer {} from Wallet {} to Wallet {} declined: {}",
@@ -273,9 +250,10 @@ public class SendTransfer {
         Transfer transfer =
                 Transfer.completed(
                         parties.sender(), parties.recipient(), amount, note, entry.id(), now);
-        transfers.insert(transfer);
-        spanAttributes.put(TRANSFER_ID_ATTRIBUTE, transfer.id());
-        outbox.append(TransferEvents.completed(transfer, parties.sender(), parties.recipient()));
+        record(
+                parties,
+                transfer,
+                TransferEvents.completed(transfer, parties.sender(), parties.recipient()));
         log.info(
                 "Transfer {} moved {} from Wallet {} to Wallet {}",
                 transfer.id(),
@@ -283,6 +261,13 @@ public class SendTransfer {
                 parties.sender().id(),
                 parties.recipient().id());
         return new Completed(transfer);
+    }
+
+    /** What both outcomes do: keep the Transfer, tag the span, append the event. */
+    private void record(Parties parties, Transfer transfer, OutboxEvent event) {
+        transfers.insert(transfer, parties.sender().customerId(), parties.recipient().customerId());
+        spanAttributes.put(TRANSFER_ID_ATTRIBUTE, transfer.id());
+        outbox.append(event);
     }
 
     // ---- What the steps pass along ----

@@ -1,6 +1,6 @@
 package io.github.technoflask.flowpay.wallet.funding.usecase;
 
-import static io.github.technoflask.flowpay.wallet.TestBarriers.runAtOnce;
+import static io.github.technoflask.flowpay.platform.testing.TestBarriers.runAtOnce;
 import static io.github.technoflask.flowpay.wallet.TestMoney.inr;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -10,16 +10,17 @@ import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.TestFundings;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingDeclineReason;
 import io.github.technoflask.flowpay.wallet.funding.domain.FundingStatus;
 import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.funding.usecase.exception.FundingMismatchException;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.WalletNotProvisionedException;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -52,7 +53,7 @@ class OpenFundingTest {
     @Autowired private OpenFunding openFunding;
     @Autowired private TestFundings testFundings;
     @Autowired private FundingRepository fundings;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
 

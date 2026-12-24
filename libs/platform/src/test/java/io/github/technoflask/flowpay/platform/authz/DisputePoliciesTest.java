@@ -17,6 +17,8 @@ class DisputePoliciesTest {
         "ops,          ALLOW,",
         "customer;ops, ALLOW,",
         "customer,     FORBID, PAYMENT_OPS_ONLY",
+        // admin sits beside ops, not above it: it takes no money action.
+        "admin,        FORBID, PAYMENT_OPS_ONLY",
         "'',           FORBID, PAYMENT_OPS_ONLY",
     })
     void opsOnly(String roles, String outcome, String reason) {

@@ -1,0 +1,24 @@
+meta {
+  name: Settle as Customer A
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{paymentUrl}}/v1/ops/top-ups/{{paidTopUpId}}/manual-settlement
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "reference": "UTR-BRUNO-001"
+  }
+}
+
+tests {
+  test("403 PAYMENT_OPS_ONLY", function () {
+    expect(res.status).to.equal(403);
+    expect(res.body.code).to.equal("PAYMENT_OPS_ONLY");
+  });
+}

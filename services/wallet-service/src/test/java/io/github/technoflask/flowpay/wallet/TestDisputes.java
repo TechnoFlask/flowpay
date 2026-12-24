@@ -3,12 +3,12 @@ package io.github.technoflask.flowpay.wallet;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.LedgerAccount.LEDGER_ACCOUNT;
 import static io.github.technoflask.flowpay.wallet.jooq.tables.Outbox.OUTBOX;
 
-import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
+import io.github.technoflask.flowpay.wallet.ledger.protocol.PostToLedger;
+import io.github.technoflask.flowpay.wallet.ledger.protocol.ReadLedger;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -29,7 +29,8 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 public class TestDisputes {
 
-    private final Ledger ledger;
+    private final PostToLedger ledger;
+    private final ReadLedger readLedger;
     private final DSLContext dsl;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
@@ -49,16 +50,13 @@ public class TestDisputes {
         return dsl.select(LEDGER_ACCOUNT.ID)
                 .from(LEDGER_ACCOUNT)
                 .where(LEDGER_ACCOUNT.WALLET_ID.eq(walletId))
-                .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.DISPUTED.name()))
+                .and(LEDGER_ACCOUNT.KIND.eq(LedgerAccountKind.DISPUTED))
                 .fetchSingle(LEDGER_ACCOUNT.ID);
     }
 
     /** The Wallet's Disputed account balance, as committed. */
     public Money disputedBalance(UUID walletId) {
-        return dsl.select(LEDGER_ACCOUNT.BALANCE, LEDGER_ACCOUNT.CURRENCY)
-                .from(LEDGER_ACCOUNT)
-                .where(LEDGER_ACCOUNT.ID.eq(disputedAccountId(walletId)))
-                .fetchSingle(row -> new Money(row.value1(), Currency.valueOf(row.value2())));
+        return readLedger.disputedBalance(walletId);
     }
 
     /**
@@ -69,7 +67,8 @@ public class TestDisputes {
         UUID disputed = disputedAccountId(walletId);
         tx.executeWithoutResult(
                 status -> {
-                    LockedLedgerAccounts locked = ledger.lockWithWholeWallet(walletId, List.of());
+                    LockedLedgerAccounts locked =
+                            ledger.lockWithWholeWallet(walletId, List.of(), amount.currency());
                     UUID main = locked.mainBalanceOf(walletId).id();
                     ledger.post(
                             locked,

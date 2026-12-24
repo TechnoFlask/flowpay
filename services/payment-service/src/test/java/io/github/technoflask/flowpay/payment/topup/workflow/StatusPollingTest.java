@@ -23,17 +23,18 @@ class StatusPollingTest {
     }
 
     @Test
-    void theAlertIsDueOnTheTenthCheckOnly() {
+    void theAlertIsDueOnTheTenthCheckThenOnceADay() {
         StatusPolling polling = new StatusPolling();
         List<Integer> due = new ArrayList<>();
-        for (int check = 1; check <= 25; check++) {
+        for (int check = 1; check <= 60; check++) {
             if (polling.checked()) {
                 due.add(check);
             }
         }
 
-        assertThat(due).containsExactly(StatusPolling.CHECKS_BEFORE_ALERT);
-        assertThat(polling.checks()).isEqualTo(25);
+        // The checks are an hour apart by then, so 24 of them are a day.
+        assertThat(due).containsExactly(10, 34, 58);
+        assertThat(polling.checks()).isEqualTo(60);
         assertThat(polling.nextWait()).isEqualTo(Duration.ofHours(1));
     }
 }

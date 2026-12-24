@@ -1,18 +1,21 @@
 package io.github.technoflask.flowpay.wallet.dispute.usecase;
 
+import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHold;
 import io.github.technoflask.flowpay.wallet.dispute.domain.DisputeHoldStatus;
+import io.github.technoflask.flowpay.wallet.dispute.outbox.DisputeHoldEvents;
 import io.github.technoflask.flowpay.wallet.dispute.persistence.DisputeHoldRepository;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldConflictException;
+import io.github.technoflask.flowpay.wallet.dispute.usecase.exception.DisputeHoldNotFoundException;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
-import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
+import io.github.technoflask.flowpay.wallet.funding.protocol.FindFunding;
 import io.github.technoflask.flowpay.wallet.ledger.domain.JournalEntry;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
-import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
-import io.github.technoflask.flowpay.wallet.wallet.persistence.WalletRepository;
+import io.github.technoflask.flowpay.wallet.ledger.protocol.PostToLedger;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.FindWallet;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -50,9 +53,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class ResolveDisputeHold {
 
     private final DisputeHoldRepository holds;
-    private final Ledger ledger;
-    private final FundingRepository fundings;
-    private final WalletRepository wallets;
+    private final PostToLedger ledger;
+    private final FindFunding findFunding;
+    private final FindWallet findWallet;
     private final Outbox outbox;
     private final Clock clock;
 
@@ -82,14 +85,16 @@ public class ResolveDisputeHold {
         DisputeHold found =
                 holds.find(disputeId)
                         .orElseThrow(() -> new DisputeHoldNotFoundException(disputeId));
+        Currency currency = found.heldAmount().currency();
         UUID clearing =
                 outcome == DisputeHoldStatus.FORFEITED && found.holdsMoney()
-                        ? ledger.systemAccountId(
-                                LedgerAccountKind.FUNDING_CLEARING, found.heldAmount().currency())
+                        ? ledger.systemAccountId(LedgerAccountKind.FUNDING_CLEARING, currency)
                         : null;
         LockedLedgerAccounts locked =
                 ledger.lockWithWholeWallet(
-                        found.walletId(), clearing == null ? List.of() : List.of(clearing));
+                        found.walletId(),
+                        clearing == null ? List.of() : List.of(clearing),
+                        currency);
         DisputeHold hold =
                 holds.find(disputeId)
                         .orElseThrow(
@@ -116,7 +121,8 @@ public class ResolveDisputeHold {
         }
         if (resolved.holdsMoney()) {
             outbox.append(
-                    DisputeHoldEvents.resolved(resolved, fundingOf(resolved), walletOf(resolved)));
+                    DisputeHoldEvents.resolved(
+                            resolved, fundingOf(resolved), findWallet.byId(resolved.walletId())));
         }
         log.info(
                 "Dispute hold {} {}: {} from Wallet {}",
@@ -129,19 +135,12 @@ public class ResolveDisputeHold {
 
     /** The disputed top-up's Funding, which the hold's foreign key guarantees. */
     private Funding fundingOf(DisputeHold hold) {
-        return fundings.find(hold.fundingId())
+        return findFunding
+                .byId(hold.fundingId())
                 .orElseThrow(
                         () ->
                                 new IllegalStateException(
                                         "Dispute hold " + hold.disputeId() + " has no Funding"));
-    }
-
-    private Wallet walletOf(DisputeHold hold) {
-        return wallets.find(hold.walletId())
-                .orElseThrow(
-                        () ->
-                                new IllegalStateException(
-                                        "Dispute hold " + hold.disputeId() + " has no Wallet"));
     }
 
     /**
@@ -151,7 +150,6 @@ public class ResolveDisputeHold {
      */
     private UUID moveOut(
             DisputeHold hold, LockedLedgerAccounts locked, @Nullable UUID clearing, Instant now) {
-        locked.requireCurrency(hold.heldAmount().currency());
         UUID from = locked.disputedOf(hold.walletId()).id();
         UUID to = clearing != null ? clearing : locked.mainBalanceOf(hold.walletId()).id();
         JournalEntry entry = JournalEntry.move(hold.heldAmount(), from, to, now);

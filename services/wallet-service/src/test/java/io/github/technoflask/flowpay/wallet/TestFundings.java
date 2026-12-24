@@ -4,11 +4,11 @@ import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.ids.UuidV7;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.github.technoflask.flowpay.wallet.funding.domain.Funding;
-import io.github.technoflask.flowpay.wallet.funding.persistence.FundingRepository;
+import io.github.technoflask.flowpay.wallet.funding.protocol.FundingLimitTotals;
 import io.github.technoflask.flowpay.wallet.funding.usecase.FundWallet;
 import io.github.technoflask.flowpay.wallet.funding.usecase.OpenFunding;
 import io.github.technoflask.flowpay.wallet.limit.domain.LimitTier;
-import io.github.technoflask.flowpay.wallet.limit.persistence.LimitTierRepository;
+import io.github.technoflask.flowpay.wallet.limit.protocol.FindLimitTier;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.time.Clock;
@@ -32,8 +32,8 @@ public class TestFundings {
     private final TransactionTemplate tx;
     private final OpenFunding openFunding;
     private final FundWallet fundWallet;
-    private final FundingRepository fundings;
-    private final LimitTierRepository limitTiers;
+    private final FundingLimitTotals fundingTotals;
+    private final FindLimitTier limitTiers;
     private final Clock clock;
 
     /** A new Wallet funded with this amount (see {@link #fund}). */
@@ -50,14 +50,12 @@ public class TestFundings {
      * nothing. Only the Balance Cap still applies.
      */
     public void fund(Wallet wallet, String amount) {
-        LimitTier tier = limitTiers.get(wallet.limitTier());
+        LimitTier tier = limitTiers.named(wallet.limitTier());
         Money left = TestMoney.inr(amount);
         while (left.isPositive()) {
             Money next = min(left, tier.fundingMaximum());
-            Money inWindow =
-                    fundings.pendingOrCompletedSince(
-                            wallet.id(), tier.windowStart(Timestamps.now(clock)), next.currency());
-            if (LimitTier.wouldExceed(inWindow, next, tier.fundingLimit())) {
+            Money inWindow = fundingTotals.funded(wallet.id(), tier, Timestamps.now(clock));
+            if (inWindow.plus(next).exceeds(tier.fundingLimit())) {
                 TestWallets.ageFundings(wallet.id(), tier.limitWindow().plus(PAST_THE_WINDOW));
             }
             topUp(wallet, next);

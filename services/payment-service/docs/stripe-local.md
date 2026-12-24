@@ -13,6 +13,9 @@ In the Stripe dashboard, switch to **Test mode**, then **Developers → API keys
   secret variable `stripePublishableKey` (Environment settings; secret variables stay out of the
   repo). The 3-D Secure page asks for it.
 
+Bruno's **Admin → A dispute reaches the counts** also answers a dispute, the merchant's call, so it
+needs the secret key too: the `local` environment's secret variable `stripeSecretKey`.
+
 ## 2. Forward webhooks
 
 Install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and log in once (`stripe login`).
@@ -59,6 +62,11 @@ publishable key and the `client_secret`, using Stripe's test PaymentMethods:
 |---|---|
 | `pm_card_visa` | Succeeds. FlowPay leaves 3-D Secure to Stripe (`automatic`), and this card needs none |
 | `pm_card_visa_chargeDeclined` | Declined (`card_declined`); the PaymentIntent stays open for another card |
+| `pm_card_createDispute` | Succeeds, then is disputed as fraudulent (`charge.dispute.created`, `needs_response`) |
+
+**Admin** (M4) then checks that money reaches the admin summary: its disputed payment is closed by
+updating the dispute with the evidence text `winning_evidence` (`losing_evidence` would lose it),
+which in test mode closes it as won. That needs the dispute endpoint's `stripe listen` as well.
 
 ## 5. 3-D Secure, by hand
 

@@ -1,8 +1,8 @@
 package io.github.technoflask.flowpay.payment.dispute.workflow;
 
+import io.github.technoflask.flowpay.payment.shared.workflow.ActivityFailures;
 import io.github.technoflask.flowpay.platform.Alerts;
 import io.temporal.failure.ActivityFailure;
-import io.temporal.failure.ApplicationFailure;
 import io.temporal.workflow.Workflow;
 import java.time.Duration;
 import java.util.Objects;
@@ -101,7 +101,7 @@ final class MoneyStepAttention {
                         + " /v1/ops/disputes/{}/money-step-skip",
                 disputeId,
                 step,
-                describe(broken),
+                ActivityFailures.describe(broken),
                 disputeId,
                 disputeId);
         int reminders = 0;
@@ -113,19 +113,13 @@ final class MoneyStepAttention {
                     disputeId,
                     step,
                     REMINDER.multipliedBy(reminders).toHours(),
-                    describe(broken));
+                    ActivityFailures.describe(broken));
         }
         holding = false;
         Decision taken = Objects.requireNonNull(decided);
         decided = null;
         taken.taken = true;
         return taken.choice;
-    }
-
-    private static String describe(ActivityFailure failure) {
-        return failure.getCause() instanceof ApplicationFailure cause
-                ? cause.getType() + ": " + cause.getOriginalMessage()
-                : String.valueOf(failure.getCause());
     }
 
     /** One decision; {@code taken} once the workflow has acted on it. */

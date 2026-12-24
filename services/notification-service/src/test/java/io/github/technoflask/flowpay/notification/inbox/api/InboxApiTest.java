@@ -7,6 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import io.github.technoflask.flowpay.notification.inbox.Events;
 import io.github.technoflask.flowpay.notification.inbox.ServiceTest;
 import io.github.technoflask.flowpay.notification.inbox.domain.NewNotification;
+import io.github.technoflask.flowpay.notification.inbox.domain.NotificationType;
 import io.github.technoflask.flowpay.notification.inbox.persistence.NotificationRepository;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -48,6 +49,20 @@ class InboxApiTest extends ServiceTest {
                 .asArray()
                 .containsExactly(second.toString(), first.toString());
         assertThat(inbox).bodyJson().extractingPath("$.nextCursor").isNull();
+    }
+
+    /** Arrival order: a replayed event's Notification is on top, with its old time. */
+    @Test
+    void aLateNotificationOfAnOldEventIsStillOnTop() {
+        UUID customer = UUID.randomUUID();
+        UUID recent = notify(customer);
+        UUID late = notify(customer, Events.now().minusDays(3));
+
+        assertThat(list(customer, ""))
+                .bodyJson()
+                .extractingPath("$.items[*].id")
+                .asArray()
+                .containsExactly(late.toString(), recent.toString());
     }
 
     @Test
@@ -182,9 +197,15 @@ class InboxApiTest extends ServiceTest {
     }
 
     private UUID notify(UUID customer) {
+        return notify(customer, Events.now());
+    }
+
+    private UUID notify(UUID customer, OffsetDateTime occurredAt) {
         UUID event = UUID.randomUUID();
-        assertThat(notifications.insert(NewNotification.kycVerified(event, Events.now(), customer)))
-                .isTrue();
+        NewNotification notification =
+                new NewNotification(
+                        customer, event, NotificationType.KYC_VERIFIED, "body", occurredAt);
+        assertThat(notifications.insert(notification)).isTrue();
         return dsl.select(NOTIFICATION.ID)
                 .from(NOTIFICATION)
                 .where(NOTIFICATION.SOURCE_EVENT_ID.eq(event))

@@ -13,10 +13,10 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.wallet.TestFundings;
+import io.github.technoflask.flowpay.wallet.TestLedger;
 import io.github.technoflask.flowpay.wallet.TestWallets;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.TransferRecord;
-import io.github.technoflask.flowpay.wallet.ledger.usecase.Ledger;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferDeclineReason;
@@ -27,8 +27,8 @@ import io.github.technoflask.flowpay.wallet.transfer.usecase.exception.SelfTrans
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
+import io.github.technoflask.flowpay.wallet.wallet.protocol.WalletNotProvisionedException;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
-import io.github.technoflask.flowpay.wallet.wallet.usecase.exception.WalletNotProvisionedException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -59,7 +59,7 @@ class SendTransferTest {
 
     @Autowired private SendTransfer sendTransfer;
     @Autowired private TestFundings testFundings;
-    @Autowired private Ledger ledger;
+    @Autowired private TestLedger ledger;
     @Autowired private ProvisionWallet provision;
     @Autowired private TransactionTemplate tx;
     @Autowired private DSLContext dsl;
@@ -89,12 +89,14 @@ class SendTransferTest {
         assertThat(ledger.mainBalance(ravi.id())).isEqualTo(inr("120.50"));
 
         TransferRecord row = dsl.fetchSingle(TRANSFER, TRANSFER.ID.eq(transfer.id()));
-        assertThat(row.getStatus()).isEqualTo("COMPLETED");
+        assertThat(row.getStatus()).isEqualTo(TransferStatus.COMPLETED);
         assertThat(row.getAmount()).isEqualByComparingTo("120.50");
         assertThat(row.getNote()).isEqualTo("dinner");
         assertThat(row.getDeclineReason()).isNull();
         assertThat(row.getJournalEntryId()).isEqualTo(transfer.journalEntryId());
-        assertThat(row.getCreatedAt().toInstant()).isEqualTo(transfer.createdAt());
+        assertThat(row.getCreatedAt()).isEqualTo(transfer.createdAt());
+        assertThat(row.getSenderCustomerId()).isEqualTo(asha.customerId());
+        assertThat(row.getRecipientCustomerId()).isEqualTo(ravi.customerId());
 
         UUID ashaMain = ledger.mainBalanceId(asha.id());
         UUID raviMain = ledger.mainBalanceId(ravi.id());
@@ -147,7 +149,7 @@ class SendTransferTest {
         assertThat(ledger.mainBalance(ravi.id())).isEqualTo(inr("0"));
 
         TransferRecord row = dsl.fetchSingle(TRANSFER, TRANSFER.ID.eq(result.transfer().id()));
-        assertThat(row.getStatus()).isEqualTo("DECLINED");
+        assertThat(row.getStatus()).isEqualTo(TransferStatus.DECLINED);
         assertThat(row.getJournalEntryId()).isNull();
         assertThat(row.getLimitValue()).isNull();
     }

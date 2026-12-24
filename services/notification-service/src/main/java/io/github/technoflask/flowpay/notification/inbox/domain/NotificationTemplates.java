@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One text-block template per event type. A body is rendered once, when its event is processed, and
@@ -17,7 +18,7 @@ import java.util.Locale;
  * one who did (a stolen card's owner disputes; the Wallet is the thief's). They name the top-up by
  * its amount and date, so an honest Customer can tell which payment it was.
  */
-final class NotificationTemplates {
+public final class NotificationTemplates {
 
     // A closing """ on the text's own line would add a trailing newline.
     private static final String KYC_VERIFIED =
@@ -74,19 +75,19 @@ final class NotificationTemplates {
 
     private NotificationTemplates() {}
 
-    static String kycVerified() {
+    public static String kycVerified() {
         return KYC_VERIFIED;
     }
 
-    static String kycRejected() {
+    public static String kycRejected() {
         return KYC_REJECTED;
     }
 
-    static String walletProvisioned(String handle) {
+    public static String walletProvisioned(String handle) {
         return WALLET_PROVISIONED.formatted(handle);
     }
 
-    static String fundingCompleted(Amount amount) {
+    public static String fundingCompleted(Amount amount) {
         return FUNDING_COMPLETED.formatted(amount.display());
     }
 
@@ -94,7 +95,7 @@ final class NotificationTemplates {
      * @param reason the owner-facing reason from {@code FundingDeclined}; one this version does not
      *     know gets the message without a reason, so a new reason never breaks the consumer
      */
-    static String fundingDeclined(Amount amount, String reason) {
+    public static String fundingDeclined(Amount amount, @Nullable String reason) {
         String because =
                 switch (reason) {
                     case "WALLET_NOT_OPEN" -> ": your Wallet is not open.";
@@ -105,11 +106,13 @@ final class NotificationTemplates {
         return FUNDING_DECLINED.formatted(amount.display(), because);
     }
 
-    static String transferSent(Amount amount, String recipientHandle, String note) {
+    public static String transferSent(
+            Amount amount, String recipientHandle, @Nullable String note) {
         return TRANSFER_SENT.formatted(amount.display(), recipientHandle, noteSuffix(note));
     }
 
-    static String transferReceived(Amount amount, String senderHandle, String note) {
+    public static String transferReceived(
+            Amount amount, String senderHandle, @Nullable String note) {
         return TRANSFER_RECEIVED.formatted(senderHandle, amount.display(), noteSuffix(note));
     }
 
@@ -117,7 +120,8 @@ final class NotificationTemplates {
      * @param reason the sender-facing reason from {@code TransferDeclined}, never a precise
      *     recipient-side one; one this version does not know gets the message without a reason
      */
-    static String transferDeclined(Amount amount, String recipientHandle, String reason) {
+    public static String transferDeclined(
+            Amount amount, String recipientHandle, @Nullable String reason) {
         String because =
                 switch (reason) {
                     case "WALLET_INSUFFICIENT_MAIN_BALANCE" ->
@@ -133,22 +137,22 @@ final class NotificationTemplates {
         return TRANSFER_DECLINED.formatted(amount.display(), recipientHandle, because);
     }
 
-    static String disputeHoldPlaced(Amount held, Amount topUp, Instant topUpOpenedAt) {
+    public static String disputeHoldPlaced(Amount held, Amount topUp, Instant topUpOpenedAt) {
         return DISPUTE_HOLD_PLACED.formatted(
                 topUp.display(), TOP_UP_DATE.format(topUpOpenedAt), held.display());
     }
 
-    static String disputeHoldReleased(Amount held, Amount topUp, Instant topUpOpenedAt) {
+    public static String disputeHoldReleased(Amount held, Amount topUp, Instant topUpOpenedAt) {
         return DISPUTE_HOLD_RELEASED.formatted(
                 topUp.display(), TOP_UP_DATE.format(topUpOpenedAt), held.display());
     }
 
-    static String disputeHoldForfeited(Amount held, Amount topUp, Instant topUpOpenedAt) {
+    public static String disputeHoldForfeited(Amount held, Amount topUp, Instant topUpOpenedAt) {
         return DISPUTE_HOLD_FORFEITED.formatted(
                 topUp.display(), TOP_UP_DATE.format(topUpOpenedAt), held.display());
     }
 
-    private static String noteSuffix(String note) {
+    private static String noteSuffix(@Nullable String note) {
         return note == null || note.isBlank() ? "" : " Note: \"" + note + "\"";
     }
 }

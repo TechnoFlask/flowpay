@@ -16,7 +16,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @param idempotencyKey the client's key for the request that created it (S-19.2)
  * @param walletDeclineReason wallet-service's decline code whenever the Wallet said no: REFUSED
- *     before the charge, or a refund state after it (S-21.2); else null
+ *     before the charge, or a refund state after it, where it may also be our own {@code
+ *     PAYMENT_FUNDING_FAILED} (funding the Wallet broke); else null
  * @param paymentIntentId Stripe's {@code pi_…} from AWAITING_PAYMENT on; else null
  * @param refundId Stripe's {@code re_…} once the refund has an outcome; else null
  */

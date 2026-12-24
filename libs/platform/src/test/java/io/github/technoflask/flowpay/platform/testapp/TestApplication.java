@@ -1,10 +1,12 @@
 package io.github.technoflask.flowpay.platform.testapp;
 
 import io.github.technoflask.flowpay.platform.CurrentCustomerId;
+import io.github.technoflask.flowpay.platform.authz.Admin;
 import io.github.technoflask.flowpay.platform.authz.Decision;
 import io.github.technoflask.flowpay.platform.authz.Ops;
-import io.github.technoflask.flowpay.platform.authz.OpsGate;
 import io.github.technoflask.flowpay.platform.authz.PolicyDeniedException;
+import io.github.technoflask.flowpay.platform.authz.StaffGate;
+import io.github.technoflask.flowpay.platform.authz.StaffRole;
 import io.github.technoflask.flowpay.platform.constraints.ConstraintCategory;
 import io.github.technoflask.flowpay.platform.constraints.ConstraintRegistry;
 import jakarta.validation.Valid;
@@ -25,10 +27,10 @@ import org.springframework.web.bind.annotation.RestController;
 @SpringBootApplication
 public class TestApplication {
 
-    /** As a service with ops endpoints declares it. */
+    /** As a service with ops endpoints declares it. No admin gate: admin paths get the default. */
     @Bean
-    OpsGate opsGate() {
-        return new OpsGate("TEST_OPS_ONLY");
+    StaffGate opsGate() {
+        return new StaffGate(StaffRole.OPS, "TEST_OPS_ONLY");
     }
 
     @RestController
@@ -54,6 +56,12 @@ public class TestApplication {
         /** An ops endpoint whose use case forgot its policy check: only the edge guards it. */
         @GetMapping(Ops.PATH_PREFIX + "/test/unchecked")
         String opsUnchecked() {
+            return "reached";
+        }
+
+        /** An admin endpoint in a service that declared no admin gate: only the edge guards it. */
+        @GetMapping(Admin.PATH_PREFIX + "/test/unchecked")
+        String adminUnchecked() {
             return "reached";
         }
 

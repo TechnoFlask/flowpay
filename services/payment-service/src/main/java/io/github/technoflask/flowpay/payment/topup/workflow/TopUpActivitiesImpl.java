@@ -1,5 +1,6 @@
 package io.github.technoflask.flowpay.payment.topup.workflow;
 
+import io.github.technoflask.flowpay.payment.topup.domain.ManualSettlement;
 import io.github.technoflask.flowpay.payment.topup.usecase.AdvanceTopUp;
 import io.github.technoflask.flowpay.payment.topup.usecase.TopUpNotFoundException;
 import io.github.technoflask.flowpay.payment.topup.usecase.TopUpStateConflictException;
@@ -88,8 +89,8 @@ public class TopUpActivitiesImpl implements TopUpActivities {
     }
 
     @Override
-    public void refundedManually(UUID topUpId) {
-        guarded(() -> advance.refundedManually(topUpId));
+    public void refundedManually(UUID topUpId, ManualSettlement settlement) {
+        guarded(() -> advance.refundedManually(topUpId, settlement));
     }
 
     private static void guarded(Runnable move) {

@@ -1,0 +1,27 @@
+meta {
+  name: Days not a number
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{reportingUrl}}/v1/admin/summary?days=seven
+  body: none
+  auth: inherit
+}
+
+params:query {
+  days: seven
+}
+
+docs {
+  A value that can't be read as a whole number is a malformed request (400), not a number out of
+  range (422). An empty `days=` is no value at all, so it is the default, 7.
+}
+
+tests {
+  test("400 problem", function () {
+    expect(res.status).to.equal(400);
+    expect(res.headers["content-type"]).to.include("application/problem+json");
+  });
+}

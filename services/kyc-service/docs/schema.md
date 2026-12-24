@@ -1,4 +1,4 @@
-# KYC: M1 schema
+# KYC schema
 
 Designed in the #6 schema session (2026-11-05) from [m1-features.md](m1-features.md). The migration is [V1__kyc_application.sql](../src/main/resources/db/migration/V1__kyc_application.sql).
 

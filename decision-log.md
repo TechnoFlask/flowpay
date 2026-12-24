@@ -332,7 +332,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 ## S-9. Not decided yet ("what's next?" questions)
 
 - Service-to-service auth (client credentials or token relay), and the `aud` check (ADR-0009).
-- The API gateway's design (M4 since S-10.1).
+- ~~The API gateway's design (M4 since S-10.1).~~ Decided in S-40.
 - Avro/Protobuf and a schema registry (ADR-0002).
 - ~~payment-service sagas for top-up and payout (ADR-0001).~~ Top-up decided in S-16 (Temporal, ADR-0013); payout still open (S-16.1).
 - A circuit breaker on the Identity Registry.
@@ -1238,7 +1238,7 @@ Deferred (documented, not built): debt and collections (S-22.3), dispute fees, s
 Not tied to an issue: you asked, before #55's design, whether the `ops`-only operations were authorized properly. They were gated by the `ops` realm role inside each use case (ADR-0010), and nothing else.
 
 **S-23.1 Every `ops` endpoint lives under `/v1/ops/`, and the platform's filter chain refuses a caller without the `ops` realm role there, before any controller runs. The use case's policy keeps checking the same role. ADR-0010 amended.**
-- Why (you): the operation-level and resource-level checks should both exist; "separate the endpoints cleanly" for now. Claude: one path rule covers every future ops endpoint without anyone remembering to add it, so an ops use case that forgets its `enforce` call is still guarded; the policy still guards an endpoint mounted outside the prefix. The prefix also lets the M4 gateway keep ops traffic off the public route.
+- Why (you): the operation-level and resource-level checks should both exist; "separate the endpoints cleanly" for now. Claude: one path rule covers every future ops endpoint without anyone remembering to add it, so an ops use case that forgets its `enforce` call is still guarded; the policy still guards an endpoint mounted outside the prefix. ~~The prefix also lets the M4 gateway keep ops traffic off the public route.~~ (S-40.8: it goes through the public gateway, which checks the role too.)
 - Rejected: `@PreAuthorize` per endpoint now (Claude: an annotation can be forgotten unless an ArchUnit rule forces it; worth it only with per-operation permissions, S-23.3); a hand-written filter or `HandlerInterceptor` (you suggested one; Claude: Spring Security already is that filter chain, so a custom one reimplements it).
 - The edge's refusal is audited like a policy Deny (action `OPS_PATH`, reason, Customer ID): ADR-0010 audits every Deny.
 - Cost: four paths changed (nothing released, no clients), one `OpsGate` bean per service with ops endpoints.
@@ -1943,7 +1943,7 @@ Package by package: `api`, `crypto`, `domain`, `persistence`, `usecase`, `regist
 - **S-37.14** Contract records have no validation (`KycVerified{}`: NPE, retries, DLT).
 - **S-37.15** The duplicate-PAN race has no end-to-end test.
 
-**Where they go (2026-12-05, you, on Claude's suggestion):** S-37.8 with #71's design. S-37.9 to .12 to the deploy-readiness review before the gateway (production config, secrets, retention). S-37.14 is decided once for every service, in the wallet walkthrough (wallet and payment have the same contract records). S-37.13 and .15 are decided now, before the wallet walkthrough.
+**Where they go (2026-12-05, you, on Claude's suggestion):** S-37.8 with #71's design. S-37.9 to .12 to the deploy-readiness review before the gateway (production config, secrets, retention; moved after the gateway, S-40). S-37.14 is decided once for every service, in the wallet walkthrough (wallet and payment have the same contract records). S-37.13 and .15 are decided now, before the wallet walkthrough.
 
 **S-37.13 decided (you): `Pan.toString` shows nothing: `Pan[***]`.** A PAN is mostly predictable (the fourth letter is the holder type), and no use needs a partial value: kyc never logs one, and support has no screen. Rejected: keeping the last 5 (half the value), the last 4 (still a partial identifier, with no reader).
 
@@ -2398,6 +2398,85 @@ Applied to `topup.domain` (no new decision):
 - Who: you.
 
 **Walkthrough complete (2026-12-24).** `persistence` and the last workflow files brought no new decision. Not walked, by your choice: all of `dispute`, and the rest of `reconciliation`. **To build** on `m4/payment-walkthrough`, stacked on `m4/wallet-walkthrough`: S-30, S-39.1 to S-39.18, P-1 to P-3 and the "applied" items above.
+
+---
+
+## S-40. API gateway (2026-12-24)
+
+The last big piece before deploying. Not built yet; the steps are in `build/gateway-plan.md`.
+
+```
+Internet → Caddy (443) ─ /                     → Angular files
+                       ─ /api, login, webhooks → gateway → services
+                       ─ auth.<domain>         → Keycloak
+```
+
+**S-40.1 The gateway is Spring Cloud Gateway, one copy, routing by path to services found through Docker's internal DNS.** Every path is listed; an unlisted one is a 404.
+- Rejected: Eureka (on one server, Docker's DNS already resolves the names). Kong, Traefik and a bare Nginx were named as options and not pursued.
+- Variant (Claude): the servlet one (Server WebMVC), like our other services, and because its rate limiter doesn't need Redis.
+- Who: you (Spring Cloud Gateway, no Eureka), Claude (variant).
+- Src: [docs](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webmvc/filters/ratelimiter.html).
+
+**S-40.2 The gateway does routing, sessions, token checks, rate limits, timeouts and breakers, tracing and request logs. The test for each job: does it need to know what a Transfer or a Wallet is? If so, it stays in the service.**
+- Kept out: transfer limits (a domain rule, you); combining several services' answers (you: "gateway routes, not processing"); retries (you asked why it would. Claude: after a timeout it can't tell whether the money moved; the client or Temporal knows what is safe to repeat).
+- It never logs tokens, cookies or request bodies.
+- Interview: *"What belongs in an API gateway?"*
+
+**S-40.3 The browser gets only a random session id in an `HttpOnly` cookie; the gateway holds the tokens and adds `Authorization: Bearer` to each forwarded request (the "backend for frontend" pattern).** Services don't change and still check every token (S-6.1 stands).
+- Rejected: tokens in JavaScript or `localStorage` (a malicious script can steal them). The JWT itself in an `HttpOnly` cookie (your first idea, and a legitimate design): the refresh token would sit in the browser too, a copied JWT works until it expires, and we would write the cookie and refresh handling ourselves, while Spring already does this one.
+- Learned on the way: `HttpOnly` stops page scripts reading a cookie; it doesn't stop faking, since anyone can send any cookie with curl. A JWT's signature, or a session id too random to guess, stops faking.
+- Cost: cookies are sent automatically, so CSRF protection is needed (`SameSite` plus a CSRF token). A malicious script on our page can still send requests while it is open. The gateway now keeps state.
+- Who: agreed.
+- Interview: *"Where does a browser app keep its tokens?"*
+
+**S-40.4 Sessions, tokens and rate-limit counters live in the gateway's memory. No Redis.**
+- Why (you): nothing else uses Redis, and we don't do distributed caching, so it would be infrastructure for one feature. Your pick for the store: Caffeine.
+- Tokens are kept per session, not per user, so logging out on one device leaves the others alone (Claude). Everything expires, so memory doesn't grow.
+- Cost: a restart ends every session (Keycloak's own cookie often makes logging in again a redirect) and resets the counters. Only one gateway can run. A second copy is the point where Redis earns its place.
+- Interview: *"When would you add Redis?"*
+
+**S-40.5 The gateway verifies the token before it counts by Customer.** Reading the id from an unverified token would let an attacker use a new fake id per request, or spend someone else's limit.
+
+**S-40.6 Rate limits differ per endpoint, stricter on writes.** Over the limit is a 429.
+
+| Traffic | Counted by | Per minute |
+|---|---|---|
+| `POST /v1/transfers` | Customer | 10 |
+| `POST /v1/top-ups` | Customer | 5 |
+| Other writes | Customer | 30 |
+| Reads | Customer | 120 |
+| No session | IP address | 20 |
+| Stripe webhooks | IP address | 300 |
+
+- Why: writes cost more than reads (you). Transfers also answer S-12.8: each attempt can reveal whether a Handle exists, and a frozen account's attempts each write a row.
+- Webhooks by IP: a stranger's fakes use up only the stranger's limit. A real one refused with a 429 is sent again by Stripe, for up to three days in live mode.
+- The numbers are starting values, not measured (Claude).
+- Cost: people behind one shared address share the no-session limit.
+- Who: you (per endpoint, writes stricter), Claude (what to count by, numbers).
+
+**S-40.7 A timeout and a circuit breaker per service at the gateway; none added between services.** The timeout stops requests piling up behind a hung service; the breaker then answers 503 at once.
+- One breaker per service, so a broken payment-service doesn't block wallet. Only timeouts, failed connections and server errors count, never a 4xx: "insufficient balance" is a correct answer.
+- A 503 doesn't count (Claude, while writing this up): payment-service answers it quickly when only Temporal is down (S-39.17), and reads still work then.
+- A timeout means "unknown", not "failed": the client retries with the same idempotency key.
+- Why none between services (you): they talk through Kafka and Temporal, not direct calls. Checked in the code: the only direct calls go outside, to Stripe (Temporal retries them) and the Identity Registry (timeout and retry; its breaker stays open in S-9).
+- Who: agreed.
+
+**S-40.8 `/v1/ops` and `/v1/admin` go through the public gateway, which also checks the role. The service keeps its own check.** No session is a 401, a Customer a 403.
+- Amends S-23.1, which foresaw keeping ops traffic off the public route.
+- Rejected: private staff endpoints behind an SSH tunnel or VPN. Safer, but every staff member needs that access set up.
+- Left over: a stolen ops login. Two-factor login in Keycloak would cover it; still deferred (S-23.3).
+- Who: you (public, with limits and the role check), Claude (the second role check).
+
+**S-40.9 Two kinds of caller have no session cookie.** Stripe's two webhook paths skip login and CSRF, because payment-service checks the signature. Bruno sends a JWT in the `Authorization` header, which the gateway verifies; no CSRF check there, because a browser never adds that header by itself.
+- Who: Claude, you accepted.
+
+**S-40.10 Caddy stands in front on one VPS: HTTPS, the built Angular files on `/`, and everything for the API on to the gateway.** Only Caddy's ports are open to the internet.
+- Why (you): one container is web server, reverse proxy and TLS end. Claude: Caddy over Nginx, because it gets and renews certificates by itself. One address for frontend and API also means no CORS.
+- Keycloak needs a public address too, since the browser is sent to its login page: a subdomain, also through Caddy.
+- The gateway sees every request as coming from Caddy, so it reads the caller's address from `X-Forwarded-For`, trusted only when Caddy sent it.
+- Who: you (the setup), Claude (Caddy, Keycloak's address, the forwarded address).
+
+**Order changed:** the deploy-readiness review of S-37.9 to S-37.12 (production config, secrets, retention) moves from before the gateway to the deployment work, before anything goes live. It doesn't affect this design. Who: Claude, stated to you.
 
 ---
 
@@ -4007,3 +4086,5 @@ Verification so far:
 - 2026-12-24: payment batch (S-30, S-39) built, reviewed and pushed on `m4/payment-walkthrough` (cc3aabd): I-42, row 0.42. ADR-0013 amended.
 - 2026-12-24: every dead letter alerts: S-2.5 amended, I-4.7 added, built on `m4/payment-walkthrough`. Row 0.42 closed (stays as built).
 - 2026-12-24: #71 designed and built on `m4/payment-walkthrough`: S-2.7, I-4.8; ADR-0002 amended. S-37.8 (the registry down) stays open.
+- 2026-12-24: PR #73 merged to main (266e3e3): every walkthrough batch is in.
+- 2026-12-24: API gateway designed: S-40, with the steps in `build/gateway-plan.md`. S-23.1 amended; the deploy-readiness review moves after the gateway. Not built yet.

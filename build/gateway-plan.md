@@ -112,3 +112,8 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
   gateway, but nobody has run the collection through it yet. `stripe listen` still forwards straight
   to payment-service: move it with Caddy in step 6. Step 3 starts with a talk with the user (they
   asked for it), including the open proposal on where the tokens are kept.
+- 2026-12-24: step 3 built on `m5/gateway` (S-40.11 to S-40.14, I-43.12 to I-43.16), and tried on a
+  real Keycloak in a throwaway container. The local Keycloak must be recreated once to get the new
+  client: `docker compose -f infra/compose.yaml up -d --force-recreate keycloak`. For step 6: behind
+  Caddy the gateway needs the forwarded headers (its redirect address and the CSRF cookie's `Secure`
+  depend on them), and Caddy must also route `/oauth2`, `/login/oauth2` and `/logout`.

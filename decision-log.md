@@ -2404,7 +2404,7 @@ Applied to `topup.domain` (no new decision):
 
 ## S-40. API gateway (2026-12-24)
 
-The last big piece before deploying. Not built yet; the steps are in `build/gateway-plan.md`.
+The last big piece before deploying. Steps 1 to 3 of 6 are built (I-43); the steps are in `build/gateway-plan.md`.
 
 ```
 Internet → Caddy (443) ─ /                     → Angular files
@@ -2433,7 +2433,7 @@ Internet → Caddy (443) ─ /                     → Angular files
 **S-40.4 Sessions, tokens and rate-limit counters live in the gateway's memory. No Redis.**
 - Why (you): nothing else uses Redis, and we don't do distributed caching, so it would be infrastructure for one feature. Your pick for the store: Caffeine.
 - Tokens are kept per session, not per user, so logging out on one device leaves the others alone (Claude). Everything expires, so memory doesn't grow.
-- Cost: a restart ends every session (Keycloak's own cookie often makes logging in again a redirect) and resets the counters. Only one gateway can run. A second copy is the point where Redis earns its place.
+- Cost: a restart ends every session (~~Keycloak's own cookie often makes logging in again a redirect~~ the password is always asked again, S-40.11) and resets the counters. Only one gateway can run. A second copy is the point where Redis earns its place.
 - Amended 2026-12-24 (you, in the step 3 talk): the tokens sit in the HTTP session itself, next to who is logged in, through Spring Security's own session-backed store. Caffeine keeps only the rate-limit counters.
   - Why: work with Spring Security, not around it. One box means logout and expiry remove the tokens with the session, and the new session id at login needs no handling.
   - Rejected: a separate Caffeine cache keyed by session id (a second lifetime to keep in step, and a key that changes at login); Spring's default store (per user, so two devices overwrite each other, and never emptied).
@@ -2443,8 +2443,29 @@ Internet → Caddy (443) ─ /                     → Angular files
 - Why (you): it moves money, like a banking app, so 5 to 10 minutes idle, and 1 hour in total. 10 rather than 5 (Claude): a card payment may spend up to 5 minutes at the bank's page.
 - The total limit is what stops an active thief: with an idle limit alone, a stolen cookie that keeps being used never expires.
 - How: the servlet container's session timeout for idle; Keycloak's session maximum for the total, so the first refresh after the hour fails and ends our session (up to 5 minutes late, the access token's life). Keycloak's idle limit is about 15 minutes, since it sees the user only when a token is refreshed. The gateway always sends `prompt=login`; without it, Keycloak's cookie would let an expired user back in without a password.
-- To test while building: whether logging in again within the hour starts a new hour in Keycloak or continues the old one. If it continues, the gateway must keep the total itself.
+- ~~To test while building: whether logging in again within the hour starts a new hour in Keycloak or continues the old one. If it continues, the gateway must keep the total itself.~~ **Tested 2026-12-24 on Keycloak 26.8.1: it continues.** With the limit shortened to 24 s, a login repeated in the same browser after 14 s was cut off 10 s later. So the gateway keeps the hour itself (I-43.13), and Keycloak's maximum isn't set.
 - Interview: *"Your access token lives 5 minutes and the session 10. What happens at minute 6?"*
+
+**S-40.12 Logout ends all three: the gateway's session, the cookie, and Keycloak's session (step 3 talk, 2026-12-24).** The gateway asks Keycloak directly, with the refresh token.
+- Why all three (you): the gateway's session is the one that counts; the cookie is tidiness; Keycloak's makes the refresh token worthless.
+- Why directly (Claude, while building; differs from what the talk assumed): Spring's ready-made logout sends the browser to Keycloak with the ID token in the URL. No token should reach the browser, and our services would accept that one (S-40.14).
+- If Keycloak doesn't answer, the logout still succeeds here, and its session ends by itself after 15 unused minutes.
+- Cost: about 30 lines of our own instead of Spring's handler.
+- Limit: an access token already forwarded stays valid for its 5 minutes, but it never left our servers.
+- Who: you (all three), Claude (how).
+- Interview: *"What has to happen on logout?"*
+
+**S-40.13 CSRF: a `SameSite=Lax` cookie plus a token that must come back in a header (step 3 talk, 2026-12-24).** The gateway puts a random value in a cookie our JavaScript can read, `XSRF-TOKEN`; every write in a session must repeat it in `X-XSRF-TOKEN`.
+- Why it works: another site can make the browser send our cookies, but can't read them, so it can't fill in the header. Angular's HTTP client does it by itself.
+- Why not `Strict`: it isn't sent on the redirect back from Keycloak, so the login couldn't be matched to its start. `Lax` alone already stops most cross-site writes; the token covers the rest, such as a hostile page on a sibling subdomain.
+- Rejected: two session cookies, `Lax` for browsing and `Strict` for critical actions (you had heard of it). The token already covers those writes, and a second cookie is a second session state to keep right. What banks add for critical actions is step-up: asking for a PIN again, like UPI. That is a feature of its own, not planned.
+- Who: agreed.
+- Interview: *"Your session cookie is sent automatically. What stops evil.com from making a transfer?"*
+
+**S-40.14 Open: a service accepts Keycloak's ID token as if it were an access token.** Confirmed on the real Keycloak, 2026-12-24. Both are signed by the same realm with the same key, and we check neither the audience nor the token type (ADR-0009).
+- Not a hole today: the only clients are ours, and the browser never sees an ID token. It was there before the gateway.
+- To decide in the deploy-readiness review, with S-37.9 to S-37.12: check the audience, or refuse `typ: ID`.
+- Who: found by Claude.
 
 **S-40.5 The gateway verifies the token before it counts by Customer.** Reading the id from an unverified token would let an attacker use a new fake id per request, or spend someone else's limit.
 
@@ -4028,6 +4049,21 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 
 **I-43.11 Bruno calls the gateway for everything.** The five address variables stay, all set to the gateway's: they still say which service answers, and one can be pointed at a service directly when debugging. Rejected: one `apiUrl`, about 75 edits for the same requests.
 
+**I-43.12 Two filter chains, told apart by the `Authorization` header; one bean of access rules for both.** With the header: the platform's chain, no session, no CSRF. Without: the browser's chain, with login, session, CSRF and logout. Who may reach which path moved out of the platform's chain into `AccessRules`, which both apply.
+- Why: a second copy of the staff rules could drift. `Authorizer` now reads the caller from any verified login, not only a JWT, so a browser session's refusals are audited too.
+- Who: Claude.
+
+**I-43.13 `LongestLogin`, a small filter, ends a login an hour after the password.** It compares the ID token's `auth_time`, which survives refreshes, with the clock on every request, then does a full logout. Exact, where Keycloak's limit would have been up to 5 minutes late.
+- Rejected: ending Keycloak's old session at each new login (more calls, and a failed one brings the short hour back); the session's creation time (a session can exist before the password is entered).
+- Who: Claude; needed because of S-40.11's test.
+
+**I-43.14 Keycloak's addresses are written out in the gateway, not discovered at startup.** So the gateway starts, and serves Bruno, while Keycloak is down; and in Docker the browser and the gateway need different addresses for it. Cost: Keycloak's paths are in our code.
+
+**I-43.15 A failed refresh has two answers.** Keycloak refused → the login is over: session ended, 401. Keycloak didn't answer → 503 with `Retry-After`, and the session stays, so a short Keycloak outage logs nobody out. Calls to Keycloak time out (2 s to connect, 5 s to answer); Spring's default is no timeout.
+- Interview: *"Keycloak is down for a minute. What do logged-in users notice?"* Nothing while their access token is valid; after that a 503, and the same session works again when it's back.
+
+**I-43.16 The tests log in through a stand-in Keycloak that really checks the exchange** (client secret, PKCE verifier, each code used once), and a small test browser that keeps cookies. Then the packaged gateway ran against a real Keycloak in a throwaway container: login, roles, refresh, logout, both limits, CSRF. That run is what found the hour's problem; a stand-in only does what we believe Keycloak does.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -4139,3 +4175,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-24: PR #73 merged to main (266e3e3): every walkthrough batch is in.
 - 2026-12-24: API gateway designed: S-40, with the steps in `build/gateway-plan.md`. S-23.1 amended; the deploy-readiness review moves after the gateway. Not built yet.
 - 2026-12-24: gateway steps 1 (routing) and 2 (staff roles, Bruno through the gateway) built on `m5/gateway`: I-43, row 0.43. ADR-0015 added; ADR-0009, ADR-0010 and ADR-0012 amended.
+- 2026-12-24: gateway step 3 (browser login) built: S-40.12 to S-40.14, I-43.12 to I-43.16; S-40.11 amended after its test. ADR-0009 and ADR-0015 amended.

@@ -2357,6 +2357,16 @@ Earlier decisions, applied to `topup.usecase` (no new decision):
 - The service's `Clock` bean moves from `TopUpUseCaseConfiguration` to `payment.shared.ClockConfiguration`, as in kyc, wallet and reporting: reconciliation and disputes use it too.
 - `usecase` holds only use cases: `TopUpTracing` → `topup.tracing`; `TopUpProperties` and its `@Configuration` → the `topup` root, like reconciliation's.
 
+**S-39.17 `POST /v1/top-ups` with Temporal unreachable answers 503 `TEMPORARILY_UNAVAILABLE` with `Retry-After`, and the row stays CREATED.** The failure was unhandled, so the app got a generic 500, beside `PAYMENT_TOP_UP_FAILED`'s 500 that needs the opposite reaction (a new key). 503 means "same request, same key, later"; the detail says nothing was charged. A retry finds the row and starts the workflow, or joins it if it had started after all.
+- Shape (Claude): `startOrAttach` throws `TopUpSaga.UnavailableException` like the saga's other calls, and `TopUpExceptionHandler` answers it. Nobody retries → a CREATED row with nothing charged or held (S-19.3), or, if the workflow did start, the payment window cancels it and releases the Funding.
+- Alert: one alarm for "Temporal is unreachable", not one per request, and run outside Temporal, since the stuck-step alerts (S-30.3) come from inside workflows and go silent in exactly this outage.
+- Why (you): nobody can know how long Temporal will be down, so neither holding the request nor a 202 is honest; answer 5xx, alert on the infrastructure, let the Customer retry later.
+- Rejected: marking the row FAILED (your first idea). "Unreachable" doesn't mean "not started": if only the reply was lost, the running workflow finds FAILED, hits a state conflict and dies. It also makes a second writer of the row.
+- Build check (Claude): how long the Temporal client retries before giving up; the 503 must come within the 10 s start wait.
+- Who: you (5xx, alert, retry later), Claude (503, the row stays CREATED).
+
+Applied to `topup.api` (S-38.31): `TopUpResponse.state` gets an exhaustive switch to wire strings instead of `.name()`.
+
 ---
 
 

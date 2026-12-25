@@ -2533,6 +2533,14 @@ Internet → Caddy (443) ─ /                     → Angular files
 
 **Order changed:** the deploy-readiness review of S-37.9 to S-37.12 (production config, secrets, retention) moves from before the gateway to the deployment work, before anything goes live. It doesn't affect this design. Who: Claude, stated to you.
 
+**S-40.19 Caddy comes last, just before deployment (2026-12-25).** The order is now: finish the gateway without it, build the Angular frontend, the deploy-readiness review, then Caddy and deployment. S-40.10 itself stands.
+- Why (you): the reverse proxy belongs after everything it stands in front of is built. Claude: its settings depend on the frontend's files and on the server, so doing it now would be guessing.
+- Moves with it: HTTPS, the caller's real address, a total time limit for slow bodies, which paths are public, Keycloak's address.
+- Until then: Angular's development server forwards the API and login paths to the gateway, so the browser still sees one address.
+- Cost: the gateway must not be put on the internet before Caddy. It has no HTTPS, and slow clients can hold its threads.
+- You want to learn reverse proxies while designing it, so it starts with a discussion.
+- Who: you.
+
 ---
 
 
@@ -4236,3 +4244,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-24: gateway step 3 (browser login) built: S-40.12 to S-40.14, I-43.12 to I-43.16; S-40.11 amended after its test. ADR-0009 and ADR-0015 amended.
 - 2026-12-24: gateway step 4 (rate limits, account lock) designed and built: S-40.15 to S-40.18, I-43.17 to I-43.21. ADR-0015 amended.
 - 2026-12-24: gateway step 5 (circuit breakers) built: I-43.22, I-43.23 (a step 1 bug: stalled clients spoiled other requests). ADR-0015 amended.
+- 2026-12-25: Caddy moved from the gateway's step 6 to just before deployment, after the frontend: S-40.19.

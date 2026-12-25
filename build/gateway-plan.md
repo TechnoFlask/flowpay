@@ -91,9 +91,14 @@ Watch for: the breaker library has its own short default timeout. Only step 1's 
 
 ### 6. Put it together
 
-- Gateway in the Dockerfile's and CI's service list, the README and Bruno (one address, not five).
-- Caddy locally in compose, with a placeholder page until Angular exists. The gateway trusts only it.
-- An end-to-end test through the gateway: log in, transfer, read the activity.
+Changed 2026-12-25 (S-40.19): Caddy moved to just before deployment. Stop after each part and explain it.
+
+- 6a. Gateway as an image in the end-to-end stack, which CI runs.
+- 6b. An end-to-end test through the gateway: log in, transfer, read the activity.
+- 6c. `stripe listen` through the gateway, the README, and Bruno (its addresses already point there).
+- Later, with Caddy: every "for step 6" note about Caddy under Progress. Discuss first: the user wants to
+  learn reverse proxies. Open question left with them: behind Caddy every request comes from Caddy's
+  address, so how does the gateway find the real caller, and how could someone abuse that?
 - **Done when:** full check and e2e pass, and the user has run Bruno through the gateway.
 
 ## Not in this build

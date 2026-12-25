@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.bucket4j.TimeMeter;
+import io.github.technoflask.flowpay.gateway.limits.RequestsPerMinute.Limit;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 

@@ -1,11 +1,18 @@
 package io.github.technoflask.flowpay.gateway.limits;
 
+import io.github.technoflask.flowpay.gateway.limits.RequestsPerMinute.Limit;
+import io.github.technoflask.flowpay.gateway.limits.TooManyRequestsHandler.TooManyRequestsException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.HexFormat;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -42,6 +49,8 @@ class LimitByAddress extends OncePerRequestFilter {
 
     private static final RequestMatcher WEBHOOKS = path("/webhooks/**");
 
+    private static final int IPV6_NETWORK_BYTES = 8;
+
     private final HttpSessionSecurityContextRepository sessions =
             new HttpSessionSecurityContextRepository();
 
@@ -57,7 +66,8 @@ class LimitByAddress extends OncePerRequestFilter {
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String address = CallerAddress.of(request);
+        // The connection's own address, never a header's: anyone can write an X-Forwarded-For.
+        String address = countedAs(request.getRemoteAddr());
         if (WEBHOOKS.matches(request)) {
             goOnUnless(counts.count(Limit.STRIPE_WEBHOOKS, address), request, response, chain);
         } else if (request.getHeader(HttpHeaders.AUTHORIZATION) != null) {
@@ -83,6 +93,24 @@ class LimitByAddress extends OncePerRequestFilter {
                     request, response, null, new TooManyRequestsException(wait));
         } else {
             chain.doFilter(request, response);
+        }
+    }
+
+    /**
+     * What an address is counted as. An IPv6 address counts as its first 64 bits: one home or
+     * server usually gets all the addresses behind them, and could otherwise use a new one for
+     * every request.
+     */
+    static String countedAs(String address) {
+        try {
+            // Always digits, never a name, so nothing is looked up.
+            InetAddress parsed = InetAddress.getByName(address);
+            return parsed instanceof Inet6Address
+                    ? HexFormat.of()
+                            .formatHex(Arrays.copyOf(parsed.getAddress(), IPV6_NETWORK_BYTES))
+                    : parsed.getHostAddress();
+        } catch (UnknownHostException e) {
+            throw new IllegalArgumentException("Not a network address", e);
         }
     }
 

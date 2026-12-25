@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.TimeMeter;
+import io.github.technoflask.flowpay.gateway.limits.RequestsPerMinute.Limit;
 import java.time.Duration;
 
 /**
@@ -11,6 +12,10 @@ import java.time.Duration;
  * evenly, so a burst is fine but can't be kept up.
  *
  * <p>Kept in memory: a restart fills every bucket, and a second gateway would count separately.
+ *
+ * <p>Bucket4j has a module that does this storing itself, {@code bucket4j_jdk17-caffeine}. One
+ * gateway doesn't need it. To share the counts between several, use its Redis one, {@code
+ * bucket4j_jdk17-lettuce}.
  */
 class RequestCounts {
 

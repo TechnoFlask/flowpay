@@ -1,6 +1,8 @@
 package io.github.technoflask.flowpay.gateway.limits;
 
 import io.github.technoflask.flowpay.platform.Problems;
+import java.time.Duration;
+import lombok.Getter;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -28,5 +30,17 @@ class TooManyRequestsHandler {
                                 "The request was not carried out. Too many requests: try again in "
                                         + seconds
                                         + " s."));
+    }
+
+    /** The caller is over a limit, and may try again after this long. */
+    @Getter
+    static class TooManyRequestsException extends RuntimeException {
+
+        private final Duration retryAfter;
+
+        TooManyRequestsException(Duration retryAfter) {
+            super("Too many requests");
+            this.retryAfter = retryAfter;
+        }
     }
 }

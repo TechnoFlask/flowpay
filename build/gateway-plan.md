@@ -130,3 +130,7 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
   connection after 60 s, so Caddy must drop its own sooner (its default is 2 minutes), or a request can
   hit a connection that is just closing. Caddy should also limit how long a body may take in total: the
   10 s here only limits each pause.
+- 2026-12-25: step 6a built on `m5/gateway`: the gateway's image runs in the e2e stack, which CI starts.
+  The Dockerfile and `ci.yml` needed no change. The 10 existing e2e tests pass but still call the services
+  directly; 6b adds the one through the gateway. Tried by hand in the container: all five services, the
+  webhook path, a 403 for ops on the admin path, and the redirect to Keycloak.

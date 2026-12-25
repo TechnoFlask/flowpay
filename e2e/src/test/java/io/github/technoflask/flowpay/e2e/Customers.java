@@ -17,14 +17,14 @@ final class Customers {
 
     private Customers() {}
 
-    /** A signed-in Customer: their access token. */
-    record Customer(String token) {}
+    /** A Customer: what they log in with, and an access token for calling services directly. */
+    record Customer(String email, String password, String token) {}
 
     static Customer withOpenWallet() {
         String email = "e2e-" + UUID.randomUUID() + "@flowpay.local";
         String password = UUID.randomUUID().toString();
         Keycloak.register(email, password);
-        Customer customer = new Customer(Keycloak.token(email, password));
+        Customer customer = new Customer(email, password, Keycloak.token(email, password));
 
         Http.Response kyc =
                 Http.postJson(

@@ -134,3 +134,6 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
   The Dockerfile and `ci.yml` needed no change. The 10 existing e2e tests pass but still call the services
   directly; 6b adds the one through the gateway. Tried by hand in the container: all five services, the
   webhook path, a 403 for ops on the admin path, and the redirect to Keycloak.
+- 2026-12-25: step 6b built on `m5/gateway`: `GatewayEndToEndTest`, a browser that logs in through the real
+  Keycloak page, sends a Transfer, reads it in the Activity and logs out. The other e2e tests still call the
+  services directly. Webhooks through the gateway are not in it: `StripeFake` posts to payment-service.

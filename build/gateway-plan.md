@@ -140,3 +140,5 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
 - 2026-12-27: step 6c built on `m5/gateway`: `stripe listen` and the e2e tests' Stripe events go to the
   gateway; README and Bruno docs updated. Full check (1,443 tests) and e2e (11) pass. Left before the PR:
   the user recreates the local Keycloak and runs Bruno through the gateway, with the real `stripe listen`.
+- 2026-12-27: the user ran the whole Bruno collection through the gateway on a wiped stack: all passed.
+  Next: push `m5/gateway` and open the PR (ask first).

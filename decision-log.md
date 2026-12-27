@@ -4277,4 +4277,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-24: gateway step 5 (circuit breakers) built: I-43.22, I-43.23 (a step 1 bug: stalled clients spoiled other requests). ADR-0015 amended.
 - 2026-12-25: Caddy moved from the gateway's step 6 to just before deployment, after the frontend: S-40.19.
 - 2026-12-27: PR #74 (gateway) merged to main (41d7488). The CI run on main then failed on a Kafka startup crash; fixed by PR #75 (abfa979): I-44.
-- 2026-12-27: flaky-test audit and CI minutes, on PR #76: I-45. I-9.6 amended.
+- 2026-12-27: flaky-test audit and CI minutes, PR #76 merged to main (a02c798): I-45. I-9.6 amended. The run on main after it took under a minute instead of about twelve.

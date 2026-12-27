@@ -11,8 +11,8 @@ docs {
   Before the first run, on top of **3. Money reaches the summary**'s setup
   (services/payment-service/docs/stripe-local.md):
 
-  - the second `stripe listen`, forwarding the dispute events to
-    `localhost:8084/webhooks/stripe/disputes`, and payment-service's
+  - the second `stripe listen`, forwarding the dispute events to the gateway,
+    `localhost:8080/webhooks/stripe/disputes`, and payment-service's
     `STRIPE_DISPUTE_WEBHOOK_SECRET` set;
   - this environment's secret `stripeSecretKey` holds your `sk_test_…` key: answering a dispute
     is the merchant's call, not the browser's, so it takes the secret key, never the publishable

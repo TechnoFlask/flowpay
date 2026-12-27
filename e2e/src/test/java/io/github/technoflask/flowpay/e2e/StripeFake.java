@@ -64,7 +64,7 @@ final class StripeFake {
     }
 
     /**
-     * Signs the event with the top-up endpoint's secret and posts it to payment-service, as Stripe
+     * Signs the event with the top-up endpoint's secret and posts it to the gateway, as Stripe
      * does. The same payload again is Stripe resending the same event.
      */
     static int deliver(String payload) {
@@ -78,7 +78,7 @@ final class StripeFake {
 
     private static int deliver(String path, String secret, String payload) {
         return Http.postRaw(
-                        Stack.PAYMENT + path,
+                        Stack.GATEWAY + path,
                         payload,
                         Map.of("Stripe-Signature", sign(payload, secret, Instant.now())))
                 .status();

@@ -35,7 +35,9 @@ Bruno ──POST /v1/kyc/applications──▶ kyc-service ──KycApplicationS
    ./gradlew :services:gateway-service:bootRun
    ```
 
-   The gateway puts every service behind <http://localhost:8080/api> (ADR-0015), and every Bruno request goes through it. A browser logs in at <http://localhost:8080/oauth2/authorization/keycloak> and keeps only a session cookie; there is no web app yet, so it lands on a 404.
+   The gateway puts every service behind <http://localhost:8080/api> (ADR-0015), and every Bruno request goes through it. A browser logs in at <http://localhost:8080/oauth2/authorization/keycloak> and keeps only a session cookie; there is no web app yet, so it lands on a 404. Card top-ups also need Stripe's test mode: [stripe-local.md](services/payment-service/docs/stripe-local.md).
+
+   If your Keycloak container is older than the gateway, recreate it once, so that it gets the gateway's client: `docker compose -f infra/compose.yaml up -d --force-recreate keycloak`. Customers registered in it may be lost.
 
    The services never migrate their own database: `up` runs the `migrate-*` jobs first, as `<svc>_migrator`. After adding a migration, apply it with `docker compose -f infra/compose.yaml run --rm migrate-kyc` (or `migrate-wallet`, `migrate-notification`, `migrate-payment`, `migrate-reporting`) before restarting the service.
 
@@ -47,7 +49,7 @@ Bruno ──POST /v1/kyc/applications──▶ kyc-service ──KycApplicationS
    3. **My Wallet**: 200 with a Handle such as `lucky.comet.04217@flowpay`.
    4. **Notifications**: "Your Wallet is ready. Your Handle is …" and "Your identity is verified."
 5. Follow the trace in Grafana (<http://localhost:3000>):
-   - **Explore → Tempo → Search**, service `kyc-service`, span name `http post /v1/kyc/applications`. The trace runs from the HTTP request through `kyc-service`'s verification, `wallet-service` and `notification-service`. Each hop continues the trace from the `traceparent` that the outbox row carries through Debezium. Search can take a minute to list a fresh trace; opening it by ID works at once.
+   - **Explore → Tempo → Search**, service `kyc-service`, span name `http post /v1/kyc/applications`. The trace runs from the gateway through `kyc-service`'s verification, `wallet-service` and `notification-service`. Each hop continues the trace from the `traceparent` that the outbox row carries through Debezium. Search can take a minute to list a fresh trace; opening it by ID works at once.
    - Copy its trace ID, then **Explore → Loki**: `{service_name=~"kyc-service|wallet-service|notification-service"} | trace_id="<trace id>"` lists every log line of that onboarding.
 
 ## Demo: P2P money end to end (M2)

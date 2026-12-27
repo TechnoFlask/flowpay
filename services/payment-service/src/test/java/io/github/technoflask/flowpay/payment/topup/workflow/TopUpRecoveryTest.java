@@ -155,8 +155,11 @@ class TopUpRecoveryTest {
     void aTerminatedWorkflowNobodyPaysIsCancelledAtTheEndOfItsWindow() {
         TemporalTopUpSaga saga = saga(Duration.ofSeconds(3));
         TopUp topUp = topUp();
+        // Until it is terminated, the end of the window can't close it, however slow this machine.
+        payments.broken.add("cancel");
         saga.startOrAttach(topUp, WAIT);
         client.newUntypedWorkflowStub(topUp.id().toString()).terminate("by mistake");
+        payments.broken.remove("cancel");
 
         assertThat(saga.recover(topUp.id())).isTrue();
         awaitClose(topUp);

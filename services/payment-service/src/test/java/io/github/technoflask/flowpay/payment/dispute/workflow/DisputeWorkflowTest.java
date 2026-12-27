@@ -199,9 +199,10 @@ class DisputeWorkflowTest {
         disputes.fetchAnswer = new Reported(null, "brand_new_status");
 
         temporal.sleep(DisputeWorkflowImpl.FIRST_FETCH.plusMinutes(1));
-        await(() -> steps.contains("fetch"));
+        // Alerted after the fetch has returned, so seeing the fetch isn't enough.
+        await(() -> output.getAll().contains("brand_new_status"));
 
-        assertThat(output.getAll()).contains("brand_new_status");
+        assertThat(steps).contains("fetch");
         assertThat(disputes.status()).isEqualTo(DisputeStatus.OPEN);
     }
 

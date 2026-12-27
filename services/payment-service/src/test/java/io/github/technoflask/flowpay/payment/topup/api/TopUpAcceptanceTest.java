@@ -56,7 +56,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "flowpay.top-ups.start-wait=2s")
+        // aSlowStartAnswers202 waits this long; every other start must finish within it.
+        properties = "flowpay.top-ups.start-wait=5s")
 class TopUpAcceptanceTest {
 
     private static final TestTokens tokens = new TestTokens();
@@ -289,6 +290,8 @@ class TopUpAcceptanceTest {
         assertThat(problem.get("detail").asString()).contains("no card was charged");
         String id = problem.get("topUpId").asString();
         assertThat(failed.headers().getLocation()).hasToString("/v1/top-ups/" + id);
+        // The answer doesn't wait for the release, so wait for the workflow to finish it.
+        temporal.newUntypedWorkflowStub(id).getResult(Void.class);
         // contains, not exactly: the test server is shared, and another test skipping time
         // cancels the unpaid Top-ups earlier tests left behind.
         assertThat(wallet.cancelFundings).contains(new CancelFundingRequest(UUID.fromString(id)));

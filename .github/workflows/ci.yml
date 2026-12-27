@@ -3,11 +3,21 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: &not-built
+      # Nothing here is built or tested. A change that also touches anything else still runs.
+      - "**.md"
+      - "bruno/**"
   pull_request:
+    paths-ignore: *not-built
+  workflow_dispatch:
 
-# The workflow only reads the repo; deny everything else by default.
+# The workflow only reads the repo and its own earlier runs; deny everything else by default.
 permissions:
   contents: read
+  actions: read
+
+# The repo is private, so every minute counts against the free ones. A merge whose code is exactly
+# what its pull request already passed on is not tested again: see already-tested.sh.
 
 # A new push to a PR cancels its in-flight run; runs on main always finish.
 concurrency:
@@ -20,6 +30,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # A merge and its parents, for already-tested.sh.
+
+      - id: earlier
+        if: github.event_name == 'push'
+        run: .github/scripts/already-tested.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -32,7 +50,9 @@ jobs:
           # only a free preview for private repositories.
           cache-provider: basic
 
-      - run: ./gradlew build
+      # Already tested: only compiles and checks, which also refreshes the cache that pull requests
+      # start from.
+      - run: ./gradlew build ${{ steps.earlier.outputs.tested == 'true' && '-x test' || '' }}
 
       # The log shows only the top of each stack trace. The reports keep the whole of it, plus each
       # test's output, including Testcontainers' container logs.
@@ -52,18 +72,29 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # A merge and its parents, for already-tested.sh.
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - id: earlier
+        if: github.event_name == 'push'
+        run: .github/scripts/already-tested.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - if: steps.earlier.outputs.tested != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - if: steps.earlier.outputs.tested != 'true'
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
 
       # Kept up afterwards so a failure's container logs can be collected below.
-      - run: ./gradlew :e2e:e2eTest -Pe2eKeep=true
+      - if: steps.earlier.outputs.tested != 'true'
+        run: ./gradlew :e2e:e2eTest -Pe2eKeep=true
 
       - if: failure()
         run: |

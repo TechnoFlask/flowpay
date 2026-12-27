@@ -45,8 +45,11 @@ final class Stack implements BeforeAllCallback {
     /** STRIPE_DISPUTE_WEBHOOK_SECRET in compose.e2e.yaml: the dispute endpoint's own. */
     static final String DISPUTE_WEBHOOK_SECRET = "whsec_e2e_disputes";
 
-    /** flowpay.top-ups.payment-window in payment-service's e2e profile. */
-    static final Duration PAYMENT_WINDOW = Duration.ofSeconds(15);
+    /**
+     * flowpay.top-ups.payment-window in payment-service's e2e profile. One test waits it out; every
+     * other one must pay within it, on a slow machine too.
+     */
+    static final Duration PAYMENT_WINDOW = Duration.ofSeconds(30);
 
     private static final String PROJECT = "flowpay-e2e";
     private static final Duration STARTUP = Duration.ofMinutes(10);

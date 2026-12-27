@@ -38,7 +38,7 @@ class UnansweredRequestTest extends GatewayTest {
 
     @Test
     void aHungServiceIsA504AndIsAskedOnlyOnce() {
-        wallet.stubFor(any(anyUrl()).willReturn(ok().withFixedDelay(3000)));
+        wallet.stubFor(any(anyUrl()).willReturn(ok().withFixedDelay(HUNG_MS)));
 
         customer(HttpMethod.POST, "/api/v1/transfers")
                 .exchange()

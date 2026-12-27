@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +40,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         // Pinned: the 503 test waits for it, the other concurrency tests must release within it.
-        properties = "flowpay.idempotency.lock-timeout=2s")
+        properties = "flowpay.idempotency.lock-timeout=5s")
 @Import({IdempotencyTestEndpoints.class, MutableClock.Config.class})
 class IdempotencyTest {
 
@@ -277,11 +278,9 @@ class IdempotencyTest {
         String key = UUID.randomUUID().toString();
         String body = "{\"amount\": 7, \"note\": \"slow\"}";
 
-        CompletableFuture<Response> first =
-                CompletableFuture.supplyAsync(() -> post("/slow", customer, key, body));
+        CompletableFuture<Response> first = async(() -> post("/slow", customer, key, body));
         assertThat(endpoints.entered().await(10, TimeUnit.SECONDS)).isTrue();
-        CompletableFuture<Response> duplicate =
-                CompletableFuture.supplyAsync(() -> post("/slow", customer, key, body));
+        CompletableFuture<Response> duplicate = async(() -> post("/slow", customer, key, body));
         // The duplicate's INSERT is blocked on the first's uncommitted key.
         await().atMost(Duration.ofSeconds(10)).until(() -> lockWaits() >= 1);
         endpoints.release().countDown();
@@ -303,8 +302,7 @@ class IdempotencyTest {
         String key = UUID.randomUUID().toString();
         String body = "{\"amount\": 7, \"note\": \"slow\"}";
 
-        CompletableFuture<Response> first =
-                CompletableFuture.supplyAsync(() -> post("/slow", customer, key, body));
+        CompletableFuture<Response> first = async(() -> post("/slow", customer, key, body));
         assertThat(endpoints.entered().await(10, TimeUnit.SECONDS)).isTrue();
         Response duplicate = post("/slow", customer, key, body);
         endpoints.release().countDown();
@@ -326,11 +324,9 @@ class IdempotencyTest {
         String body = "{\"amount\": 7, \"note\": \"slow\"}";
         endpoints.failSlow(true);
 
-        CompletableFuture<Response> first =
-                CompletableFuture.supplyAsync(() -> post("/slow", customer, key, body));
+        CompletableFuture<Response> first = async(() -> post("/slow", customer, key, body));
         assertThat(endpoints.entered().await(10, TimeUnit.SECONDS)).isTrue();
-        CompletableFuture<Response> duplicate =
-                CompletableFuture.supplyAsync(() -> post("/slow", customer, key, body));
+        CompletableFuture<Response> duplicate = async(() -> post("/slow", customer, key, body));
         await().atMost(Duration.ofSeconds(10)).until(() -> lockWaits() >= 1);
         endpoints.failSlow(false);
         endpoints.release().countDown();
@@ -422,12 +418,10 @@ class IdempotencyTest {
         String key = UUID.randomUUID().toString();
 
         CompletableFuture<Response> first =
-                CompletableFuture.supplyAsync(
-                        () -> post("/slow", customer, key, "{\"amount\": 7, \"note\": \"a\"}"));
+                async(() -> post("/slow", customer, key, "{\"amount\": 7, \"note\": \"a\"}"));
         assertThat(endpoints.entered().await(10, TimeUnit.SECONDS)).isTrue();
         CompletableFuture<Response> other =
-                CompletableFuture.supplyAsync(
-                        () -> post("/slow", customer, key, "{\"amount\": 8, \"note\": \"b\"}"));
+                async(() -> post("/slow", customer, key, "{\"amount\": 8, \"note\": \"b\"}"));
         await().atMost(Duration.ofSeconds(10)).until(() -> lockWaits() >= 1);
         endpoints.release().countDown();
 
@@ -436,6 +430,14 @@ class IdempotencyTest {
         assertThat(otherResponse.status()).isEqualTo(422);
         assertThat(code(otherResponse)).isEqualTo("IDEMPOTENCY_KEY_REUSED");
         assertThat(endpoints.calls()).isEqualTo(1);
+    }
+
+    /**
+     * A request on a thread of its own. The common pool has one thread on a two-core machine, where
+     * a duplicate would only start once the request it should race has finished.
+     */
+    private static CompletableFuture<Response> async(Supplier<Response> request) {
+        return CompletableFuture.supplyAsync(request, task -> Thread.ofVirtual().start(task));
     }
 
     private Response post(String path, UUID customer, String key, String body) {

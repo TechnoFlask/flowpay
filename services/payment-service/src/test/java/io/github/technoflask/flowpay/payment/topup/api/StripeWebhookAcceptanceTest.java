@@ -49,10 +49,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "flowpay.top-ups.start-wait=2s",
-            "flowpay.stripe.webhook-secret=" + StripeWebhookAcceptanceTest.SECRET
-        })
+        properties = "flowpay.stripe.webhook-secret=" + StripeWebhookAcceptanceTest.SECRET)
 @Import(TopUpAcceptanceTest.Fakes.class)
 @ExtendWith(OutputCaptureExtension.class)
 class StripeWebhookAcceptanceTest {
@@ -107,6 +104,8 @@ class StripeWebhookAcceptanceTest {
                 .isEqualTo(200);
 
         awaitState(id, TopUpState.CANCELLED);
+        // The row is CANCELLED before the release, so wait for the workflow to finish both.
+        awaitClosed(id);
         assertThat(wallet.cancelFundings).contains(new CancelFundingRequest(id));
     }
 
@@ -401,7 +400,7 @@ class StripeWebhookAcceptanceTest {
         assertThat(state(id)).isEqualTo(expected);
     }
 
-    /** FUNDED is written just before the workflow returns; wait until it has. */
+    /** The last state is written before the workflow returns; wait until it has. */
     private void awaitClosed(UUID id) {
         temporal.newUntypedWorkflowStub(id.toString()).getResult(Void.class);
     }

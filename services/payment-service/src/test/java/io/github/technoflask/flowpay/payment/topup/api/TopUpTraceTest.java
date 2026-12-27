@@ -43,10 +43,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "flowpay.top-ups.start-wait=2s",
-            "flowpay.stripe.webhook-secret=" + TopUpTraceTest.SECRET
-        })
+        properties = "flowpay.stripe.webhook-secret=" + TopUpTraceTest.SECRET)
 @AutoConfigureTracing
 @Import(TopUpAcceptanceTest.Fakes.class)
 class TopUpTraceTest {

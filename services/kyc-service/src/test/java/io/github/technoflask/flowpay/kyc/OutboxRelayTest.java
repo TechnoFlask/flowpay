@@ -224,13 +224,15 @@ class OutboxRelayTest {
     void quietSlotKeepsUpWithWalWrittenElsewhere() {
         // WAL is per server: another database's writes reach the slot with no outbox event to
         // confirm. Without heartbeats the slot would retain all of it until the next event.
+        double before = walPosition();
         ServicePostgres.executeAsSuperuser(
                 """
                 DROP TABLE IF EXISTS wal_churn;
                 CREATE TABLE wal_churn AS
                     SELECT g, md5(g::text) AS filler FROM generate_series(1, 200000) g;
                 """);
-        assertThat(slotLagGauge()).isGreaterThan(MEGABYTE * 8);
+        // Not the lag itself: a heartbeat may have caught up with some of it already.
+        assertThat(walPosition() - before).isGreaterThan(MEGABYTE * 8);
 
         await().atMost(Duration.ofMinutes(1))
                 .pollInterval(Duration.ofSeconds(1))
@@ -239,6 +241,12 @@ class OutboxRelayTest {
 
     private static OutboxEvent event(UUID aggregateId, TestPayload payload) {
         return new OutboxEvent("application", aggregateId, "flowpay.kyc.TestEvent", 1, payload);
+    }
+
+    /** How much WAL the server has written so far, in bytes. */
+    private double walPosition() {
+        return dsl.fetchSingle("SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), '0/0')")
+                .into(Double.class);
     }
 
     private double slotLagGauge() {

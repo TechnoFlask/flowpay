@@ -30,11 +30,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 
-/** The real settings, except that an open breaker tries again after 1s, not 10s. */
-@TestPropertySource(
-        properties = "resilience4j.circuitbreaker.configs.default.wait-duration-in-open-state=1s")
+/** The real settings. The tests end an open breaker's 10 seconds themselves, so none races them. */
 class ServiceBreakersTest extends GatewayTest {
 
     private static final String TOP_UPS = "/api/v1/top-ups";
@@ -84,7 +81,7 @@ class ServiceBreakersTest extends GatewayTest {
 
     @Test
     void aHungServiceOpensIt() throws Exception {
-        answer(payment, ok().withFixedDelay(3000));
+        answer(payment, ok().withFixedDelay(HUNG_MS));
 
         assertThat(atOnce(MINIMUM, () -> status(TOP_UPS))).containsOnly(504);
 
@@ -93,7 +90,7 @@ class ServiceBreakersTest extends GatewayTest {
 
     @Test
     void aServiceThatHangsOnAWriteOpensItToo() throws Exception {
-        answer(payment, ok().withFixedDelay(3000));
+        answer(payment, ok().withFixedDelay(HUNG_MS));
 
         assertThat(atOnce(MINIMUM, this::startATopUp)).containsOnly(504);
 
@@ -122,24 +119,34 @@ class ServiceBreakersTest extends GatewayTest {
     }
 
     @Test
-    void itClosesAgainOnceTheServiceIsBack() throws Exception {
+    void anOpenBreakerTriesAgainAfterTenSeconds() {
+        assertThat(
+                        paymentBreaker()
+                                .getCircuitBreakerConfig()
+                                .getWaitIntervalFunctionInOpenState()
+                                .apply(1))
+                .isEqualTo(10_000L);
+    }
+
+    @Test
+    void itClosesAgainOnceTheServiceIsBack() {
         answer(payment, aResponse().withStatus(500));
         statuses(MINIMUM, TOP_UPS);
         assertThat(status(TOP_UPS)).isEqualTo(503);
 
         answer(payment, ok());
-        Thread.sleep(1100);
+        paymentBreaker().transitionToHalfOpenState();
 
         assertThat(statuses(2 * MINIMUM, TOP_UPS)).containsOnly(200);
         assertThat(paymentBreaker().getState()).isEqualTo(CircuitBreaker.State.CLOSED);
     }
 
     @Test
-    void whileTheServiceIsStillBrokenOnlyAFewGetThroughToFindOut() throws Exception {
+    void whileTheServiceIsStillBrokenOnlyAFewGetThroughToFindOut() {
         answer(payment, aResponse().withStatus(500));
         statuses(MINIMUM, TOP_UPS);
 
-        Thread.sleep(1100);
+        paymentBreaker().transitionToHalfOpenState();
 
         assertThat(statuses(6, TOP_UPS)).containsExactly(500, 500, 500, 503, 503, 503);
     }

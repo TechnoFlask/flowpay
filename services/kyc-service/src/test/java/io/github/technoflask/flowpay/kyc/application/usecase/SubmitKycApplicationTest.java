@@ -272,7 +272,7 @@ class SubmitKycApplicationTest {
             // Its history read does not see the uncommitted winner, so it passes the checks and
             // then blocks on the winner's row in the index.
             loser = CompletableFuture.supplyAsync(() -> submit.handle(command("ABCPE1234F")));
-            Thread.sleep(300);
+            ServicePostgres.awaitLockWait("kyc");
             assertThat(loser).isNotDone();
         } finally {
             transactions.commit(winner);

@@ -60,7 +60,7 @@ class RequestTraceTest extends GatewayTest {
                 .expectStatus()
                 .isOk();
 
-        await().atMost(Duration.ofSeconds(5))
+        await().atMost(Duration.ofSeconds(30))
                 .until(() -> output.getOut().contains("GET /api/v1/wallets/me/activity 200 in"));
         assertThat(output.getAll()).doesNotContain("secret-cursor").doesNotContain("Bearer");
     }
@@ -69,7 +69,7 @@ class RequestTraceTest extends GatewayTest {
     void aRefusedRequestIsLoggedToo(CapturedOutput output) {
         anonymous(HttpMethod.GET, "/api/v1/wallets/me").exchange().expectStatus().isUnauthorized();
 
-        await().atMost(Duration.ofSeconds(5))
+        await().atMost(Duration.ofSeconds(30))
                 .until(() -> output.getOut().contains("GET /api/v1/wallets/me 401 in"));
     }
 }

@@ -162,7 +162,7 @@ class KycApplicationRepositoryTest {
                                                                             NOW.plusSeconds(1)),
                                                                     pan("ABCPE1234F"))));
             // Blocked on the winner's uncommitted row, not yet decided.
-            Thread.sleep(300);
+            ServicePostgres.awaitLockWait("kyc");
             assertThat(loser).isNotDone();
         } finally {
             transactions.commit(winner);
@@ -189,7 +189,7 @@ class KycApplicationRepositoryTest {
                                                                             customer,
                                                                             NOW.plusSeconds(1)),
                                                                     pan("ABCPE1234F"))));
-            Thread.sleep(300);
+            ServicePostgres.awaitLockWait("kyc");
         } finally {
             transactions.rollback(winner);
         }

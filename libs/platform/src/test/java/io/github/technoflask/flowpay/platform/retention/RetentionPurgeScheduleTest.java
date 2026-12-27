@@ -36,7 +36,7 @@ class RetentionPurgeScheduleTest {
 
         schedule.start();
         try {
-            await().atMost(Duration.ofSeconds(5)).until(() -> purge.runs.get() == 1);
+            await().atMost(Duration.ofSeconds(30)).until(() -> purge.runs.get() == 1);
         } finally {
             schedule.stop();
         }
@@ -52,7 +52,7 @@ class RetentionPurgeScheduleTest {
         schedule.start();
         try {
             // The startup delay is capped at the interval, and the failure cancels nothing.
-            await().atMost(Duration.ofSeconds(5)).until(() -> purge.runs.get() >= 3);
+            await().atMost(Duration.ofSeconds(30)).until(() -> purge.runs.get() >= 3);
         } finally {
             schedule.stop();
         }

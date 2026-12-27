@@ -14,6 +14,7 @@ import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
+import io.github.technoflask.flowpay.platform.testing.TestBarriers;
 import io.github.technoflask.flowpay.wallet.jooq.tables.records.OutboxRecord;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccount;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LedgerAccountKind;
@@ -34,7 +35,6 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
@@ -241,23 +241,16 @@ class ProvisionWalletTest {
     void concurrentProvisioningForOneCustomerMakesOneWallet() throws Exception {
         UUID customer = UUID.randomUUID();
         ProvisionWallet real = provisioner(tierPolicy, generator);
-        CyclicBarrier start = new CyclicBarrier(2);
+        CyclicBarrier bothBegun = new CyclicBarrier(2);
         Supplier<ProvisionWallet.Result> race =
                 () ->
                         tx.execute(
                                 status -> {
-                                    try {
-                                        start.await();
-                                    } catch (Exception e) {
-                                        throw new IllegalStateException(e);
-                                    }
+                                    TestBarriers.awaitAll(bothBegun);
                                     return real.provision(verified(customer));
                                 });
 
-        CompletableFuture<ProvisionWallet.Result> first = CompletableFuture.supplyAsync(race);
-        CompletableFuture<ProvisionWallet.Result> second = CompletableFuture.supplyAsync(race);
-
-        assertThat(List.of(first.get(), second.get()))
+        assertThat(TestBarriers.runAtOnce(List.of(race, race)))
                 .extracting(r -> r.getClass().getSimpleName())
                 .containsExactlyInAnyOrder("Provisioned", "AlreadyProvisioned");
         assertThat(walletCount(customer)).isEqualTo(1);

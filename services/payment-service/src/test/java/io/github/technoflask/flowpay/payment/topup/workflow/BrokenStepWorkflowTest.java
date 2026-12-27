@@ -272,7 +272,12 @@ class BrokenStepWorkflowTest {
         payments.cancelAnswers.add(PaymentStatus.SUCCEEDED);
         awaitClose(start());
 
-        assertThat(missedWebhooks(1)).isEqualTo(1);
+        // The counter reaches the registry a little later.
+        long deadline = System.nanoTime() + WAIT.toNanos();
+        while (missedWebhooks() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(25);
+        }
+        assertThat(missedWebhooks()).isEqualTo(1);
     }
 
     @Test
@@ -281,20 +286,15 @@ class BrokenStepWorkflowTest {
         pay(topUp);
         awaitClose(topUp);
 
-        assertThat(missedWebhooks(0)).isZero();
+        // Time for a count that shouldn't come to show up.
+        Thread.sleep(1000);
+        assertThat(missedWebhooks()).isZero();
     }
 
-    /** The counter, given time to reach the registry. */
-    private double missedWebhooks(double expected) throws InterruptedException {
-        double counted = 0;
-        for (int i = 0; i < 40 && (counted == 0 || counted < expected); i++) {
-            Thread.sleep(25);
-            counted =
-                    metrics.find(PaymentSettlement.WEBHOOK_MISSED).counters().stream()
-                            .mapToDouble(counter -> counter.count())
-                            .sum();
-        }
-        return counted;
+    private double missedWebhooks() {
+        return metrics.find(PaymentSettlement.WEBHOOK_MISSED).counters().stream()
+                .mapToDouble(counter -> counter.count())
+                .sum();
     }
 
     private TopUp start() {

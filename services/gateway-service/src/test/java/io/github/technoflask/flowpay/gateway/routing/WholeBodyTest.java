@@ -27,7 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 
 /** Clients that send part of a body, on the webhook path, where anyone can. */
-@TestPropertySource(properties = "server.tomcat.connection-timeout=1s")
+@TestPropertySource(properties = "server.tomcat.connection-timeout=2s")
 class WholeBodyTest extends GatewayTest {
 
     private static final String WEBHOOK = "/webhooks/stripe";
@@ -56,7 +56,7 @@ class WholeBodyTest extends GatewayTest {
             sendHalfABody().close();
         }
         // The gateway has given up on all of them by now.
-        Thread.sleep(1500);
+        Thread.sleep(2500);
 
         payment.verify(0, anyRequestedFor(anyUrl()));
         assertThat(breakers.circuitBreaker("payment").getMetrics().getNumberOfFailedCalls())

@@ -88,7 +88,8 @@ class ResilientIdentityRegistryTest {
 
     @Test
     void aTimeoutOnEveryAttemptIsUnavailable() {
-        registry = resilient(answers(this::slow, this::slow, this::slow));
+        // No call may answer in time here, so the timeout can be short.
+        registry = resilient(answers(this::slow, this::slow, this::slow), Duration.ofMillis(100));
 
         assertThatThrownBy(() -> registry.check(DETAILS))
                 .isInstanceOf(IdentityRegistryUnavailableException.class)
@@ -118,7 +119,7 @@ class ResilientIdentityRegistryTest {
 
     private RegistryAnswer slow() {
         try {
-            Thread.sleep(Duration.ofSeconds(5));
+            Thread.sleep(Duration.ofSeconds(30));
         } catch (InterruptedException e) {
             // Cancelled by the timeout, as it should be.
             Thread.currentThread().interrupt();
@@ -143,9 +144,15 @@ class ResilientIdentityRegistryTest {
     }
 
     /**
-     * application.yml's settings, with fast times; {@code KycServiceApplicationTest} checks those.
+     * application.yml's settings, with a fast retry; {@code KycServiceApplicationTest} checks
+     * those. The timeout leaves a call that answers at once room on a slow machine.
      */
     private static ResilientIdentityRegistry resilient(IdentityRegistry delegate) {
+        return resilient(delegate, Duration.ofSeconds(2));
+    }
+
+    private static ResilientIdentityRegistry resilient(
+            IdentityRegistry delegate, Duration timeout) {
         return new ResilientIdentityRegistry(
                 delegate,
                 Retry.of(
@@ -160,7 +167,7 @@ class ResilientIdentityRegistryTest {
                 TimeLimiter.of(
                         ResilientIdentityRegistry.NAME,
                         TimeLimiterConfig.custom()
-                                .timeoutDuration(Duration.ofMillis(200))
+                                .timeoutDuration(timeout)
                                 .cancelRunningFuture(true)
                                 .build()));
     }

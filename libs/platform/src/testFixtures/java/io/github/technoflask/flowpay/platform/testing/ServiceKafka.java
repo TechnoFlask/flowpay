@@ -49,7 +49,7 @@ public final class ServiceKafka {
     private static KafkaContainer start() {
         // Keep in step with infra/compose.yaml.
         KafkaContainer kafka =
-                new KafkaContainer("apache/kafka-native:4.3.1")
+                new KafkaContainer("apache/kafka-native:4.4.0")
                         .withNetwork(ServicePostgres.NETWORK)
                         .withListener(INTERNAL_BOOTSTRAP_SERVERS)
                         .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false");

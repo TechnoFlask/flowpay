@@ -36,7 +36,9 @@ docs {
   1. **Submit KYC (C)**: 201, or 409 on later runs.
   2. **My Wallet (C)**: C's Handle and balance.
   3. **Fill C to the Balance Cap**: real card top-ups, skipped once C is full.
-  4. **A top-up to full C is refused**: `WALLET_BALANCE_CAP_EXCEEDED`, before any card is charged.
+  4. **A top-up to full C is refused**, before any card is charged: `WALLET_FUNDING_LIMIT_EXCEEDED`
+     within 24 hours of filling C, `WALLET_BALANCE_CAP_EXCEEDED` after that.
+
   Fundings don't count toward the Inflow Limit, so a Transfer to a full C reaches the Balance Cap
   check rather than stopping at Inflow.
 }

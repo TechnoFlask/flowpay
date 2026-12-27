@@ -64,16 +64,16 @@ Bruno ──POST /v1/transfers──▶ wallet-service ──TransferCompleted�
                               span: flowpay.transfer.id
 ```
 
-Start everything as in the M1 demo (steps 1 and 2) and onboard Customer A (steps 3 and 4). Then run the **Money** folder in order. The Bruno Runner runs it in one go. Its docs list every request and the answer each one expects.
+Start everything as in the M1 demo (steps 1 and 2) and onboard Customer A (steps 3 and 4). Run **Top-ups** to give A money, then the **Money** folder in order. Limits are the smaller local ones. The Bruno Runner runs it in one go. Its docs list every request and the answer each one expects.
 
 1. **Sign in B and C, once.** Folders **1. Customer B signs up** and **2. Customer C signs up and fills up** each have their own OAuth2 config. In each one's Auth tab, click **Get Access Token** and **Register** a new Customer. Bruno keeps three tokens apart (A on the collection, B and C on their folders). `prompt=login` makes Keycloak ask every time, so it never signs you back in as the last Customer.
-2. **B and C get Wallets.** C is then funded up to the ₹2,00,000 Balance Cap, and ₹0.01 more is declined `WALLET_BALANCE_CAP_EXCEEDED`. Being full is a stable state, so C can never receive.
-3. **A sends** (folder 3): fund ₹500 (dev), send ₹100 to B, and send it again with the same `Idempotency-Key`. The answer is replayed (`Idempotent-Replayed: true`) and the money moves once.
+2. **B and C get Wallets.** C is then filled by card up to the ₹10,000 Balance Cap, and another ₹100 is declined: `WALLET_FUNDING_LIMIT_EXCEEDED` within 24 hours of filling C, `WALLET_BALANCE_CAP_EXCEEDED` after that. Being full is a stable state, so C can never receive.
+3. **A sends** (folder 3): send ₹100 to B, and send it again with the same `Idempotency-Key`. The answer is replayed (`Idempotent-Replayed: true`) and the money moves once.
 4. **A is refused** (folder 4): every refusal, none of which moves money:
 
    | Request | Answer |
    |---|---|
-   | ₹50,000.01, above the Transfer Maximum | 422 `WALLET_TRANSFER_MAXIMUM_EXCEEDED`, with `limitValue` |
+   | ₹5,000.01, above the Transfer Maximum | 422 `WALLET_TRANSFER_MAXIMUM_EXCEEDED`, with `limitValue` |
    | a paisa more than A holds | 422 `WALLET_INSUFFICIENT_MAIN_BALANCE` |
    | ₹1 to C, who is full | 422 `WALLET_RECIPIENT_CANNOT_RECEIVE`, never C's precise reason |
    | an unknown Handle; A's own Handle | 404 `WALLET_HANDLE_NOT_FOUND`; 422 `WALLET_SELF_TRANSFER` |
@@ -87,6 +87,6 @@ Start everything as in the M1 demo (steps 1 and 2) and onboard Customer A (steps
    - **Explore → Tempo → TraceQL**: `{ span.flowpay.transfer.id = "<transferId>" }`. The response carries no `traceId`, on purpose: the Transfer's ID is what finds it.
    - **Explore → Loki**: `{service_name=~"wallet-service|notification-service"} | trace_id="<trace id>"`.
 
-Tests compare against values read just before, never totals, so the folder passes on every run (each run uses ₹100 of A's ₹1,00,000 daily Outflow Limit). Not in Bruno: the Outflow and Inflow Limits, and frozen or closed Wallets. A 24-hour window can't be tripped on real time without locking the Customer for a day, and M2 has no way to freeze or close a Wallet. wallet-service's integration tests cover both with a controlled clock.
+Tests compare against values read just before, never totals, so the folder passes on every run (each run uses ₹100 of A's ₹10,000 daily Outflow Limit). Not in Bruno: the Outflow and Inflow Limits, and frozen or closed Wallets. A 24-hour window can't be tripped on real time without locking the Customer for a day, and M2 has no way to freeze or close a Wallet. wallet-service's integration tests cover both with a controlled clock.
 
 The local infrastructure stack (Docker Compose) is described in [infra/README.md](infra/README.md). Bounded contexts are mapped in [CONTEXT-MAP.md](CONTEXT-MAP.md); architecture decisions are in [docs/adr](docs/adr).

@@ -5,6 +5,14 @@ cp infra/.env.example infra/.env
 docker compose -f infra/compose.yaml up -d --wait
 ```
 
+`--wait` may stop early with `container flowpay-temporal-namespace-1 exited (0)`, or the same for `connector-init`, `migrate-notification` or `migrate-reporting`. That is not a failure. These are setup jobs that do their work and stop, but no other container waits for them, so Compose gives up waiting when one stops. The rest keeps starting. Before you start the services, check that the long-running containers are up:
+
+```sh
+docker compose -f infra/compose.yaml ps -a
+```
+
+The setup jobs (`migrate-*`, `topic-init`, `connector-init`, `temporal-schema`, `temporal-namespace`) should show `Exited (0)`. Any other exit code is a real failure: read it with `docker compose -f infra/compose.yaml logs <job>`.
+
 | Service | Host address | Notes |
 |---|---|---|
 | Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`, `reporting`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `notification` or `reporting`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |

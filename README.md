@@ -35,6 +35,8 @@ Bruno ──POST /v1/kyc/applications──▶ kyc-service ──KycApplicationS
    ./gradlew :services:gateway-service:bootRun
    ```
 
+   `up --wait` may stop with `container flowpay-temporal-namespace-1 exited (0)`. That is not a failure: see [infra/README.md](infra/README.md).
+
    The gateway puts every service behind <http://localhost:8080/api> (ADR-0015), and every Bruno request goes through it. A browser logs in at <http://localhost:8080/oauth2/authorization/keycloak> and keeps only a session cookie; there is no web app yet, so it lands on a 404. Card top-ups also need Stripe's test mode: [stripe-local.md](services/payment-service/docs/stripe-local.md).
 
    If your Keycloak container is older than the gateway, recreate it once, so that it gets the gateway's client: `docker compose -f infra/compose.yaml up -d --force-recreate keycloak`. Customers registered in it may be lost.

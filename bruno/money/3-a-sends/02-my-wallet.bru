@@ -16,10 +16,25 @@ script:post-response {
     bru.setVar("aBalanceBefore", res.body.mainBalance.amount);
     // Folder 4 reads A's own Limits, so it holds for local and production numbers alike.
     bru.setVar("aTransferMaximum", res.body.limits.transferMaximum.amount);
+
+    // The collection's token is B's or C's: stop the run before their money moves as A's.
+    if ([bru.getVar("bHandle"), bru.getVar("cHandle")].includes(res.body.handle)) {
+      bru.runner.stopExecution();
+    }
   }
 }
 
+docs {
+  Stops the run if the collection is signed in as B or C, easily done on Keycloak's login page. Get
+  A's token again in the collection's Auth tab, then run from here.
+}
+
 tests {
+  test("signed in as A, not as B or C", function () {
+    expect(res.body.handle, "the collection is signed in as B").to.not.equal(bru.getVar("bHandle"));
+    expect(res.body.handle, "the collection is signed in as C").to.not.equal(bru.getVar("cHandle"));
+  });
+
   test("200: A has an OPEN Wallet with money in it", function () {
     expect(res.status).to.equal(200);
     expect(res.body.status).to.equal("OPEN");

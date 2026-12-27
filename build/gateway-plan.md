@@ -141,5 +141,6 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
   gateway; README and Bruno docs updated. Full check (1,443 tests) and e2e (11) pass. Left before the PR:
   the user recreates the local Keycloak and runs Bruno through the gateway, with the real `stripe listen`.
 - 2026-12-27: the user ran the whole Bruno collection through the gateway on a wiped stack: all passed.
-  PR 74 merged to `main` the same day (41d7488), CI green. The gateway is done; what is left waits for
+  PR 74 merged to `main` the same day (41d7488). The PR's CI was green, but the run on `main` failed on a
+  Kafka startup crash, not the gateway; fixed by PR 75 (I-44). The gateway is done; what is left waits for
   Caddy and deployment. Next: the Angular frontend, design first.

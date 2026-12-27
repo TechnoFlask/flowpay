@@ -4130,6 +4130,16 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - Who: Claude.
 - Interview: *"Tell me about a concurrency bug you found."* A request object used by a thread that outlived the request.
 
+## I-44. Kafka image upgrade (PR #75, branch `fix/kafka-startup-crash` from main)
+
+**I-44.1 Kafka runs on `apache/kafka-native:4.4.0`, locally and in tests.** 4.3.1 sometimes crashes while starting; it failed the CI run on `main` after the gateway merge, and is probably the crash seen once in I-31.4.
+- Why: a bug in the image (KAFKA-20314). Two threads look up the current user at the same moment during startup, and the C library's lookup isn't safe for that. Fixed in 4.4.0.
+- Measured on the startup step: 4.3.1 crashed 8 times in 600 starts, 4.4.0 never in 1,600.
+- Rejected: retrying the container start in tests. It hides the crash, and doesn't help the local stack.
+- Cost: 4.4.0 reads data written by 4.3.1, but going back afterwards was not tested and may not work.
+- Who: Claude found and proposed it; the user approved the merge.
+- Interview: *"How do you deal with a flaky test?"* Find the cause, then measure before and after, because one green run proves nothing about a 1% crash.
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -4245,3 +4255,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-24: gateway step 4 (rate limits, account lock) designed and built: S-40.15 to S-40.18, I-43.17 to I-43.21. ADR-0015 amended.
 - 2026-12-24: gateway step 5 (circuit breakers) built: I-43.22, I-43.23 (a step 1 bug: stalled clients spoiled other requests). ADR-0015 amended.
 - 2026-12-25: Caddy moved from the gateway's step 6 to just before deployment, after the frontend: S-40.19.
+- 2026-12-27: PR #74 (gateway) merged to main (41d7488). The CI run on main then failed on a Kafka startup crash; fixed by PR #75 (abfa979): I-44.

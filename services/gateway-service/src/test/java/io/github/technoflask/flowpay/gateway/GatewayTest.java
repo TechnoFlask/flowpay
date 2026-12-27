@@ -22,17 +22,21 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 
 /**
  * The gateway on a real port, in front of five stand-in services. Each answers any request with its
- * own name, so a test can see where a request ended up. A service has 1s to answer, not 15s.
+ * own name, so a test can see where a request ended up. A service has 3s to answer, not 15s: short
+ * for the tests of a hung service, long enough that a slow machine doesn't look like one.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "spring.http.clients.read-timeout=1s",
+            "spring.http.clients.read-timeout=3s",
             "flowpay.gateway.keycloak.client-secret=test-secret",
             // Every test comes from this machine's one address. The limits have tests of their own.
             "flowpay.gateway.requests-per-minute.without-login=10000"
         })
 public abstract class GatewayTest {
+
+    /** How long a hung service takes: past the read timeout, so the gateway has given up. */
+    protected static final int HUNG_MS = 5000;
 
     protected static final TestTokens tokens = new TestTokens();
 

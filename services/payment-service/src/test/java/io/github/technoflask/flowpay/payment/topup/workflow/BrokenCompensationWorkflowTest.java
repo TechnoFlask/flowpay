@@ -95,10 +95,10 @@ class BrokenCompensationWorkflowTest {
         payments.refundFailureType = UNEXPECTED;
         TopUp topUp = paid();
 
-        awaitHeld(topUp, 1);
+        awaitAlerts(output, "its refund broke", 1);
 
         assertThat(topUps.moves).endsWith("refunding " + DECLINE, "needsAttention " + DECLINE);
-        assertThat(output.getAll()).contains("its refund broke").contains(UNEXPECTED);
+        assertThat(output.getAll()).contains(UNEXPECTED);
         assertThat(wallet.cancelFundings).isEmpty();
         assertThat(status(topUp))
                 .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
@@ -135,7 +135,7 @@ class BrokenCompensationWorkflowTest {
 
         assertThat(saga.decideHeldRefund(topUp.id(), RETRY)).isTrue();
         awaitHeld(topUp, 2);
-        assertThat(output.getAll().split("its refund broke", -1)).hasSize(3);
+        awaitAlerts(output, "its refund broke", 2);
 
         assertThat(saga.decideHeldRefund(topUp.id(), SETTLE)).isTrue();
         awaitClose(topUp);
@@ -250,8 +250,8 @@ class BrokenCompensationWorkflowTest {
         temporal.sleep(Duration.ofMinutes(2));
 
         awaitHeld(topUp, 1);
+        awaitAlerts(output, "its refund broke", 1);
 
-        assertThat(output.getAll()).contains("its refund broke");
         assertThat(wallet.cancelFundings).isEmpty();
         assertThat(status(topUp))
                 .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
@@ -281,12 +281,10 @@ class BrokenCompensationWorkflowTest {
     void aReleaseThatFailsIsCalledAgainUntilWalletServiceAnswers(CapturedOutput output) {
         wallet.broken.add("cancelFunding");
         TopUp topUp = paid();
-        await(() -> !wallet.cancelFundings.isEmpty());
+        awaitAlerts(output, "releasing its Funding failed", 1);
         assertThat(status(topUp))
                 .isEqualTo(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
-        assertThat(output.getAll())
-                .contains("releasing its Funding failed")
-                .contains("FundingNotFound");
+        assertThat(output.getAll()).contains("FundingNotFound");
 
         wallet.broken.remove("cancelFunding");
         awaitClose(topUp);
@@ -327,6 +325,14 @@ class BrokenCompensationWorkflowTest {
         client.newWorkflowStub(TopUpWorkflow.class, topUp.id().toString())
                 .paymentSucceeded(new PaymentSucceeded(FakePayments.paymentIntentId(topUp.id())));
         return topUp;
+    }
+
+    /**
+     * Until an alert has been written {@code times} times. The workflow alerts after the call that
+     * broke has returned, so seeing the call isn't enough.
+     */
+    private static void awaitAlerts(CapturedOutput output, String alert, int times) {
+        await(() -> output.getAll().split(alert, -1).length > times);
     }
 
     /** Until the row has been marked held {@code times} times. */

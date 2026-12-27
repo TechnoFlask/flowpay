@@ -56,7 +56,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "flowpay.top-ups.start-wait=2s")
+        // aSlowStartAnswers202 waits this long; every other start must finish within it.
+        properties = "flowpay.top-ups.start-wait=5s")
 class TopUpAcceptanceTest {
 
     private static final TestTokens tokens = new TestTokens();

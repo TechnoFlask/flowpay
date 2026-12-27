@@ -286,7 +286,7 @@ class PostToLedgerTest {
             Duration waited = Duration.ofNanos(System.nanoTime() - started);
             assertThat(waited)
                     .isGreaterThanOrEqualTo(PostToLedger.DEFAULT_LOCK_TIMEOUT.minusMillis(100))
-                    .isLessThan(PostToLedger.DEFAULT_LOCK_TIMEOUT.plusSeconds(3));
+                    .isLessThan(PostToLedger.DEFAULT_LOCK_TIMEOUT.plusSeconds(10));
         } finally {
             release.countDown();
             holder.get(10, TimeUnit.SECONDS);

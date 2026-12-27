@@ -172,7 +172,8 @@ class TopUpWorkflowTest {
         wallet.openFundingGate = new CountDownLatch(1);
         TopUp topUp = topUp("500.00");
 
-        StartAnswer answer = saga.startOrAttach(topUp, Duration.ofMillis(300));
+        // Long enough for the start itself, which must succeed within the wait.
+        StartAnswer answer = saga.startOrAttach(topUp, Duration.ofSeconds(3));
 
         assertThat(answer).isEqualTo(new StillWorking());
         // The workflow carries on: once wallet-service answers, the secret is there.

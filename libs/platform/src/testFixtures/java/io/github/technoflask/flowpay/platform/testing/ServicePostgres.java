@@ -2,8 +2,10 @@ package io.github.technoflask.flowpay.platform.testing;
 
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
 import org.flywaydb.core.Flyway;
@@ -71,6 +73,35 @@ public final class ServicePostgres {
         try (Connection connection = POSTGRES.createConnection("");
                 Statement statement = connection.createStatement()) {
             statement.execute(sql);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Waits until some session in the service's database is blocked on a lock: the loser of a race
+     * is really waiting for the winner, not just started. A fixed sleep only hopes so.
+     *
+     * @throws IllegalStateException if none is within 10 seconds
+     */
+    public static void awaitLockWait(String service) throws InterruptedException {
+        String blocked =
+                "SELECT 1 FROM pg_stat_activity WHERE datname = '%s' AND wait_event_type = 'Lock'"
+                        .formatted(service);
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        try (Connection connection = POSTGRES.createConnection("");
+                Statement statement = connection.createStatement()) {
+            while (true) {
+                try (ResultSet found = statement.executeQuery(blocked)) {
+                    if (found.next()) {
+                        return;
+                    }
+                }
+                if (System.nanoTime() > deadline) {
+                    throw new IllegalStateException("Nothing waits on a lock in " + service);
+                }
+                Thread.sleep(20);
+            }
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }

@@ -6,6 +6,7 @@ import io.github.technoflask.flowpay.payment.reconciliation.domain.Look;
 import io.github.technoflask.flowpay.payment.reconciliation.usecase.ReconcileDay.Summary;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.failure.ApplicationFailure;
+import io.temporal.testing.TestEnvironmentOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.worker.Worker;
 import java.time.Duration;
@@ -41,7 +42,12 @@ class NightlyReconciliationWorkflowTest {
     void startTemporal() {
         RUNS.clear();
         firstLookFailures.set(0);
-        temporal = TestWorkflowEnvironment.newInstance();
+        // Noon in India, so midnight can't pass between working out today and the run doing so.
+        temporal =
+                TestWorkflowEnvironment.newInstance(
+                        TestEnvironmentOptions.newBuilder()
+                                .setInitialTime(Instant.parse("2026-12-20T06:30:00Z"))
+                                .build());
         Worker worker = temporal.newWorker(ReconciliationWorkflow.TASK_QUEUE);
         worker.registerWorkflowImplementationTypes(
                 NightlyReconciliationWorkflowImpl.class, FakeDay.class);

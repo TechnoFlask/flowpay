@@ -10,7 +10,9 @@ import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +27,9 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest
 class DeadMansSwitchTest {
 
+    /** Stopped, so midnight can't pass between writing the runs and counting the days. */
+    private static final Clock CLOCK = Clock.fixed(Instant.now(), ZoneOffset.UTC);
+
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         ServicePostgres.register(registry, "payment");
@@ -36,12 +41,14 @@ class DeadMansSwitchTest {
 
     @Test
     void countsTheDaysSinceTheNewestFinishedDay() {
-        LocalDate today = LocalDate.now(properties.zone());
+        LocalDate today = LocalDate.now(CLOCK.withZone(properties.zone()));
         UUID finished = UuidV7.generate();
-        runs.insertRun(finished, today.minusDays(1), Look.FIRST, Timestamps.now(Clock.systemUTC()));
-        runs.finishRun(finished, Timestamps.now(Clock.systemUTC()), 0, 0, 0);
-        runs.insertRun(UuidV7.generate(), today, Look.FIRST, Timestamps.now(Clock.systemUTC()));
+        runs.insertRun(finished, today.minusDays(1), Look.FIRST, Timestamps.now(CLOCK));
+        runs.finishRun(finished, Timestamps.now(CLOCK), 0, 0, 0);
+        runs.insertRun(UuidV7.generate(), today, Look.FIRST, Timestamps.now(CLOCK));
 
-        assertThat(registry.get(DeadMansSwitch.METRIC).gauge().value()).isEqualTo(1.0);
+        assertThat(new DeadMansSwitch(runs, properties, CLOCK).daysSinceFinished()).isEqualTo(1.0);
+        // The service's own gauge is there, and counts from the same rows.
+        assertThat(registry.get(DeadMansSwitch.METRIC).gauge().value()).isBetween(1.0, 2.0);
     }
 }

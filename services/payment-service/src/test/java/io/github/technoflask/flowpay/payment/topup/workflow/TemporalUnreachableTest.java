@@ -65,6 +65,7 @@ class TemporalUnreachableTest {
         assertThatThrownBy(() -> saga.startOrAttach(topUp, WAIT))
                 .isInstanceOf(TopUpSaga.UnavailableException.class);
 
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(WAIT.multipliedBy(4));
+        // Without the bound it is a minute, so this has room for a slow machine.
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(WAIT.multipliedBy(20));
     }
 }

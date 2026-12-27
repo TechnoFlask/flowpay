@@ -49,10 +49,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "flowpay.top-ups.start-wait=2s",
-            "flowpay.stripe.webhook-secret=" + StripeWebhookAcceptanceTest.SECRET
-        })
+        properties = "flowpay.stripe.webhook-secret=" + StripeWebhookAcceptanceTest.SECRET)
 @Import(TopUpAcceptanceTest.Fakes.class)
 @ExtendWith(OutputCaptureExtension.class)
 class StripeWebhookAcceptanceTest {

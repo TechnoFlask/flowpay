@@ -85,4 +85,4 @@ spring:
       on-profile: e2e
 flowpay:
   top-ups:
-    payment-window: 15s
+    payment-window: 30s

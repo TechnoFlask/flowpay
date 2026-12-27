@@ -137,3 +137,6 @@ deploy-readiness review (S-37.9 to S-37.12): deployment work. The Angular app is
 - 2026-12-25: step 6b built on `m5/gateway`: `GatewayEndToEndTest`, a browser that logs in through the real
   Keycloak page, sends a Transfer, reads it in the Activity and logs out. The other e2e tests still call the
   services directly. Webhooks through the gateway are not in it: `StripeFake` posts to payment-service.
+- 2026-12-27: step 6c built on `m5/gateway`: `stripe listen` and the e2e tests' Stripe events go to the
+  gateway; README and Bruno docs updated. Full check (1,443 tests) and e2e (11) pass. Left before the PR:
+  the user recreates the local Keycloak and runs Bruno through the gateway, with the real `stripe listen`.

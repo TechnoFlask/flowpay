@@ -4140,6 +4140,27 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - Who: Claude found and proposed it; the user approved the merge.
 - Interview: *"How do you deal with a flaky test?"* Find the cause, then measure before and after, because one green run proves nothing about a 1% crash.
 
+## I-45. Tests that don't depend on timing, and fewer CI minutes (PR #76, branch `fix/webhook-test-race` from main)
+
+**I-45.1 A test waits for the thing it checks, never for something that happens just before it.** The CI failure after PR #75 was a test that saw the row change and checked the wallet call that follows it. The audit found the same shape in the refund and dispute workflow tests (alerts written after the recorded step) and in the replication-slot test (a heartbeat could catch up before the lag was read).
+- Proof: with every recorded call slowed by 300 ms, three of the old workflow tests failed and none of the fixed ones.
+- Rejected: automatic retries of failed tests. They hide races, including real ones in the application, and still cost the minutes.
+- Who: the user asked for deterministic tests; Claude found and fixed them.
+- Interview: *"How do you find flaky tests?"* Slow down the step the test races against. Repeating the suite, even under load, mostly passes.
+
+**I-45.2 A short timeout in a test applies only to the case that waits it out, or has room for a slow machine.** Examples: the gateway tests gave every service 1 s to answer (now 3 s), the top-up start had 2 s (now the real 10 s, or 5 s where a test waits it out), the end-to-end payment window was 15 s (now 30 s).
+- Cost: the tests that wait a timeout out take a few seconds longer.
+- Who: Claude.
+
+**I-45.3 Tests don't race the clock or the machine's core count.** An open breaker is moved to half-open by the test instead of sleeping past a shortened wait; dates come from a stopped clock; the loser of a database race is awaited in `pg_stat_activity` instead of after a 300 ms sleep; tasks that must run at once get their own threads, because Java's common pool has one thread on two cores.
+- Who: Claude.
+
+**I-45.4 A merge to main isn't tested again if its pull request passed on exactly the same files.** The script compares the merge's tree with the branch's and looks up the branch's passing run; anything unclear runs everything. Main then only compiles and checks, which also refreshes the Gradle cache. Changes to only Markdown or Bruno files start no run. Amends I-9.6.
+- Why: the repo is private, so minutes are limited, and the merges of PR #74 and #75 were byte for byte what their pull requests had tested.
+- Rejected: no run on main at all. A branch that is behind main merges into code nobody tested, and GitHub's branch protection, which would prevent it, isn't set up here.
+- Cost: main loses its second, repeated run, which twice caught a rare failure by luck.
+- Who: Claude (tooling).
+
 ## Changelog
 
 - 2026-11-09: created from ADR-0001–0012, issues #1–#13, PRs #14–#28, the service docs, HANDOFF-9/10, and the code on `m1/verify-kyc` and `m1/notification-inbox`.
@@ -4256,3 +4277,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-24: gateway step 5 (circuit breakers) built: I-43.22, I-43.23 (a step 1 bug: stalled clients spoiled other requests). ADR-0015 amended.
 - 2026-12-25: Caddy moved from the gateway's step 6 to just before deployment, after the frontend: S-40.19.
 - 2026-12-27: PR #74 (gateway) merged to main (41d7488). The CI run on main then failed on a Kafka startup crash; fixed by PR #75 (abfa979): I-44.
+- 2026-12-27: flaky-test audit and CI minutes, on PR #76: I-45. I-9.6 amended.

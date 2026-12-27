@@ -27,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  */
 final class Stack implements BeforeAllCallback {
 
+    static final String GATEWAY = "http://localhost:8080";
     static final String KYC = "http://localhost:8081";
     static final String WALLET = "http://localhost:8082";
     static final String NOTIFICATION = "http://localhost:8083";
@@ -55,7 +56,8 @@ final class Stack implements BeforeAllCallback {
                     "wallet-service",
                     "notification-service",
                     "payment-service",
-                    "reporting-service");
+                    "reporting-service",
+                    "gateway-service");
 
     private static boolean started;
 
@@ -108,7 +110,7 @@ final class Stack implements BeforeAllCallback {
                     .getStore(ExtensionContext.Namespace.GLOBAL)
                     .put(Stack.class, (AutoCloseable) () -> compose("down", "-v"));
         }
-        awaitHealthy(List.of(KYC, WALLET, NOTIFICATION, PAYMENT, REPORTING));
+        awaitHealthy(List.of(KYC, WALLET, NOTIFICATION, PAYMENT, REPORTING, GATEWAY));
     }
 
     /** Runs {@code docker compose} on this project; returns its output, also kept in the log. */

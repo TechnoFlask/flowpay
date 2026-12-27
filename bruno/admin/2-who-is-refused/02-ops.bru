@@ -36,9 +36,9 @@ docs {
 }
 
 tests {
-  test("403 REPORTING_ADMIN_ONLY", function () {
+  test("403 ACCESS_DENIED", function () {
     expect(res.status).to.equal(403);
     expect(res.headers["content-type"]).to.include("application/problem+json");
-    expect(res.body.code).to.equal("REPORTING_ADMIN_ONLY");
+    expect(res.body.code).to.equal("ACCESS_DENIED");
   });
 }

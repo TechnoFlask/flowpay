@@ -56,5 +56,10 @@ docs {
   The collection's Customer is **Customer A**. The **Money** folder adds Customers B and C, each in
   their own subfolders with their own token.
 
-  Each service validates the token itself (ADR-0009), so the same token works for all three.
+  Every request goes through the API gateway (ADR-0015). In the `local` environment `kycUrl`,
+  `walletUrl` and the other service addresses are all the gateway's; the names say which service
+  answers. To call one service without the gateway, set its variable to that service's own address,
+  such as `http://localhost:8082` for wallet-service. The same token works there, because each
+  service validates it itself (ADR-0009), but a refused staff path then answers with the service's
+  own code instead of `ACCESS_DENIED`.
 }

@@ -13,7 +13,7 @@ docs {
 
   - payment-service runs with `STRIPE_SECRET_KEY` (`sk_test_…`) and `STRIPE_WEBHOOK_SECRET` (the
     `whsec_…` that `stripe listen` prints), and `stripe listen` forwards the top-up events to
-    `localhost:8084/webhooks/stripe`.
+    the gateway, `localhost:8080/webhooks/stripe`.
   - This environment's secret `stripePublishableKey` holds your `pk_test_…` key (Environment
     settings, secret, so it never lands in the repo).
   - The compose stack ran `migrate-wallet`, so the local Limit Tier numbers apply (cap ₹10,000).

@@ -20,6 +20,7 @@ val services =
         "notification-service",
         "payment-service",
         "reporting-service",
+        "gateway-service",
     )
 
 tasks.named<Test>("test") {

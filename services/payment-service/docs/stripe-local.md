@@ -20,14 +20,15 @@ needs the secret key too: the `local` environment's secret variable `stripeSecre
 
 Install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and log in once (`stripe login`).
 payment-service has two endpoints, and each alerts on the other's event types (they are ticked
-per endpoint in Stripe's dashboard), so forward each its own events, in two terminals:
+per endpoint in Stripe's dashboard), so forward each its own events, in two terminals. Both go to the
+gateway (port 8080), the one address Stripe will know; it passes them to payment-service unchanged:
 
 ```bash
-stripe listen --events payment_intent.succeeded,payment_intent.canceled,refund.updated,refund.failed --forward-to localhost:8084/webhooks/stripe
+stripe listen --events payment_intent.succeeded,payment_intent.canceled,refund.updated,refund.failed --forward-to localhost:8080/webhooks/stripe
 ```
 
 ```bash
-stripe listen --events charge.dispute.created,charge.dispute.updated,charge.dispute.closed --forward-to localhost:8084/webhooks/stripe/disputes
+stripe listen --events charge.dispute.created,charge.dispute.updated,charge.dispute.closed --forward-to localhost:8080/webhooks/stripe/disputes
 ```
 
 Both print the same signing secret `whsec_…` (it belongs to your CLI login, not to the process).

@@ -5,6 +5,14 @@ cp infra/.env.example infra/.env
 docker compose -f infra/compose.yaml up -d --wait
 ```
 
+`--wait` may stop early with `container flowpay-temporal-namespace-1 exited (0)`, or the same for `connector-init`, `migrate-notification` or `migrate-reporting`. That is not a failure. These are setup jobs that do their work and stop, but no other container waits for them, so Compose gives up waiting when one stops. The rest keeps starting. Before you start the services, check that the long-running containers are up:
+
+```sh
+docker compose -f infra/compose.yaml ps -a
+```
+
+The setup jobs (`migrate-*`, `topic-init`, `connector-init`, `temporal-schema`, `temporal-namespace`) should show `Exited (0)`. Any other exit code is a real failure: read it with `docker compose -f infra/compose.yaml logs <job>`.
+
 | Service | Host address | Notes |
 |---|---|---|
 | Postgres 18 | `localhost:5432` | Databases `kyc`, `wallet`, `notification`, `payment`, `reporting`; roles `<db>_migrator`, `<db>_app`, and `<db>_debezium` for services with an outbox (not `notification` or `reporting`). Temporal's `temporal` and `temporal_visibility`, owned by role `temporal` |
@@ -91,10 +99,14 @@ Seeded users:
 | `ops@flowpay.local` | `ops` | `ops` |
 | `admin@flowpay.local` | `admin` | `admin` |
 
+Five wrong passwords in a row lock an account for a minute, and so does each further one; every five more add a minute, up to 15. Two within a second lock it at once. The login page answers as for a wrong password, even to the right one, and logins that already exist go on. The lock ends by itself, because anyone who knows an email can cause it. To end one early: admin console, Users, the user, turn off **Temporarily locked**.
+
 Bruno: OAuth 2.0, Authorization Code with PKCE (SHA-256), client `flowpay-bruno` (public, no secret),
 callback URL `https://oauth.usebruno.com/callback`, authorization URL
 `http://localhost:9080/realms/flowpay/protocol/openid-connect/auth`, token URL
 `http://localhost:9080/realms/flowpay/protocol/openid-connect/token`.
+
+Browsers log in through gateway-service, client `flowpay-gateway` (ADR-0015): <http://localhost:8080/oauth2/authorization/keycloak>. Its secret is `GATEWAY_CLIENT_SECRET`, `gateway_client` unless set. Keycloak takes it from `infra/.env` when it imports the realm, and gateway-service from its own environment, so both must have the same value. Its redirect address is `http://localhost:8080`; a deployment needs its own secret and address.
 
 ## Changing setup files
 

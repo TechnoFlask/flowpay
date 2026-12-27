@@ -1,0 +1,115 @@
+spring:
+  application:
+    name: gateway-service
+  config:
+    import: classpath:flowpay-platform.yml
+  # A request waits here for as long as its service takes, so waiting must be cheap.
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      imperative:
+        factory: jdk
+      # Every service is on the same network: one that doesn't accept a connection in 2s is down.
+      connect-timeout: 2s
+      # How long a service may take to answer. Longer than payment-service's slowest honest answer,
+      # flowpay.top-ups.start-wait (10s), so the gateway never gives up on a top-up that is fine.
+      read-timeout: 15s
+
+server:
+  port: 8080
+  tomcat:
+    # How long a client may pause in the middle of a request before it gets a 408.
+    connection-timeout: 10s
+    # Between requests a connection may stay open longer. Unset, it would get the 10s too.
+    keep-alive-timeout: 60s
+  servlet:
+    session:
+      # Logged out after this long without a request. Keycloak's own idle limit for this client is
+      # 15 minutes (flowpay-realm.json): it sees the user only when a token is refreshed, which can
+      # be 5 minutes before their last request.
+      timeout: 10m
+      cookie:
+        name: flowpay-session
+        http-only: true
+        secure: true
+        same-site: lax
+
+# One breaker per service, all with these settings. What counts as a failure is in ServiceBreakers.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        # Opens when half of the last minute's requests failed, and there were at least 10.
+        sliding-window-type: time_based
+        sliding-window-size: 60
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        # Then lets 3 through to see if the service is back.
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+
+flowpay:
+  gateway:
+    # Logged out this long after entering the password, however active.
+    longest-login: 1h
+    # How many at once, and how many more trickle back over the next minute.
+    requests-per-minute:
+      # Per Customer.
+      transfers: 10
+      top-ups: 5
+      other-writes: 30
+      reads: 120
+      # Per network address: no login yet, or a token we refused.
+      without-login: 20
+      stripe-webhooks: 300
+    keycloak:
+      # What the browser sees, and the issuer in every token.
+      public-url: ${spring.security.oauth2.resourceserver.jwt.issuer-uri}
+      # What the gateway itself calls.
+      internal-url: ${flowpay.gateway.keycloak.public-url}
+
+---
+# Everything running on the host: each service's bootRun port.
+spring:
+  config:
+    activate:
+      on-profile: local
+server:
+  servlet:
+    session:
+      cookie:
+        # Plain http on localhost, where Safari would drop a Secure cookie.
+        secure: false
+flowpay:
+  gateway:
+    requests-per-minute:
+      # Bruno's money folder sends 11 as one Customer within seconds.
+      transfers: 30
+    keycloak:
+      client-secret: ${GATEWAY_CLIENT_SECRET:gateway_client}
+    services:
+      kyc: http://localhost:8081
+      wallet: http://localhost:8082
+      notification: http://localhost:8083
+      payment: http://localhost:8084
+      reporting: http://localhost:8085
+
+---
+# Everything on the compose network, where Docker's DNS resolves each service's name.
+spring:
+  config:
+    activate:
+      on-profile: docker
+flowpay:
+  gateway:
+    keycloak:
+      internal-url: http://keycloak:8080/realms/flowpay
+      client-secret: ${GATEWAY_CLIENT_SECRET}
+    services:
+      kyc: http://kyc-service:8081
+      wallet: http://wallet-service:8082
+      notification: http://notification-service:8083
+      payment: http://payment-service:8084
+      reporting: http://reporting-service:8085

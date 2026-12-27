@@ -17,8 +17,8 @@ body:json {
 }
 
 tests {
-  test("403 PAYMENT_OPS_ONLY", function () {
+  test("403 ACCESS_DENIED", function () {
     expect(res.status).to.equal(403);
-    expect(res.body.code).to.equal("PAYMENT_OPS_ONLY");
+    expect(res.body.code).to.equal("ACCESS_DENIED");
   });
 }

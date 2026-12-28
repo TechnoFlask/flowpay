@@ -1398,7 +1398,7 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Who: you (order, AML doubt), Claude (dependencies: authz blocks admin and pay-out approvals).
 - Src: scope discussion 2026-11-26.
 - Amended 2026-11-26: the authz design session (S-29) found no need for a permission layer; "needs real permissions" became a separate admin role plus a reporting service (S-29.7).
-- Amended 2026-12-28: pay-outs are out of scope (S-28.2). AML is still a "maybe".
+- Amended 2026-12-28: pay-outs (S-28.2) and AML / risk scoring (S-28.3) are out of scope.
 
 **S-28.2 Pay-outs are out of scope: FlowPay won't build them. The order is now Angular frontend → deploy-readiness review → Caddy and deployment. (2026-12-28)**
 - Why (you): bad return on the effort. Pay-outs are quite a bit harder than pay-ins just to integrate, and give no new resume point to explain.
@@ -1407,6 +1407,13 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Cost: money can enter FlowPay and move between Wallets, but never leave. The one new idea, reserve first and then send, is explained but not shown in code.
 - Who: you, Claude agreeing.
 - Interview: *"Why is there no pay-out?"* → left out on purpose. It reuses the patterns top-up already proves. The real difference is that you reserve the money before sending it, and the bank can still reject it after it's marked paid, so the reservation has to be reversible.
+
+**S-28.3 AML / risk scoring is out of scope: FlowPay won't build it. (2026-12-28)**
+- Why (you): it might add machine learning as a talking point, but the scope is far too broad for a personal project.
+- Why (Claude): a model needs realistic fraud data, which FlowPay doesn't have. The real engineering is the pipeline around the model (S-28.1), which is a project of its own.
+- Rejected: building it as the "maybe" milestone of S-28.1.
+- Cost: no machine learning in the project, and nothing looks for suspicious patterns across payments.
+- Who: you, Claude agreeing.
 
 ## S-29. Admin role and the reporting service (authz design session, 2026-11-26)
 
@@ -4308,3 +4315,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-28: S-40.14 decided: services check the token's audience. Built the same day; ADR-0009 amended.
 - 2026-12-28: PR #77 (S-37.8 and S-40.14) merged to main (1f17a39).
 - 2026-12-28: pay-outs decided out of scope: S-28.2. S-16.1, S-28.1, S-9 and S-29's open list amended.
+- 2026-12-28: AML / risk scoring decided out of scope: S-28.3.

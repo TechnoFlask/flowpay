@@ -36,4 +36,14 @@ The limits:
 
 - An outage must end within the topics' retention (7 days), or waiting events are lost. It alerts at once and then daily.
 - A database that answers `SELECT 1` but refuses writes (a full disk, a read-only replica) counts as healthy, so its events are dead-lettered.
-- Only the service's own database is covered. Another system being down, such as the Identity Registry, still ends in the DLT.
+- Only the service's own database is covered. For another system being down, see the next amendment.
+
+## Amendment (2026-12-28): work that waits for an external system steps out of the queue
+
+An event whose external call failed was dead-lettered after 5 attempts. An hour's outage of the Identity Registry left every application submitted in it stuck until someone re-drove its event.
+
+Now `prepare` reports "no answer" instead of throwing. The event is done, the application stays Submitted, and a job in kyc-service asks again every few minutes until there is an answer. It alerts when one has waited 24 hours.
+
+Waiting on the topic, as for the database, would be wrong here. An external system has no `SELECT 1`, so one application it always fails for looks like an outage, and would block everyone behind it forever. We rejected a circuit breaker on the queue for the same reason: while one event blocks, the breaker sees only that event's failures.
+
+This works because the applications don't depend on each other, so their order doesn't matter, and because the aggregate's own status says what is unfinished. An event without both still goes to the DLT.

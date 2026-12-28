@@ -37,14 +37,15 @@ There is no edit and no withdrawal: every field is a verification input, so an a
 
     Only **technical failures** (latency, errors) are random and configurable (`flowpay.kyc.identity-registry.simulator`).
   - The registry call runs **outside** the inbox transaction (ADR-0002 amendment). The decision is then written in one short transaction: inbox row, guarded update, outbox.
-  - Each call has a 2s timeout and is retried 3 times (backoff 200ms ×2). If it still fails, the Kafka error handler takes over: 5 attempts, then the DLT. A technical failure never becomes Rejected; the application stays `Submitted`.
+  - Each call has a 2s timeout and is retried 3 times (backoff 200ms ×2). If it still fails, the application steps aside: it stays `Submitted`, its event is done, and the next event is handled. A technical failure never becomes Rejected.
+  - Every 5 minutes a job asks again about each application that has been `Submitted` for 5 minutes or more (`flowpay.kyc.waiting-applications`). After an outage they are all decided without help; if the registry fails for one application only, only that one waits. While any has waited 24 hours or more, one `ALERT` a day says how many and which is the oldest.
   - A redelivered or re-driven event for an application that is already decided is skipped. The inbox covers the same event; the `WHERE status = 'SUBMITTED'` guard covers any other.
 - **On Verified**: the PAN must be unique among **Verified** applications only (`uq_kyc_application_verified_pan`). In the verify transaction, the use case first looks for another Verified application with the same PAN HMAC. If there is one, the application ends Rejected with reason `DUPLICATE_PAN`. Otherwise it is Verified and `KycVerified` is published.
 
   If two verifications race past that check, the index refuses the second. Its transaction rolls back, Kafka retries it, and the retry's check finds the winner. The violation stays an ADR-0007 *Expected* violation, retried rather than raised (decided in #10; this replaces #9's note about a savepoint).
 - **On Rejected**: record the Rejection Reason and publish `KycRejected`. If it is the 5th rejection since the last review (in M1: the 5th rejection ever), the Customer becomes Review Required and `KycReviewRequired` is published.
 - **Cooldown**: an increasing backoff after each rejection (steps are configuration). It is derived from the rejection count and the time of the latest rejection; nothing is stored for it.
-- Stuck applications are recovered by re-driving the DLT (#8). The decision time (`verifiedAt`, `rejectedAt`) is when the registry answered, by our clock.
+- An application whose event was dead-lettered (evidence that can't be opened, say) also stays `Submitted`, so the same job decides it once the cause is fixed. Re-driving the DLT (#8) works too. The decision time (`verifiedAt`, `rejectedAt`) is when the registry answered, by our clock.
 
 ## Rules
 

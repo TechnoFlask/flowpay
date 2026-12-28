@@ -68,7 +68,7 @@ class ResilientIdentityRegistryTest {
         assertThat(calls).hasValue(3);
     }
 
-    /** After its attempts it gives up, so the Kafka error handler takes over (retry, then DLT). */
+    /** After its attempts it gives up, so the application can step aside. */
     @Test
     void givesUpAfterTheConfiguredAttempts() {
         registry = resilient(answers(this::down, this::down, this::down, Confirmed::new));

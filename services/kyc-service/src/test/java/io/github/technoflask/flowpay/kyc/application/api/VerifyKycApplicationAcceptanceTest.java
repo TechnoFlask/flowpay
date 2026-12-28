@@ -7,7 +7,6 @@ import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.contracts.events.kyc.KycRejected;
 import io.github.technoflask.flowpay.contracts.events.kyc.KycVerified;
-import io.github.technoflask.flowpay.kyc.application.registry.IdentityRegistryUnavailableException;
 import io.github.technoflask.flowpay.kyc.application.usecase.KycApplicationSubmitted;
 import io.github.technoflask.flowpay.kyc.application.usecase.SubmitKycApplication;
 import io.github.technoflask.flowpay.kyc.jooq.tables.records.OutboxRecord;
@@ -122,18 +121,17 @@ class VerifyKycApplicationAcceptanceTest {
     }
 
     @Test
-    void anUnreachableRegistryLeavesTheApplicationSubmittedAndDeadLettersTheEvent() {
+    void anUnreachableRegistryLeavesTheApplicationSubmittedAndTheEventIsDone() {
         UUID customer = UUID.randomUUID();
         UUID application = submitted(customer, "ABCP" + letter() + "9999A");
         UUID event = UUID.randomUUID();
 
         send(application, customer, event);
-        await().atMost(WAIT).until(() -> deadLetter(event).isPresent());
+        await().atMost(WAIT).until(() -> handled(event));
 
         assertThat(state(application)).isEqualTo(new State("SUBMITTED", null));
         assertThat(decisions(application)).isEmpty();
-        assertThat(header(deadLetter(event).orElseThrow(), "kafka_dlt-exception-cause-fqcn"))
-                .contains(IdentityRegistryUnavailableException.class.getName());
+        assertThat(deadLetter(event)).isEmpty();
     }
 
     @Test

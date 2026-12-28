@@ -33,6 +33,9 @@ import java.util.function.Consumer;
  */
 public final class TestTokens {
 
+    /** What Keycloak puts in every access token meant for FlowPay's services. */
+    private static final String AUDIENCE = "flowpay-api";
+
     private static final String REALM_PATH = "/realms/flowpay";
 
     private final ECKey signingKey = generateKey();
@@ -99,6 +102,7 @@ public final class TestTokens {
                 new JWTClaimsSet.Builder()
                         .issuer(issuer)
                         .subject(subject)
+                        .audience(AUDIENCE)
                         .issueTime(Date.from(now))
                         .expirationTime(Date.from(now.plusSeconds(300)))
                         .claim(

@@ -12,6 +12,9 @@ spring:
           # the issuer in every token, inside Docker too.
           issuer-uri: http://localhost:9080/realms/flowpay
           jws-algorithms: ES256
+          # Only tokens made for our API. Keycloak adds it per client (flowpay-realm.json); an ID
+          # token names the client instead, so it is refused.
+          audiences: flowpay-api
   kafka:
     consumer:
       # A new consumer group starts from the oldest retained event, never skipping ahead.

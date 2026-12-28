@@ -15,8 +15,8 @@ import lombok.extern.slf4j.Slf4j;
  * Resilience4j starter under the instance name {@link #NAME}. Only {@link
  * IdentityRegistryUnavailableException} (a timeout counts as one) is retried: an answer, a denial
  * included, is final, and any other failure propagates unchanged. When the attempts run out the
- * last {@code IdentityRegistryUnavailableException} propagates, and the Kafka error handler takes
- * over.
+ * last {@code IdentityRegistryUnavailableException} propagates, and the application is asked about
+ * again later.
  *
  * <p>Each call runs on a virtual thread so the timeout can abandon it; it is cancelled with an
  * interrupt. A real HTTP adapter would rely on its client's timeouts instead.

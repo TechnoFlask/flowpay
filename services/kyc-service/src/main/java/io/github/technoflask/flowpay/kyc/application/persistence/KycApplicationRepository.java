@@ -7,6 +7,7 @@ import io.github.technoflask.flowpay.kyc.application.domain.KycApplication;
 import io.github.technoflask.flowpay.kyc.application.domain.KycStatus;
 import io.github.technoflask.flowpay.kyc.jooq.tables.records.KycApplicationRecord;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -104,6 +105,18 @@ public class KycApplicationRepository {
     public List<KycApplication> history(UUID customerId) {
         return dsl.selectFrom(KYC_APPLICATION)
                 .where(KYC_APPLICATION.CUSTOMER_ID.eq(customerId))
+                .fetch(KycApplicationRepository::toDomain);
+    }
+
+    /**
+     * Every application still Submitted that was submitted at {@code latest} or before, oldest
+     * first.
+     */
+    public List<KycApplication> openSubmittedUntil(Instant latest) {
+        return dsl.selectFrom(KYC_APPLICATION)
+                .where(KYC_APPLICATION.STATUS.eq(KycStatus.SUBMITTED))
+                .and(KYC_APPLICATION.SUBMITTED_AT.le(latest))
+                .orderBy(KYC_APPLICATION.SUBMITTED_AT)
                 .fetch(KycApplicationRepository::toDomain);
     }
 

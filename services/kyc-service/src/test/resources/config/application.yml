@@ -2,6 +2,9 @@
 # takes precedence over classpath:/). Test keysets only; unit tests generate their own.
 flowpay:
   kyc:
+    waiting-applications:
+      # Test classes share one database: a job in one context would decide another's applications.
+      scheduled: false
     crypto:
       evidence-keyset: '{"primaryKeyId":3544557580,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.AesGcmKey","value":"GiCcTbXej/Nc4+CP6QQmHVkkuKYXRWOm1mlw2kp9kQQL4w==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":3544557580,"outputPrefixType":"TINK"}]}'
       pan-keyset: '{"primaryKeyId":3041642773,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.HmacKey","value":"EgQIAxAgGiA1V9kur3ScFTVVYxqEFY9K7PZlMKfuJxffTcVNuB7gjg==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":3041642773,"outputPrefixType":"TINK"}]}'

@@ -13,6 +13,7 @@ import io.github.technoflask.flowpay.kyc.application.domain.SubmissionRules;
 import io.github.technoflask.flowpay.kyc.application.persistence.KycApplicationRepository;
 import io.github.technoflask.flowpay.kyc.application.persistence.KycEvidenceRepository;
 import io.github.technoflask.flowpay.kyc.application.registry.IdentityRegistry;
+import io.github.technoflask.flowpay.kyc.application.registry.IdentityRegistryUnavailableException;
 import io.github.technoflask.flowpay.kyc.application.registry.RegistryAnswer;
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.NonRetryableEventException;
@@ -37,14 +38,16 @@ import org.springframework.stereotype.Service;
  *
  * <ol>
  *   <li>{@link #prepare}, outside any transaction: skip an application that is no longer Submitted,
- *       open its evidence and ask the registry. Read-only, so repeating it is harmless. A registry
- *       failure propagates: the application stays Submitted and the event is retried, then sent to
- *       the DLT.
+ *       open its evidence and ask the registry. Read-only, so repeating it is harmless.
  *   <li>{@link #handle}, in the inbox transaction: re-check the status, decide, record it and
  *       announce it. A Confirmed PAN that is already Verified for another application is Rejected
  *       as {@code DUPLICATE_PAN}; if two verifications race past that check, the index refuses the
  *       second, and its retry finds the winner.
  * </ol>
+ *
+ * <p>If the registry can't answer, the application steps aside: it stays Submitted, the event is
+ * done, and {@link VerifyWaitingKycApplications} asks again later. Applications don't depend on
+ * each other, so none has to wait in the queue behind one that can't be answered.
  */
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -64,8 +67,11 @@ public class VerifyKycApplication
     /** What the first step found. */
     public sealed interface Prepared {}
 
-    /** Already decided when the event arrived: nothing to do. */
+    /** Already decided before the registry was asked: nothing to do. */
     public record AlreadyDecided() implements Prepared {}
+
+    /** The registry could not answer, after its own retries: the application steps aside. */
+    public record Unanswered() implements Prepared {}
 
     /**
      * The registry's answer.
@@ -87,13 +93,19 @@ public class VerifyKycApplication
     /**
      * @throws NonRetryableEventException if the application or its evidence is missing, or the
      *     evidence can't be opened: retrying can't help, so the event goes to the DLT at once
-     * @throws
-     *     io.github.technoflask.flowpay.kyc.application.registry.IdentityRegistryUnavailableException
-     *     if the registry could not answer, after its own retries
      */
     @Override
     public Prepared prepare(ConsumedEvent<KycApplicationSubmitted> event) {
-        UUID id = event.payload().applicationId();
+        return prepare(event.payload().applicationId());
+    }
+
+    @Override
+    public void handle(ConsumedEvent<KycApplicationSubmitted> event, Prepared prepared) {
+        handle(event.payload().applicationId(), prepared);
+    }
+
+    /** The first step, whoever asks for it: the event or the job. */
+    Prepared prepare(UUID id) {
         KycApplication application =
                 applications
                         .find(id)
@@ -103,7 +115,14 @@ public class VerifyKycApplication
             return new AlreadyDecided();
         }
         IdentityDetails details = details(id);
-        RegistryAnswer answer = registry.check(details);
+        RegistryAnswer answer;
+        try {
+            answer = registry.check(details);
+        } catch (IdentityRegistryUnavailableException e) {
+            // The message is safe to log: it never carries identity details.
+            log.warn("KYC application {} got no answer: {}", id, e.getMessage());
+            return new Unanswered();
+        }
         // Postgres keeps microseconds: truncated, the stored decision equals this one.
         return new Answered(
                 answer,
@@ -122,31 +141,37 @@ public class VerifyKycApplication
                                                     "No evidence for KYC application "
                                                             + applicationId)));
         } catch (EvidenceDecryptionException e) {
-            // A missing key or a tampered row: fix it, then re-drive the DLT.
+            // A missing key or a tampered row. Once it is fixed, the job verifies the application.
             throw new NonRetryableEventException(
                     "Cannot open the evidence of KYC application " + applicationId, e);
         }
     }
 
-    @Override
-    public void handle(ConsumedEvent<KycApplicationSubmitted> event, Prepared prepared) {
-        UUID id = event.payload().applicationId();
-        if (!(prepared instanceof Answered(RegistryAnswer answer, Instant at, var panHmac))) {
-            log.info("KYC application {} was already decided; skipping", id);
-            return;
+    /** The second step. Call it inside a transaction: the decision and its events go together. */
+    void handle(UUID id, Prepared prepared) {
+        switch (prepared) {
+            case AlreadyDecided _ ->
+                    log.info("KYC application {} was already decided; skipping", id);
+            case Unanswered _ ->
+                    log.info("KYC application {} stays Submitted; it is asked about again", id);
+            case Answered answered -> decide(id, answered);
         }
-        // Read again: another delivery may have decided it since prepare.
+    }
+
+    private void decide(UUID id, Answered answered) {
+        Instant at = answered.at();
+        // Read again: another delivery or the job may have decided it since prepare.
         KycApplication application = applications.find(id).orElseThrow();
         if (!application.isOpen()) {
             log.info("KYC application {} was decided meanwhile; skipping", id);
             return;
         }
         KycApplication decided =
-                switch (answer) {
+                switch (answered.answer()) {
                     case RegistryAnswer.Denied(RejectionReason reason) ->
                             application.reject(reason, at);
                     case RegistryAnswer.Confirmed() ->
-                            applications.panAlreadyVerified(panHmac)
+                            applications.panAlreadyVerified(answered.panHmac())
                                     ? application.reject(RejectionReason.DUPLICATE_PAN, at)
                                     : application.verify(at);
                 };

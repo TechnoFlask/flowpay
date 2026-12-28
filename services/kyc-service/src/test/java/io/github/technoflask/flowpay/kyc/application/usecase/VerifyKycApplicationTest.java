@@ -169,14 +169,13 @@ class VerifyKycApplicationTest {
                 .doesNotContain("flowpay.kyc.KycReviewRequired");
     }
 
-    /** A technical failure never becomes Rejected: it propagates, and Kafka retries. */
+    /** A technical failure never becomes Rejected, and never holds up the events behind it. */
     @Test
     void anUnavailableRegistryLeavesTheApplicationSubmitted() {
         when(registry.check(any())).thenThrow(new IdentityRegistryUnavailableException("down"));
         KycApplication application = submitted(randomPan());
 
-        assertThatThrownBy(() -> verify.prepare(event(application)))
-                .isInstanceOf(IdentityRegistryUnavailableException.class);
+        run(application);
 
         assertThat(applications.find(application.id()).orElseThrow().status())
                 .isEqualTo(KycStatus.SUBMITTED);

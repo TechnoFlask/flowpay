@@ -90,6 +90,7 @@ The DLT's records go back to their original topic with their key, value and Clou
 
 Realm `flowpay`, imported from `keycloak/flowpay-realm.json`. Self-registered users get the `customer` role. The staff roles `ops` and `admin` are assigned manually, in the realm export only: no API creates staff or grants their roles. `admin` sits beside `ops`, not above it.
 Access tokens are signed with ES256 only (ADR-0009); services reject any other algorithm.
+They also reject a token without the audience `flowpay-api`, which a mapper on each client adds. A new client that calls our API needs that mapper too.
 
 Seeded users:
 

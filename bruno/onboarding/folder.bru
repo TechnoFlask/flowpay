@@ -23,7 +23,7 @@ docs {
 
   | PAN | Outcome |
   |---|---|
-  | digits `9999` | the registry is always down: stays `SUBMITTED`, the event ends in `flowpay.kyc.application.DLT` |
+  | digits `9999` | the registry is always down: stays `SUBMITTED`, and a job asks again every 5 minutes |
   | digits `0000` | `REJECTED`, `PAN_INOPERATIVE` |
   | last letter `Z` | `REJECTED`, `IDENTITY_MISMATCH` |
   | anything else | `VERIFIED` |

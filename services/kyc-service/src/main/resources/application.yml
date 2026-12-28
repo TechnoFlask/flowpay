@@ -25,6 +25,14 @@ flowpay:
       review-cap: 5
       # The wait after the 1st, 2nd, 3rd and 4th rejection; the 5th means Review Required.
       cooldowns: 1h, 24h, 72h, 7d
+    # Applications the Identity Registry could not answer for stay Submitted, and a job asks again.
+    waiting-applications:
+      scheduled: true
+      check-interval: 5m
+      # Younger ones are left to their event.
+      ask-again-after: 5m
+      # Then a human is alerted, and every 24h after that.
+      alert-after: 24h
     # The simulated Identity Registry. Outcomes are fixed rules on the PAN (PAN digits 9999: always
     # down, 0000: inoperative, last letter Z: mismatch); only latency and failures are random.
     identity-registry:
@@ -42,9 +50,8 @@ flowpay:
   #     evidence-keyset: <Tink JSON keyset, AES256_GCM>
   #     pan-keyset: <Tink JSON keyset, HMAC_SHA256_256BITTAG>
 
-# Around the Identity Registry. Resilience4j absorbs blips; longer outages are the Kafka
-# error handler's (5 attempts, then the DLT). Worst case per event: 5 x (3 x 2s + 0.6s) + 15s of
-# Kafka backoff, about 48s, far below max.poll.interval.ms (5 min).
+# Around the Identity Registry. Resilience4j absorbs blips; in a longer outage the application steps
+# aside for waiting-applications above. Worst case per event: 3 x 2s + 0.6s, about 7s.
 resilience4j:
   timelimiter:
     instances:

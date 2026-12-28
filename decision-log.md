@@ -155,7 +155,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Alerts: you: as soon as it is noticed. Then every 24 h, as the others, and a log line when it is over.
 - Rejected: sorting by SQLSTATE (`08`, `53`, `57P0x`) first. It was explained and planned, then dropped while building: the probe is needed anyway for the strange event, and answers the question alone.
 - Cost: a database that answers but refuses writes (full disk, read-only replica) counts as healthy, so its events are dead-lettered. A database that keeps dropping and coming back can use up a good event's 5 attempts. An outage past the topics' 7 days loses events.
-- Not covered: another system being down (the Identity Registry) still ends in the DLT. Decided 2026-12-28, not built yet: S-37.8.
+- Not covered: another system being down. The Identity Registry got its own answer on 2026-12-28, stepping out of the queue: S-37.8.
 - Who: you (wait, alert at once), Claude (the probe). Built as I-4.8.
 
 **Likely questions**
@@ -1935,7 +1935,7 @@ Package by package: `api`, `crypto`, `domain`, `persistence`, `usecase`, `regist
 **S-37.7 `docs/schema.md` loses "M1" from its title** (as S-35.10).
 
 **From the whole-project review, not decided (open):**
-- **S-37.8 (R16)** A dead-lettered verification leaves the application SUBMITTED, so every resubmit answers 409. With #71. **Decided 2026-12-28** (not built yet):
+- **S-37.8 (R16)** A dead-lettered verification leaves the application SUBMITTED, so every resubmit answers 409. With #71. **Decided and built 2026-12-28** (branch `m5/open-questions`; ADR-0002 amended):
   - **An application the Identity Registry can't answer for steps aside.** After the quick retries it stays SUBMITTED and the consumer moves on: no dead letter. A scheduled job asks again, every few minutes, about applications SUBMITTED for too long. One still undecided after about 24 h alerts a human.
   - Why: nothing has to tell "the registry is down" from "it fails for this one person". In an outage everyone steps aside and is picked up when it is back; if one person fails, only they wait. Applications don't depend on each other, so their order doesn't matter.
   - Why not as the database (S-2.7, wait in the queue): the registry has no `SELECT 1`. kyc handles one event at a time, so waiting on one bad case would block everyone.
@@ -1943,6 +1943,9 @@ Package by package: `api`, `crypto`, `domain`, `persistence`, `usecase`, `regist
   - Rejected: trusting a provider's `/health`. It can say "ok" while the real check fails.
   - Rejected: the simulator as a separate service. The timeout and retry wrapper already exists; it would add only a network hop.
   - Cost: a scheduled job, a query and an alert to look after; after an outage a decision comes up to one job interval late.
+  - In code (Claude): `VerifyKycApplication.prepare` returns `Unanswered` instead of throwing, so the event is done. `VerifyWaitingKycApplications` runs every 5 minutes over applications SUBMITTED for 5 minutes or more, through the same two steps, so the `WHERE status = 'SUBMITTED'` guard keeps job, event and replicas from deciding twice. All of them each run, no batch limit: with one, a few that always fail could take every place.
+  - In code (Claude): one alert a day with the count and the oldest, not one per application, which an outage would turn into a flood. Cost: someone who becomes overdue just after an alert is counted only in the next day's. When it last alerted is in memory: a restart may repeat it, and each replica sends its own.
+  - Side benefit: an application whose event was dead-lettered (evidence that can't be opened) is also SUBMITTED, so the job decides it once the cause is fixed, without a re-drive.
   - Who: agreed. You: keep trying until it succeeds, one bad case can't be predicted. Claude: wait in the database, not in the queue. You then likened it to a frequent reconciliation job.
 - **S-37.9 (R14)** The dev crypto keys ship in the jar (`local` profile in `application.yml`).
 - **S-37.10 (R14)** The registry simulator is wired in every profile.
@@ -2470,12 +2473,14 @@ Internet → Caddy (443) ─ /                     → Angular files
 - Who: agreed.
 - Interview: *"Your session cookie is sent automatically. What stops evil.com from making a transfer?"*
 
-**S-40.14 A service accepts only tokens whose audience is our API (decided 2026-12-28, not built yet).** Found as: a service accepts Keycloak's ID token as if it were an access token. Confirmed on the real Keycloak, 2026-12-24. Both are signed by the same realm with the same key, and we check neither the audience nor the token type (ADR-0009).
+**S-40.14 A service accepts only tokens whose audience is our API (decided and built 2026-12-28, branch `m5/open-questions`).** Found as: a service accepts Keycloak's ID token as if it were an access token. Confirmed on the real Keycloak, 2026-12-24. Both are signed by the same realm with the same key, and we check neither the audience nor the token type (ADR-0009).
 - Not a hole today: the only clients are ours, and the browser never sees an ID token. It was there before the gateway.
 - Decision: Keycloak writes our API's audience into access tokens, and every service checks it. An ID token names the app that logged in instead, so it is refused.
 - Why the audience: it also refuses access tokens made for another app on the same Keycloak. Rejected: checking `typ`, which stops only the ID token; checking both, since the audience already covers it.
 - One audience for all services, not one each (Claude): the gateway passes the same token to every service. One each would need a token exchange per service.
 - Cost: every new client that should call the API needs the audience set in Keycloak, or its tokens get a 401. It doesn't help against a stolen access token: that one has the right audience.
+- In code (Claude): Boot's `audiences: flowpay-api` in `flowpay-platform.yml`, so every service gets it with no Java. In Keycloak, an audience mapper on each client that calls the API, not a default client scope: a client added later has to ask for access instead of getting it silently.
+- Checked on a real Keycloak: both clients' access tokens carry `flowpay-api`, their ID tokens don't.
 - Who: you (the audience); found by Claude.
 
 **S-40.5 The gateway verifies the token before it counts by Customer.** Reading the id from an unverified token would let an attacker use a new fake id per request, or spend someone else's limit.
@@ -4289,5 +4294,5 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-25: Caddy moved from the gateway's step 6 to just before deployment, after the frontend: S-40.19.
 - 2026-12-27: PR #74 (gateway) merged to main (41d7488). The CI run on main then failed on a Kafka startup crash; fixed by PR #75 (abfa979): I-44.
 - 2026-12-27: flaky-test audit and CI minutes, PR #76 merged to main (a02c798): I-45. I-9.6 amended. The run on main after it took under a minute instead of about twelve.
-- 2026-12-28: S-37.8 (the Identity Registry down for long) decided: applications step aside and a scheduled job asks again. Not built yet.
-- 2026-12-28: S-40.14 decided: services check the token's audience. Not built yet.
+- 2026-12-28: S-37.8 (the Identity Registry down for long) decided: applications step aside and a scheduled job asks again. Built the same day; ADR-0002 amended.
+- 2026-12-28: S-40.14 decided: services check the token's audience. Built the same day; ADR-0009 amended.

@@ -4296,3 +4296,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-27: flaky-test audit and CI minutes, PR #76 merged to main (a02c798): I-45. I-9.6 amended. The run on main after it took under a minute instead of about twelve.
 - 2026-12-28: S-37.8 (the Identity Registry down for long) decided: applications step aside and a scheduled job asks again. Built the same day; ADR-0002 amended.
 - 2026-12-28: S-40.14 decided: services check the token's audience. Built the same day; ADR-0009 amended.
+- 2026-12-28: PR #77 (S-37.8 and S-40.14) merged to main (1f17a39).

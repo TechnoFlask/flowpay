@@ -67,7 +67,12 @@ final class Keycloak {
                         admin,
                         """
                         {"clientId": "%s", "publicClient": true, "directAccessGrantsEnabled": true,
-                         "standardFlowEnabled": false}
+                         "standardFlowEnabled": false,
+                         "protocolMappers": [
+                           {"name": "flowpay-api audience", "protocol": "openid-connect",
+                            "protocolMapper": "oidc-audience-mapper",
+                            "config": {"included.custom.audience": "flowpay-api",
+                                       "access.token.claim": "true"}}]}
                         """
                                 .formatted(CLIENT),
                         Map.of());

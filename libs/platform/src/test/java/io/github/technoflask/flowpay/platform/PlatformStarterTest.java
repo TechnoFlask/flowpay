@@ -13,6 +13,7 @@ import io.github.technoflask.flowpay.platform.testapp.TestApplication;
 import io.github.technoflask.flowpay.platform.testing.TestTokens;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -95,6 +96,46 @@ class PlatformStarterTest {
                             claims -> claims.issuer("http://elsewhere/realms/flowpay"));
 
             assertUnauthenticated(get("/test/me", token));
+        }
+
+        /** An ID token names the client that logged the user in, not the API. */
+        @Test
+        void idTokenIsRejected() {
+            String token =
+                    tokens.token(
+                            UUID.randomUUID(),
+                            claims -> claims.audience("flowpay-gateway").claim("typ", "ID"));
+
+            assertUnauthenticated(get("/test/me", token));
+        }
+
+        @Test
+        void accessTokenForAnotherApiIsRejected() {
+            String token =
+                    tokens.token(
+                            UUID.randomUUID(),
+                            claims -> claims.audience("another-api").claim("typ", "Bearer"));
+
+            assertUnauthenticated(get("/test/me", token));
+        }
+
+        @Test
+        void tokenWithoutAnAudienceIsRejected() {
+            String token =
+                    tokens.token(UUID.randomUUID(), claims -> claims.audience((String) null));
+
+            assertUnauthenticated(get("/test/me", token));
+        }
+
+        /** Keycloak adds audiences of its own, such as {@code account}. */
+        @Test
+        void tokenForSeveralApisIsAcceptedWhenOursIsAmongThem() {
+            String token =
+                    tokens.token(
+                            UUID.randomUUID(),
+                            claims -> claims.audience(List.of("account", "flowpay-api")));
+
+            assertThat(get("/test/me", token)).hasStatusOk();
         }
 
         @Test

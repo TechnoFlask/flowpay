@@ -335,7 +335,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Service-to-service auth (client credentials or token relay), and the `aud` check (ADR-0009).
 - ~~The API gateway's design (M4 since S-10.1).~~ Decided in S-40.
 - Avro/Protobuf and a schema registry (ADR-0002).
-- ~~payment-service sagas for top-up and payout (ADR-0001).~~ Top-up decided in S-16 (Temporal, ADR-0013); payout still open (S-16.1).
+- ~~payment-service sagas for top-up and payout (ADR-0001).~~ Top-up decided in S-16 (Temporal, ADR-0013); payout out of scope (S-28.2).
 - A circuit breaker on the Identity Registry.
 - KMS or envelope encryption, and key rotation.
 - The production migration job itself (S-3.7 decides that it exists, not how it runs).
@@ -670,7 +670,8 @@ From the M3 design session (2026-11-19). Saga engine recorded as ADR-0013 (draft
 - Why: a top-up is a full end-to-end slice on its own (API → saga → Stripe → webhook → ledger → Activity). Pay-out needs Stripe Connect, a reserve-first saga and fraud holds: a milestone of its own. Bank debit is not realistic yet. Saved cards add the Customer/SetupIntent lifecycle but no new pattern.
 - Rejected: Pots in M3 (S-10.1); pay-in and pay-out together ("a lot of hassle; build incrementally").
 - Who: you.
-- Interview: *"Why only top-ups?"* → pay-in already shows the hard parts (saga, webhooks, idempotency); pay-out adds a different saga (reserve first, then send), designed but not built.
+- Interview: *"Why only top-ups?"* → pay-in already shows the hard parts (saga, webhooks, idempotency); pay-out adds a different saga (reserve first, then send), left out on purpose.
+- Amended 2026-12-28: pay-out is no longer "later" but out of scope (S-28.2).
 
 **S-16.2 A new payment-service owns everything Stripe. It is ADR-0001's anti-corruption layer: no Stripe type or id leaks into wallet-service, which only ever sees a top-up id and an amount.**
 - Why: Stripe is an external rail with its own model, failures and vocabulary; wallet-service stays the single owner of money (ADR-0001). Funding is still caused through `FundWallet`, the operation the dev trigger uses.
@@ -1397,6 +1398,15 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Who: you (order, AML doubt), Claude (dependencies: authz blocks admin and pay-out approvals).
 - Src: scope discussion 2026-11-26.
 - Amended 2026-11-26: the authz design session (S-29) found no need for a permission layer; "needs real permissions" became a separate admin role plus a reporting service (S-29.7).
+- Amended 2026-12-28: pay-outs are out of scope (S-28.2). AML is still a "maybe".
+
+**S-28.2 Pay-outs are out of scope: FlowPay won't build them. The order is now Angular frontend → deploy-readiness review → Caddy and deployment. (2026-12-28)**
+- Why (you): bad return on the effort. Pay-outs are quite a bit harder than pay-ins just to integrate, and give no new resume point to explain.
+- Why (Claude): top-up already shows the skills behind them (a long-running Temporal workflow, a call with an unknown outcome, late webhooks, safe undo, reconciliation). The rest is mostly Stripe Connect onboarding: integration work, not engineering.
+- Rejected: building them now (a milestone of its own that delays the frontend and deployment, and reopens reconciliation, admin totals, notifications and gateway limits).
+- Cost: money can enter FlowPay and move between Wallets, but never leave. The one new idea, reserve first and then send, is explained but not shown in code.
+- Who: you, Claude agreeing.
+- Interview: *"Why is there no pay-out?"* → left out on purpose. It reuses the patterns top-up already proves. The real difference is that you reserve the money before sending it, and the bank can still reject it after it's marked paid, so the reservation has to be reversible.
 
 ## S-29. Admin role and the reporting service (authz design session, 2026-11-26)
 
@@ -1597,7 +1607,7 @@ Refines S-16.19's last slice. Before asking, Claude checked the code: no trace c
 - Cost: the test runs last (`ClassOrderer.OrderAnnotation`, `@Order(Integer.MAX_VALUE)`) and alone. It needs Postgres's superuser (`docker compose exec psql`) and a Kafka admin client in the e2e module.
 - Who: Claude.
 
-**Open after this session:** the pay-out metric (waits for pay-outs). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
+**Open after this session:** ~~the pay-out metric (waits for pay-outs)~~ (dropped with pay-outs, S-28.2). Quiet days, closed days, endpoints, and the name and schema were settled in S-29.10 to S-29.13.
 
 ## S-30. A Top-up step that breaks (whole-project review R1–R3, 2026-11-27)
 
@@ -4297,3 +4307,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-28: S-37.8 (the Identity Registry down for long) decided: applications step aside and a scheduled job asks again. Built the same day; ADR-0002 amended.
 - 2026-12-28: S-40.14 decided: services check the token's audience. Built the same day; ADR-0009 amended.
 - 2026-12-28: PR #77 (S-37.8 and S-40.14) merged to main (1f17a39).
+- 2026-12-28: pay-outs decided out of scope: S-28.2. S-16.1, S-28.1, S-9 and S-29's open list amended.

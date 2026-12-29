@@ -118,12 +118,12 @@ public final class ServicePostgres {
 
     private static PostgreSQLContainer start() {
         // Keep in step with infra/compose.yaml, except max_connections: Spring caches one context
-        // per distinct test configuration, each with its own pool of 10, and the default of 100
-        // runs out at about ten contexts.
+        // per distinct test configuration, each with its own pool of 10. It keeps at most 32, so
+        // 400 never runs out; a pool left short fails whichever test needs two connections at once.
         PostgreSQLContainer postgres =
                 new PostgreSQLContainer("postgres:18.6-alpine")
                         .withCommand(
-                                "postgres", "-c", "wal_level=logical", "-c", "max_connections=300")
+                                "postgres", "-c", "wal_level=logical", "-c", "max_connections=400")
                         .withNetwork(NETWORK)
                         .withNetworkAliases("postgres")
                         .withCopyFileToContainer(

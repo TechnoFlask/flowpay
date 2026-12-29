@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.wallet;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import io.github.technoflask.flowpay.platform.temporal.StuckActivityAlerts;
 import io.github.technoflask.flowpay.platform.testing.ServicePostgres;
@@ -44,6 +45,12 @@ class WalletServiceApplicationTest {
     @Test
     void temporalClientUsesTheDefaultNamespace() {
         assertThat(workflowClient.getOptions().getNamespace()).isEqualTo("default");
+    }
+
+    /** Ours to start, since the starter's own way is switched off. */
+    @Test
+    void theTemporalWorkerStarts() {
+        await().until(workers::isStarted);
     }
 
     /** The platform's bean reaches the workers Temporal's auto-configuration makes. */

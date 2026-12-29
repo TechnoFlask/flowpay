@@ -47,3 +47,11 @@ Now `prepare` reports "no answer" instead of throwing. The event is done, the ap
 Waiting on the topic, as for the database, would be wrong here. An external system has no `SELECT 1`, so one application it always fails for looks like an outage, and would block everyone behind it forever. We rejected a circuit breaker on the queue for the same reason: while one event blocks, the breaker sees only that event's failures.
 
 This works because the applications don't depend on each other, so their order doesn't matter, and because the aggregate's own status says what is unfinished. An event without both still goes to the DLT.
+
+## Amendment (2026-12-29): a lost slot is ours to notice
+
+Slot lag was only a metric. In a failure drill Postgres dropped the WAL a stopped connector needed, and no event left any service again, while Debezium retried forever and reported `RUNNING` and every service was healthy.
+
+Each publishing service now checks its own slot every minute and alerts when it falls behind or is lost. The connectors use `snapshot.mode=when_needed`, so dropping the dead slot is enough: the connector finds its position gone and publishes the outbox again. A person does it with a script, within the outbox's 7 days (`infra/README.md`).
+
+We rejected letting a service drop the slot itself. That needs replication rights the services don't have, and dropping a slot that still works loses events.

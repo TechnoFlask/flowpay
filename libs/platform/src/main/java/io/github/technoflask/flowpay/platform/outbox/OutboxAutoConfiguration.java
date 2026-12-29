@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.platform.outbox;
 
 import io.github.technoflask.flowpay.platform.retention.RetentionPurge;
 import io.github.technoflask.flowpay.platform.retention.RetentionPurgeSchedule;
+import io.github.technoflask.flowpay.platform.schedule.FixedDelaySchedule;
 import io.github.technoflask.flowpay.platform.tracing.TraceContexts;
 import io.github.technoflask.flowpay.platform.tracing.TracingAutoConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -24,8 +25,9 @@ import tools.jackson.databind.json.JsonMapper;
  * The transactional outbox (ADR-0002) for services with a database. Backs off without jOOQ, so
  * services and tests without one are unaffected.
  *
- * <p>The replication-slot lag gauge is registered when {@code flowpay.outbox.replication-slot}
- * names the service's Debezium slot (the {@code slot.name} in {@code infra/debezium/}).
+ * <p>The replication-slot lag gauge is registered, and the slot checked every minute for alerts,
+ * when {@code flowpay.outbox.replication-slot} names the service's Debezium slot (the {@code
+ * slot.name} in {@code infra/debezium/}).
  *
  * <p>The purge runs when {@code flowpay.outbox.retention} is set, every {@code
  * flowpay.outbox.purge-interval} (default 5h), first a minute after start. Services without an
@@ -35,6 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnClass(DSLContext.class)
 @ConditionalOnBean(DSLContext.class)
 public class OutboxAutoConfiguration {
+
+    private static final Duration SLOT_CHECK_INTERVAL = Duration.ofMinutes(1);
 
     @Bean
     Outbox outbox(
@@ -57,6 +61,22 @@ public class OutboxAutoConfiguration {
             @Value("${flowpay.outbox.replication-slot}") String slotName) {
         ReplicationSlotLag lag = new ReplicationSlotLag(dsl, slotName);
         return () -> registry.ifAvailable(lag::register);
+    }
+
+    @Bean
+    @ConditionalOnProperty("flowpay.outbox.replication-slot")
+    FixedDelaySchedule replicationSlotAlerts(
+            DSLContext dsl,
+            ObjectProvider<Clock> clock,
+            @Value("${flowpay.outbox.replication-slot}") String slotName) {
+        return new FixedDelaySchedule(
+                "replication-slot-alerts",
+                new ReplicationSlotAlerts(
+                        dsl,
+                        clock.getIfAvailable(Clock::systemUTC),
+                        slotName,
+                        ReplicationSlotAlerts.BEHIND_BYTES),
+                SLOT_CHECK_INTERVAL);
     }
 
     @Bean

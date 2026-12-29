@@ -8,6 +8,8 @@ spring:
   # dispute activities). Wallet runs no workflows, so there are no workflow packages to scan.
   temporal:
     namespace: default
+    # Not the starter's way, which stops the service when Temporal is down: see WorkerStart.
+    start-workers: false
     workers-auto-discovery:
       register-activity-beans: true
 

@@ -358,6 +358,13 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 
 ## S-9. Not decided yet ("what's next?" questions)
 
+- **Lighter infrastructure for the deployment (measured 2026-12-29, you asked).** Full e2e stack after the same load, swap included, one run each: 4,434 MB as it is; the six services 2,019 MB, lgtm 757, Keycloak 587, Kafka Connect 327, Postgres 290, kafka-native 234.
+  - Redpanda in place of Kafka: 103 MB, no code change, money and events right. `kafka-native` is for development only; the JVM image took 282 MB. Tried in `dev-container` mode only: its production settings and the failure drills are still to do. Source-available licence, not open source.
+  - Debezium Server: about 272 MB for one process before its connector even ran (I didn't get it fully configured), and it runs one connector per process; we have three. Worse than one Kafka Connect, which takes about 250 MB with a 192 MB heap.
+  - Redpanda Connect's `postgres_cdc`: needs an enterprise licence.
+  - Services: Java 25's AOT cache (Dockerfile only) starts them in 1 to 5 s instead of 2 to 11, for an image about 90 to 140 MB larger. With it, compact object headers and a 192 MB heap they take 1,795 MB (11% less). A smaller heap barely helps: in wallet only 86 MB of about 390 is heap, the rest is loaded classes and compiled code. GraalVM native not tried.
+  - Keycloak with a 256 MB heap: 489 MB.
+- **Restoring a Postgres backup needs a plan for Debezium's stored position.** Found by accident: with a database older than the position kept in Kafka, Debezium skips new events until the WAL passes that position, reports RUNNING and logs nothing; `ReplicationSlotAlerts` sees a healthy slot. Reset the connectors' offsets as part of any restore.
 - Service-to-service auth (client credentials or token relay), and the `aud` check (ADR-0009).
 - ~~The API gateway's design (M4 since S-10.1).~~ Decided in S-40.
 - Avro/Protobuf and a schema registry (ADR-0002).

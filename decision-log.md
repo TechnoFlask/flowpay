@@ -4367,3 +4367,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-29: failure drills on the real stack: S-4.7. wallet-service starts without Temporal: S-4.8. A lost replication slot alerts and has a repair script: S-4.9.
 - 2026-12-29: PR #78 (S-4.8 and S-4.9) merged to main (dfd7e78).
 - 2026-12-29: Redpanda tried and dropped, Kafka stays: S-4.10. Three recovery faults fixed on `fix/recover-after-outages`: S-4.11.
+- 2026-12-29: PR #79 (S-4.11) merged to main (ad3cb38).

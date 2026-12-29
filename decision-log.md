@@ -240,7 +240,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Found: S-4.8, and three gaps for the deploy-readiness review: no restart policy on any long-running container; alerts are log lines nobody is sent; one Postgres with no backup, and Keycloak's users on no volume.
 - Second round the same day ("doomsday", you asked for every combination), under live traffic with an independent tally of every balance. Postgres: out of connections, rows and a table locked, frozen, off the network, disk full, WAL full. Debezium and Kafka each dead and frozen alone; the replication slot lost; Kafka's volume wiped. 18 rounds of combined outages (every three of ten parts in every up/down mix), then all ten killed at once. 10 refunds and 20 disputes in flight through six crashes. Attacks: races, forged tokens and webhooks, junk input, reading others' data.
 - Result: money exact in every drill (16,261 Transfers, 576 funded Top-ups, 0 mismatches), no notification missing or doubled at the end.
-- Found, not fixed yet: (1) a lost slot stops events silently: Debezium retries forever (`errors.max.retries` -1) and reports RUNNING, services report UP, nothing alerts. Dropping the slot alone doesn't repair it; dropping it and resetting the connector's offsets does, within the outbox's 7 days. With `snapshot.mode=when_needed` dropping the slot is enough, but it still doesn't heal by itself, so an alert is needed too. (2) Temporal, wallet and Kafka Connect exit if Postgres or Kafka isn't up when they start, and Postgres stays down after a full WAL disk: restart policies. (3) Postgres unreachable is a 500 after up to 30 s, not a quick 503. (4) Keycloak's dev database lost a just-created user on SIGKILL (most likely its delayed write; not traced further).
+- Found (1 is fixed in S-4.9, the rest not yet): (1) a lost slot stops events silently: Debezium retries forever (`errors.max.retries` -1) and reports RUNNING, services report UP, nothing alerts. Dropping the slot alone doesn't repair it; dropping it and resetting the connector's offsets does, within the outbox's 7 days. With `snapshot.mode=when_needed` dropping the slot is enough, but it still doesn't heal by itself, so an alert is needed too. (2) Temporal, wallet and Kafka Connect exit if Postgres or Kafka isn't up when they start, and Postgres stays down after a full WAL disk: restart policies. (3) Postgres unreachable is a 500 after up to 30 s, not a quick 503. (4) Keycloak's dev database lost a just-created user on SIGKILL (most likely its delayed write; not traced further).
 - Not drilled: slow or lossy networks, outages of days, losing Postgres's disk (no backup to restore), a machine power cut (only processes were killed), high load. The scripts were throwaway, not in the repo.
 
 **S-4.8 wallet-service starts without Temporal and starts its worker once Temporal answers (branch `fix/wallet-starts-without-temporal`).** Found by S-4.7: Temporal's Spring starter starts the worker once, as the last step of startup, and a failure stopped the service. A wallet restart during a Temporal outage took Transfers down too.
@@ -251,6 +251,14 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - How: `spring.temporal.start-workers: false`, and `wallet/shared/temporal/WorkerStart` tries every 10 s. It is safe to try again: the SDK asks the server before it changes anything.
 - The new test's context was wallet's 31st, which passed the test Postgres's 300 connections (31 pools of 10) and failed another test. The limit is 400 now: Spring keeps at most 32 contexts.
 - Who: you (wallet yes, payment no); Claude (the how).
+
+**S-4.9 A lost replication slot alerts, and one script repairs it (2026-12-29, branch `fix/wallet-starts-without-temporal`).** Found by S-4.7: after losing its slot Debezium retries forever and reports RUNNING, so no event leaves and nobody is told. Money is unaffected; notifications stop and new Customers get no Wallet.
+- Each publishing service checks its own slot every minute (`ReplicationSlotAlerts`, platform) and alerts when more than 1 GB waits (a quarter of the 4 GB cap: the early warning) or the slot is lost, then every 24 h.
+- Connectors use `snapshot.mode=when_needed`; `infra/debezium/repair-lost-slot.sh <service>` drops the dead slot and restarts the connector, which publishes the outbox again. The inbox skips what was already handled.
+- Rejected: `when_needed` alone (drilled: it doesn't heal while the dead slot exists). A limit on Debezium's retries (`errors.max.retries`=5 showed no difference after 40 s, and Debezium must outlast long outages). Services dropping the slot themselves (needs replication rights; dropping a working slot loses events).
+- Cost: a person must act within the outbox's 7 days. A slot that doesn't exist at all is not alerted, since that is normal before the connector's first start. The alert is still only a log line until alert delivery exists.
+- Proof: drilled on the real stack with 1,857 Transfers; all three services alerted within about 30 s, every notification arrived once after the repair.
+- Who: you (fix it now); Claude (the how). ADR-0002 amended.
 
 ## S-5. KYC design (issues #9, #10)
 
@@ -4334,4 +4342,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-28: PR #77 (S-37.8 and S-40.14) merged to main (1f17a39).
 - 2026-12-28: pay-outs decided out of scope: S-28.2. S-16.1, S-28.1, S-9 and S-29's open list amended.
 - 2026-12-28: AML / risk scoring decided out of scope: S-28.3.
-- 2026-12-29: failure drills on the real stack: S-4.7. wallet-service starts without Temporal: S-4.8.
+- 2026-12-29: failure drills on the real stack: S-4.7. wallet-service starts without Temporal: S-4.8. A lost replication slot alerts and has a repair script: S-4.9.

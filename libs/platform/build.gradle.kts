@@ -21,7 +21,7 @@ dependencies {
 
     // The outbox (ADR-0002) runs on the service's jOOQ DSLContext and transaction. Services bring
     // the database stack (spring-service convention); the outbox auto-configuration backs off
-    // without it, so the platform's own tests need no database.
+    // without it, so the platform's own application tests need no database.
     compileOnly("org.springframework.boot:spring-boot-starter-jooq")
 
     // Alerts for workflow steps whose retries never pass (ADR-0013). Only for the services with a

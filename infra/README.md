@@ -56,7 +56,18 @@ Re-run registration after editing a connector config: `docker compose -f infra/c
 
 WAL is per server, so a quiet outbox would otherwise pin every other database's WAL. Every 10s each connector replaces the single row in its database's `debezium_heartbeat` table and sends a record to `__debezium-heartbeat.flowpay.<svc>`; delivering that record lets Debezium confirm its slot position. Heartbeat rows never reach the event topics.
 
-Each publishing service reports its slot's lag as `flowpay.outbox.replication.slot.lag` (bytes) while it runs. A lag that keeps growing means a connector has stopped; at `max_slot_wal_keep_size` Postgres invalidates the slot and the connector must resnapshot.
+Each publishing service reports its slot's lag as `flowpay.outbox.replication.slot.lag` (bytes) while it runs. A lag that keeps growing means a connector has stopped; at `max_slot_wal_keep_size` (4 GB) Postgres invalidates the slot. The service checks its slot every minute and logs an `ALERT`, then one per 24 hours while it lasts:
+
+- **Falling behind** (more than 1 GB waits): the connector is down or stuck. Get it running and it catches up by itself.
+- **Lost**: Postgres has dropped WAL the connector still needed. No event leaves the service until the slot is repaired, though Debezium keeps retrying and reports `RUNNING`. Money is not affected, but notifications stop and new Customers get no Wallet.
+
+To repair a lost slot, once Kafka Connect is up:
+
+```sh
+infra/debezium/repair-lost-slot.sh wallet   # or kyc, payment
+```
+
+It drops the dead slot and restarts the connector, which sees that its position is gone and takes a new snapshot (`snapshot.mode=when_needed`). Do it before the outbox's 7 days are over.
 
 Outbox rows are kept for `flowpay.outbox.retention` (7 days), then deleted by the service itself every 5 hours (`flowpay.outbox.purge-interval`), starting a minute after it starts so frequent restarts don't postpone it; one instance purges at a time (an advisory lock). Within that window, nothing is lost if a slot is invalidated or Kafka Connect's offsets are wiped: the connector's snapshot republishes the retained rows, and consumers' inboxes drop the ones they already processed. Older events are gone from the database and survive only on their topics.
 

@@ -12,6 +12,7 @@
   "publication.name": "kyc_outbox",
   "publication.autocreate.mode": "disabled",
   "slot.name": "kyc_outbox_slot",
+  "snapshot.mode": "when_needed",
   "tombstones.on.delete": "false",
   "heartbeat.interval.ms": "10000",
   "heartbeat.action.query": "WITH previous AS (DELETE FROM debezium_heartbeat) INSERT INTO debezium_heartbeat (beat_at) VALUES (now())",

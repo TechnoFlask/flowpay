@@ -260,6 +260,20 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Proof: drilled on the real stack with 1,857 Transfers; all three services alerted within about 30 s, every notification arrived once after the repair.
 - Who: you (fix it now); Claude (the how). ADR-0002 amended.
 
+**S-4.10 Kafka stays; Redpanda was tried and dropped (2026-12-29).** You wanted lighter infrastructure for a cheap server. Swapped on a branch; all tests, e2e tests and most failure drills passed, and money was right in every drill.
+- Why not: consumers could stop reading without any error, while connected and reported Stable. It happened after long broker outages (45 s) with the client's default settings, and after the broker's data was wiped even with the workaround (`metadata.recovery.strategy=none`): fine three times, stuck the fourth. Only restarting the service brought it back. Likely cause (from another project's report, not proven here): the client reopens its session without the topic's id and drops Redpanda's answers silently.
+- The saving is small: about 180 MB after the drills with safe settings, against 234 MB for kafka-native (not identical tests). The 103 MB measured first was in developer mode.
+- Also learned: its image defaults to developer mode and answers producers before data is on disk; it refuses to start after 5 unclean stops unless `crash_loop_limit` is raised; it starts a 30-day enterprise trial.
+- Not done: the same wipe test on Kafka, so this is no proof that Kafka passes it. In the 45 s freeze, Kafka recovered with its defaults and Redpanda didn't.
+- Bigger savings for the server: monitoring off it (757 MB), service startup and memory settings (about 220), smaller Keycloak and Connect heaps (about 175). 8 GB still recommended; decided at deployment.
+- Who: you (try it, then drop it); Claude recommended both.
+
+**S-4.11 Three recovery faults found by those drills, fixed (2026-12-29, branch `fix/recover-after-outages`).** All three were there before Redpanda.
+- **A service that started while Postgres was down stayed broken, and reported healthy, until restarted.** Boot asks the database for its kind once, at startup; without an answer jOOQ kept a generic dialect, and Postgres refused its writes. Fix: `spring.jooq.sql-dialect: postgres` in `flowpay-platform.yml`. Test: `DatabaseDownAtStartTest`.
+- **Debezium took about 5 minutes to resume after a 45 s Kafka freeze.** Kafka Connect waits up to 5 minutes for a lost worker to return, and we run only one. Fix: `CONNECT_SCHEDULED_REBALANCE_MAX_DELAY_MS: 0`. On Kafka, events now flow within about 15 s. Cost: with several workers, a brief restart of one would move its connectors at once.
+- **A recovered Top-up could ignore its payment.** After Temporal's Reset, Stripe's signal can arrive while the workflow still replays and doesn't know its PaymentIntent, so it was dropped as someone else's. The money was safe: the end of the payment window asks Stripe. Fix: `PaymentSettlement` keeps the news by `pi_` id and compares later, as `RefundNews` already did. Found because `TopUpRecoveryTest` failed now and then; `aPaymentHeardBeforeThePaymentIntentIsKnownStillCounts` now triggers it every time. Not versioned with `getVersion`: nothing is deployed, so no old histories exist.
+- Who: you (keep the first two; the third in the same PR); Claude (the how).
+
 ## S-5. KYC design (issues #9, #10)
 
 **S-5.1 Onboarding flow:** submit (sync, 201 Submitted) → verify (async, from the outbox event) → `KycVerified` or `KycRejected` → wallet-service and notification-service react.
@@ -359,7 +373,7 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 ## S-9. Not decided yet ("what's next?" questions)
 
 - **Lighter infrastructure for the deployment (measured 2026-12-29, you asked).** Full e2e stack after the same load, swap included, one run each: 4,434 MB as it is; the six services 2,019 MB, lgtm 757, Keycloak 587, Kafka Connect 327, Postgres 290, kafka-native 234.
-  - Redpanda in place of Kafka: 103 MB, no code change, money and events right. `kafka-native` is for development only; the JVM image took 282 MB. Tried in `dev-container` mode only: its production settings and the failure drills are still to do. Source-available licence, not open source.
+  - ~~Redpanda in place of Kafka: 103 MB, no code change, money and events right. Tried in `dev-container` mode only.~~ Dropped after the failure drills: S-4.10. `kafka-native` is for development only; the JVM image took 282 MB.
   - Debezium Server: about 272 MB for one process before its connector even ran (I didn't get it fully configured), and it runs one connector per process; we have three. Worse than one Kafka Connect, which takes about 250 MB with a 192 MB heap.
   - Redpanda Connect's `postgres_cdc`: needs an enterprise licence.
   - Services: Java 25's AOT cache (Dockerfile only) starts them in 1 to 5 s instead of 2 to 11, for an image about 90 to 140 MB larger. With it, compact object headers and a 192 MB heap they take 1,795 MB (11% less). A smaller heap barely helps: in wallet only 86 MB of about 390 is heap, the rest is loaded classes and compiled code.
@@ -4352,3 +4366,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-28: AML / risk scoring decided out of scope: S-28.3.
 - 2026-12-29: failure drills on the real stack: S-4.7. wallet-service starts without Temporal: S-4.8. A lost replication slot alerts and has a repair script: S-4.9.
 - 2026-12-29: PR #78 (S-4.8 and S-4.9) merged to main (dfd7e78).
+- 2026-12-29: Redpanda tried and dropped, Kafka stays: S-4.10. Three recovery faults fixed on `fix/recover-after-outages`: S-4.11.

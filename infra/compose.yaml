@@ -130,6 +130,9 @@ services:
       # quiet connector something to commit. The image's own variable; it overrides
       # CONNECT_OFFSET_FLUSH_INTERVAL_MS.
       OFFSET_FLUSH_INTERVAL_MS: 10000
+      # After losing the broker, start the connectors again at once. The default waits up to 5
+      # minutes for another worker to return, and there is only this one.
+      CONNECT_SCHEDULED_REBALANCE_MAX_DELAY_MS: 0
       # Connector configs in debezium/ reference passwords as ${env:...}, resolved here.
       CONNECT_CONFIG_PROVIDERS: env
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider

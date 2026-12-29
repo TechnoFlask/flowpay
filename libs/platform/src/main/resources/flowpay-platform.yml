@@ -15,6 +15,10 @@ spring:
           # Only tokens made for our API. Keycloak adds it per client (flowpay-realm.json); an ID
           # token names the client instead, so it is refused.
           audiences: flowpay-api
+  jooq:
+    # Not detected: Boot asks the database once, at startup. A service that starts while Postgres is
+    # down would keep a generic dialect, and its writes would fail until a restart.
+    sql-dialect: postgres
   kafka:
     consumer:
       # A new consumer group starts from the oldest retained event, never skipping ahead.

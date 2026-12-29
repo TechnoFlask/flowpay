@@ -234,6 +234,21 @@ Interviewers love "what would you do differently?" or "what did you get wrong?".
 - Cost: the external call repeats on every redelivery, so it must be safe to repeat (a read). The state may change between the call and the write, so the write is guarded.
 - Who: you ("holding the tx is bad"). Src: #10 Q8, ADR-0002 amendment. How: I-4.3.
 
+**S-4.7 Failure drills on the real stack (2026-12-29).** You asked what happens when each part dies. On the e2e stack, each was killed with SIGKILL while money moved, then started again: gateway, wallet (mid-transfers, before a top-up, after its charge), payment (past the payment window, webhook never resent), Temporal, Kafka with Debezium, Postgres (mid-transfers), Keycloak.
+- Result: no money lost or doubled. Ledger sum 0, every balance equal to its Postings, 632 Transfers, 14 funded Top-ups, exactly the 1,326 notifications expected.
+- Why it holds: a Transfer is one transaction with its idempotency key; a Top-up's progress lives in Temporal and every step is idempotent; events wait in the outbox.
+- Found: S-4.8, and three gaps for the deploy-readiness review: no restart policy on any long-running container; alerts are log lines nobody is sent; one Postgres with no backup, and Keycloak's users on no volume.
+- Not drilled: a crash during a refund or a dispute, slow networks, outages of days, a lost replication slot. The script was throwaway, not in the repo.
+
+**S-4.8 wallet-service starts without Temporal and starts its worker once Temporal answers (branch `fix/wallet-starts-without-temporal`).** Found by S-4.7: Temporal's Spring starter starts the worker once, as the last step of startup, and a failure stopped the service. A wallet restart during a Temporal outage took Transfers down too.
+- Why: only top-ups and disputes need Temporal in wallet; Transfers, balances and Activity don't. Calls made meanwhile wait in Temporal.
+- payment-service keeps the old behaviour: without Temporal it does little but show old Top-ups.
+- Rejected: only a container restart policy (the service would loop, with Transfers down, until Temporal is back).
+- Cost: a wrong Temporal address or namespace no longer stops the service at startup; it alerts at once, then every 24 h.
+- How: `spring.temporal.start-workers: false`, and `wallet/shared/temporal/WorkerStart` tries every 10 s. It is safe to try again: the SDK asks the server before it changes anything.
+- The new test's context was wallet's 31st, which passed the test Postgres's 300 connections (31 pools of 10) and failed another test. The limit is 400 now: Spring keeps at most 32 contexts.
+- Who: you (wallet yes, payment no); Claude (the how).
+
 ## S-5. KYC design (issues #9, #10)
 
 **S-5.1 Onboarding flow:** submit (sync, 201 Submitted) → verify (async, from the outbox event) → `KycVerified` or `KycRejected` → wallet-service and notification-service react.
@@ -2859,7 +2874,7 @@ Internet → Caddy (443) ─ /                     → Angular files
 - Domain tests use no mocks. Use-case tests mock only the external port.
 - Each test uses random customers and PANs, because rows persist.
 - ArchUnit enforces the architecture.
-- Test Postgres allows `max_connections=300`, because each cached Spring context has its own pool.
+- Test Postgres allows `max_connections=400` (300 until S-4.8), because each cached Spring context has its own pool.
 - Cost: needs Docker; slower.
 
 **I-9.9 The walking skeleton (#13) is a Bruno collection in `bruno/`, plus a demo in the README.** It inherits OAuth 2.0 PKCE (client `flowpay-bruno`) at collection level, so every request uses one token. Submit KYC generates a fresh ordinary PAN each run, because a Verified PAN can't be verified twice. The folder docs list the simulator rules (Q12). Who: Claude.
@@ -4316,3 +4331,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-28: PR #77 (S-37.8 and S-40.14) merged to main (1f17a39).
 - 2026-12-28: pay-outs decided out of scope: S-28.2. S-16.1, S-28.1, S-9 and S-29's open list amended.
 - 2026-12-28: AML / risk scoring decided out of scope: S-28.3.
+- 2026-12-29: failure drills on the real stack: S-4.7. wallet-service starts without Temporal: S-4.8.

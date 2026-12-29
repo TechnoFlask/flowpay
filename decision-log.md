@@ -4343,3 +4343,4 @@ Tests: each of today's endpoints reaches its service (five stand-ins on real por
 - 2026-12-28: pay-outs decided out of scope: S-28.2. S-16.1, S-28.1, S-9 and S-29's open list amended.
 - 2026-12-28: AML / risk scoring decided out of scope: S-28.3.
 - 2026-12-29: failure drills on the real stack: S-4.7. wallet-service starts without Temporal: S-4.8. A lost replication slot alerts and has a repair script: S-4.9.
+- 2026-12-29: PR #78 (S-4.8 and S-4.9) merged to main (dfd7e78).

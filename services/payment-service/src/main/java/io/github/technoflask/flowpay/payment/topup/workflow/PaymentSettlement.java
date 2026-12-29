@@ -7,6 +7,8 @@ import io.github.technoflask.flowpay.platform.Alerts;
 import io.temporal.failure.ActivityFailure;
 import io.temporal.workflow.Workflow;
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -49,10 +51,14 @@ final class PaymentSettlement {
     private @Nullable String paymentIntentId;
     private @Nullable String clientSecret;
 
-    /** Set by the signals: Stripe's news, which ends any wait. */
-    private boolean paid;
+    /**
+     * The signals' news, which ends any wait: the {@code pi_} ids Stripe called paid or cancelled.
+     * Kept by id, not checked on arrival, because it can come before {@link #open}: a recovered
+     * workflow hears it while still replaying.
+     */
+    private final Set<String> paid = new HashSet<>();
 
-    private boolean canceled;
+    private final Set<String> canceled = new HashSet<>();
 
     /** True from the PaymentIntent until the wait for payment ends. */
     private boolean payable;
@@ -72,16 +78,14 @@ final class PaymentSettlement {
 
     /** The signal: Stripe says the payment succeeded. Ignored for another PaymentIntent. */
     void succeeded(String eventPaymentIntentId) {
-        if (isOurs(eventPaymentIntentId, "payment")) {
-            paid = true;
-        }
+        paid.add(eventPaymentIntentId);
+        warnIfNotOurs(eventPaymentIntentId, "payment");
     }
 
     /** The signal: Stripe says the PaymentIntent was cancelled. Ignored for another one. */
     void canceled(String eventPaymentIntentId) {
-        if (isOurs(eventPaymentIntentId, "cancellation")) {
-            canceled = true;
-        }
+        canceled.add(eventPaymentIntentId);
+        warnIfNotOurs(eventPaymentIntentId, "cancellation");
     }
 
     /** The client secret while the Customer can still pay, else null. */
@@ -163,7 +167,7 @@ final class PaymentSettlement {
 
     /** Stripe's answer says paid; the webhook that should have said so hasn't come. */
     private void noteMissedWebhook(UUID topUpId, String pi) {
-        if (paid) {
+        if (isPaid()) {
             return;
         }
         log.warn(
@@ -187,24 +191,26 @@ final class PaymentSettlement {
 
     /** Stripe has told us the outcome. */
     private boolean hasNews() {
-        return paid || canceled;
+        return isPaid() || canceled.contains(paymentIntentId);
+    }
+
+    private boolean isPaid() {
+        return paid.contains(paymentIntentId);
     }
 
     /** What Stripe told us; call only after {@link #hasNews}. A charge outweighs a cancel. */
     private PaymentStatus news() {
-        return paid ? PaymentStatus.SUCCEEDED : PaymentStatus.CANCELED;
+        return isPaid() ? PaymentStatus.SUCCEEDED : PaymentStatus.CANCELED;
     }
 
-    private boolean isOurs(String eventPaymentIntentId, String what) {
-        if (eventPaymentIntentId.equals(paymentIntentId)) {
-            return true;
+    private void warnIfNotOurs(String eventPaymentIntentId, String what) {
+        if (paymentIntentId != null && !paymentIntentId.equals(eventPaymentIntentId)) {
+            log.warn(
+                    "Ignored a {} for {}: this Top-up's PaymentIntent is {}",
+                    what,
+                    eventPaymentIntentId,
+                    paymentIntentId);
         }
-        log.warn(
-                "Ignored a {} for {}: this Top-up's PaymentIntent is {}",
-                what,
-                eventPaymentIntentId,
-                paymentIntentId);
-        return false;
     }
 
     private String requirePaymentIntent() {

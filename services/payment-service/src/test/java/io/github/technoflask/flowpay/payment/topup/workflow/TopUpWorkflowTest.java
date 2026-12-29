@@ -24,7 +24,9 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.StartAnswer;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpSaga.StillWorking;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentCanceled;
 import io.github.technoflask.flowpay.payment.topup.workflow.TopUpWorkflow.PaymentSucceeded;
+import io.temporal.client.BatchRequest;
 import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowOptions;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.worker.Worker;
@@ -124,6 +126,35 @@ class TopUpWorkflowTest {
         assertThat(payments.cancels).isEmpty();
         // Paid: there is nothing left to confirm.
         assertThat(saga.clientSecret(topUp.id())).isNull();
+    }
+
+    /**
+     * The news can come before the workflow knows its own PaymentIntent: a recovered workflow is
+     * given it while still replaying. Here it comes with the start, before any step has run.
+     */
+    @Test
+    void aPaymentHeardBeforeThePaymentIntentIsKnownStillCounts() {
+        TopUp topUp = topUp("500.00");
+        String pi = FakePayments.paymentIntentId(topUp.id());
+        TopUpWorkflow workflow =
+                client.newWorkflowStub(
+                        TopUpWorkflow.class,
+                        WorkflowOptions.newBuilder()
+                                .setWorkflowId(topUp.id().toString())
+                                .setTaskQueue(TopUpWorkflow.TASK_QUEUE)
+                                .build());
+
+        BatchRequest start = client.newSignalWithStartRequest();
+        start.add(
+                workflow::run,
+                new TopUpWorkflow.Input(topUp.id(), topUp.customerId(), "500.00", "INR", null));
+        start.add(workflow::paymentSucceeded, new PaymentSucceeded(pi));
+        client.signalWithStart(start);
+        awaitClose(topUp);
+
+        assertThat(topUps.moves).containsExactly("awaitPayment " + pi, "paid", "funded");
+        // Not found out by asking Stripe once the window was over.
+        assertThat(payments.cancels).isEmpty();
     }
 
     /** The same request twice: one workflow, one PaymentIntent, the same secret (S-19.2). */

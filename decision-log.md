@@ -2802,6 +2802,23 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 - A cancelled Top-up still gets no event: no money moved, and the Customer usually just left.
 - Who: you found the gap and want the event; Claude (when, and why not for a cancel).
 
+**S-41.31 The inbox announces a live event and doesn't know who listens (observer pattern, with Spring's own events). There is no shared `Channel` interface for SSE, email and the rest.**
+- Why observer: everyone interested reacts. Adding email is one new listener; the inbox and SSE don't change.
+- Rejected: observer plus strategy, with SSE and email as strategies in one loop (your idea). A strategy is for picking one of several ways to do a job. The channels also need different guarantees: a lost live event is harmless, a lost email is gone, so email gets its own Kafka group with retries (S-41.29). One loop would treat them the same, and today it would have one implementation.
+- Where a strategy would fit: inside email, to choose how to send it (a provider, SMTP, a fake for tests).
+- Interview: *"Why no channel interface?"* They share the event, not the guarantees of its delivery.
+- Who: you asked; Claude (the distinction); you agreed.
+
+**S-41.32 A live event carries only its type, no id.** Changes S-41.5, which said a type and an id.
+- Why: the type is enough to know what to fetch again, and a Notification stores no Transfer's or Top-up's id.
+- Who: Claude, stated to you.
+
+**S-41.33 Each send to a tab runs on a virtual thread of its own.**
+- Why: a slow browser blocks its sender, and must hold up neither Kafka nor the other tabs. Order doesn't matter, because events are only hints.
+- Rejected: Spring's `@Async`, which needs switching on and a pool to size, and still sends to one Customer's tabs one after another.
+- Limit: open streams are in memory, so one copy of the service only.
+- Who: Claude, stated to you.
+
 ---
 
 

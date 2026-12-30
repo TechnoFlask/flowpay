@@ -19,7 +19,6 @@ section **S-41**; the numbers in brackets below point there. Nothing is built ye
 
 | Question | Needed by | Proposal |
 |---|---|---|
-| Does a stream event need the id of what changed? A Notification doesn't store one today, only its own id and its source event's. | Step 3 | No: send the type and the Notification's id. The type is enough to know what to refetch. Changes .5 slightly. |
 | When does "Check and finish" go away? The key is forgotten after 24 hours. | Step 6 | After 1 hour, then point to the activity list. |
 | How long do waiting screens keep checking every 30 seconds? | Step 5 | 5 minutes, then a "Check again" button. |
 | A demo login for visitors? Anyone could use it. | Deployment | Discuss then; not part of this plan. |
@@ -105,6 +104,17 @@ Watch for:
 - Open streams must not delay a shutdown.
 - Not every change has a Notification: a cancelled Top-up and a refund have none. The 30-second check
   covers those.
+
+**Built 2026-12-30**, uncommitted on `gateway-event-stream`: `EventsController`, `EventStreams`, `LiveEvent`
+and `HeartbeatSchedule` in `live`; one announcement in `NotifyCustomer`; the gateway's `/api/v1/events` route
+with its own client and a 6-minute timeout. Both services' `check` green (gateway 123 tests, notification 85,
+none skipped). Run for real on a throwaway stack, from a browser session to a Kafka event: the event arrived,
+a heartbeat came every 30 s, and the stream ended cleanly after 5 minutes.
+
+- An event's data is `{"type":"FUNDING_COMPLETED"}`, one of the Notification types. No id (.32).
+- It has no `event:` name, so `EventSource.onmessage` gets them all.
+- The gateway sends the browser nothing until the service's first byte, so the service sends a comment at
+  once. Otherwise `onopen` would come only with the first event or heartbeat.
 
 ## Frontend steps
 
@@ -208,5 +218,8 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 - Caddy serves the built files, and must send the stream on without holding it back.
 - Locally over plain HTTP a browser allows only a few connections to one address, and each open tab's
   stream holds one, so many tabs can stall the app. HTTP/2 through Caddy removes this.
+- Stopping the gateway waits its full 30 s for open streams, then cuts them (measured). Nothing new is
+  accepted meanwhile, and Docker kills a container after 10 s by default. Decide how to stop it: a shorter
+  wait, or ending the streams first. notification-service already ends its own, in about 2 s.
 - Security headers for the page, with Stripe allowed.
 - The demo login, and adding the full test to the deploy checklist.

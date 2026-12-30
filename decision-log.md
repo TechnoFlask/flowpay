@@ -2905,6 +2905,29 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 - Rejected: the same logic written out in each service.
 - Who: Claude, building .4 and .14.
 
+**S-41.48 The KYC form uses Angular's signal forms. The browser checks only that fields are filled in and the PAN's shape; every other rule stays in kyc-service.**
+- Why: one place for the rules (such as the age of 18). The backend's `errors[]` are short endings ("must be at least 18 years ago"), so the page puts the label in front, and its own messages are written the same way.
+- An outage message is kept outside the form: a form error would block the retry until something is typed.
+- A 409 or 429 loads the application again: something changed, perhaps in another tab.
+- Rejected: reactive forms (older style, not signals); repeating the age rule in the browser.
+- Who: Claude, building .14.
+
+**S-41.49 What the app loads by itself carries an `X-Background` header, and the gateway doesn't count it as activity.** Adds to .10.
+- Why: the stream closes every 5 minutes, and the app loads the Wallet again on each reconnect (.5). Those loads counted, so an open tab with nobody there would never be logged out.
+- How: the Wallet and KYC reads always carry it. Someone who is really there is still seen: typing or clicking makes the app send a request that counts (.43).
+- Safe to believe: a false header can only end the sender's own login sooner. The one-hour limit is unchanged.
+- Rejected: loading again only after a click (the balance on screen would go stale); a list of paths in the gateway (it would have to know which pages load what).
+- Interview: *"How does idle logout work when the page updates itself?"*
+- Who: Claude, stated to you.
+
+**S-41.50 Every event, and every (re)connection, makes the app load the Wallet and the KYC application again, whatever the event's type.** While waiting for KYC or the Wallet it also checks every 30 seconds.
+- Why: one rule, and nothing to keep in step with the backend's list of types. The cost is a spare request now and then.
+- The 30-second check needs no cutoff of its own any more: it doesn't count as activity, so the idle logout ends it (changes a detail of .5).
+- After an error answer the browser gives up on a stream; the app opens a new one 30 seconds later.
+- A failed reload keeps "no Wallet" as it was, so a half-filled KYC form isn't lost.
+- Known gap: a change in the few milliseconds between the first load and the stream opening is seen only at the next event or reconnect (at most 5 minutes).
+- Who: Claude, building .5 and .14.
+
 # Part I: Implementation
 
 ## I-1. Code structure

@@ -176,6 +176,16 @@ Watch for:
   9999), rejected (0000), a Wallet about a second after KYC, wallet-service stopped and started again. Not
   seen for real: a balance above zero, a frozen Wallet, a failed refresh, "Setting up your wallet".
 - The 11 end-to-end tests pass with the new seeded passwords (2026-12-30).
+- **Part 2 built and committed 2026-12-30** (.48), not pushed: `kyc-form.ts`, `field-errors.ts`. 78 tests. Run for real:
+  empty form, a birth date under 18, kyc-service stopped (details kept, retry works), then a Wallet through the
+  form. Not seen for real: a 409 or 429, and applying again after a rejection.
+- **Part 3 built and committed 2026-12-30** (.49, .50), not pushed: `live-changes.ts` in `frontend`, and `IdleLogin` in the gateway
+  (`X-Background`). 88 app tests, 125 gateway tests. Run for real: form to Wallet in 1.5 s without a refresh; with
+  notification-service stopped, 30 s, and the stream came back by itself; an untouched tab was logged out exactly 10
+  minutes after its last use, although it had loaded the Wallet again in between.
+- **Open, for the user:** when a login idles out with its tab closed, Keycloak's session lives a few minutes longer. A
+  different person logging in or signing up in that browser then gets "already authenticated as different user", with
+  the first person's email. Likely fix: the gateway also ends Keycloak's session when its own times out.
 - The shared parts: ₹ amount, status label, "couldn't load, try again", toast.
 - **Done when:** a new Customer goes from the form to a Wallet without refreshing, also with the stream
   blocked; with wallet-service down, nobody is told to do KYC.

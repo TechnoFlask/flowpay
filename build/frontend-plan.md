@@ -146,8 +146,7 @@ a heartbeat came every 30 s, and the stream ended cleanly after 5 minutes.
   a session here ended without a logout.
 - **Keycloak's theme and the sign-up rules built 2026-12-30** (.40, .41). Checked on a
   throwaway Keycloak: login, wrong password, every sign-up mistake, a sign-up with accents, the fixed-email page,
-  error and expired pages, a stand-in Google button; light, dark and phone. The end-to-end tests weren't run
-  with the new seeded passwords.
+  error and expired pages, a stand-in Google button; light, dark and phone.
 - After deployment: Google login (.42).
 - **Part 3 built 2026-12-30** (.43 to .45), tried by the user: `LoginClock`, `loginInterceptor`, the warning
   box, the "logged out" message. 40 tests. Run for real: a full 10 minutes idle in two tabs, Esc, typing, the
@@ -170,7 +169,13 @@ Watch for:
   refetch on every reconnect.
 - The six home states from .4. Only 409 `WALLET_NOT_PROVISIONED` means "no Wallet".
 - The KYC form, with the backend's field errors next to the fields.
-- Ask the user: should the KYC form say "use made-up details"? The public page no longer says it's a demo (.35).
+- One line above the KYC form asks for made-up details (.46).
+- Built in three parts: the home page and its states with the balance, the KYC form, then the live stream.
+- **Part 1 built and committed 2026-12-30** (.47), not pushed: `WalletService`, `KycService`, the wallet card, the KYC
+  states, "couldn't load". 62 tests. Run for real on the end-to-end stack: no KYC yet, checking (PAN digits
+  9999), rejected (0000), a Wallet about a second after KYC, wallet-service stopped and started again. Not
+  seen for real: a balance above zero, a frozen Wallet, a failed refresh, "Setting up your wallet".
+- The 11 end-to-end tests pass with the new seeded passwords (2026-12-30).
 - The shared parts: ₹ amount, status label, "couldn't load, try again", toast.
 - **Done when:** a new Customer goes from the form to a Wallet without refreshing, also with the stream
   blocked; with wallet-service down, nobody is told to do KYC.

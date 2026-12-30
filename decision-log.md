@@ -2895,6 +2895,16 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 - Cost: the 10 minutes are written down twice, in the gateway's settings and in `login-clock.ts`. If they drift apart, the 401 still ends it, only without the right warning.
 - Who: you (a 401 goes to the public page), Claude (the rest).
 
+**S-41.46 One line above the KYC form asks people to make up their details. The landing page still doesn't mention a demo.**
+- Why: once online, a visitor could type a real PAN, and we would store it.
+- Rejected: a button that fills in made-up details (Claude's pick, so more visitors get past the form). Saying nothing.
+- Who: Claude raised it, you chose the line.
+
+**S-41.47 What the backend last answered is kept in one of four states: unknown, here, none, failed (`core/latest.ts`).** Used by the Wallet and the KYC application.
+- Why: Angular's `httpResource` forgets its answer when a reload starts or fails, so the page would flicker or lose the balance. And "there is no Wallet" must never look like "we don't know".
+- Rejected: the same logic written out in each service.
+- Who: Claude, building .4 and .14.
+
 # Part I: Implementation
 
 ## I-1. Code structure

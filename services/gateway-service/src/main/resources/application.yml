@@ -26,7 +26,8 @@ server:
     keep-alive-timeout: 60s
   servlet:
     session:
-      # Logged out after this long without a request. Keycloak's own idle limit for this client is
+      # Logged out after this long without a request; reconnecting to the event stream doesn't
+      # count as one (IdleLogin). Keycloak's own idle limit for this client is
       # 15 minutes (flowpay-realm.json): it sees the user only when a token is refreshed, which can
       # be 5 minutes before their last request.
       timeout: 10m
@@ -63,6 +64,8 @@ flowpay:
       reads: 120
       # Per network address: no login yet, or a token we refused.
       without-login: 20
+      # The web app asking who is logged in, when nobody is: once per page load.
+      logged-out-me: 60
       stripe-webhooks: 300
     keycloak:
       # What the browser sees, and the issuer in every token.

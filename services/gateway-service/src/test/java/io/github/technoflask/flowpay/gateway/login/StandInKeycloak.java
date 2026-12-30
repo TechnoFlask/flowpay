@@ -165,6 +165,7 @@ final class StandInKeycloak {
         claims.audience("flowpay-gateway")
                 .claim("nonce", login.nonce())
                 .claim("auth_time", login.passwordEntered().getEpochSecond())
+                .claim("name", "Casey Customer")
                 .claim("realm_access", null)
                 .claim("typ", "ID");
     }

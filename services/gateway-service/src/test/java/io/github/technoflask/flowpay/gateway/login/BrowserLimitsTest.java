@@ -15,12 +15,14 @@ import org.springframework.test.context.TestPropertySource;
 @TestPropertySource(
         properties = {
             "flowpay.gateway.requests-per-minute.without-login=5",
+            "flowpay.gateway.requests-per-minute.logged-out-me=3",
             "flowpay.gateway.requests-per-minute.transfers=2"
         })
 class BrowserLimitsTest extends GatewayTest {
 
     private static final String LOGIN = "/oauth2/authorization/keycloak";
     private static final String WALLET = "/api/v1/wallets/me";
+    private static final String ME = "/api/v1/me";
     private static final String TRANSFERS = "/api/v1/transfers";
 
     @LocalServerPort private int port;
@@ -36,6 +38,12 @@ class BrowserLimitsTest extends GatewayTest {
         browser.logIn(); // Two requests: the start, and the way back from Keycloak.
 
         TestBrowser stranger = new TestBrowser(port);
+        // Looking at the public page takes nothing from the login attempts below.
+        for (int i = 0; i < 3; i++) {
+            assertThat(stranger.get(ME).statusCode()).isEqualTo(401);
+        }
+        assertThat(stranger.get(ME).statusCode()).isEqualTo(429);
+
         for (int i = 0; i < 3; i++) {
             assertThat(stranger.get(LOGIN).statusCode()).isEqualTo(302);
         }
@@ -47,6 +55,7 @@ class BrowserLimitsTest extends GatewayTest {
         assertThat(stranger.get(WALLET).statusCode()).isEqualTo(429);
 
         // The browser that is logged in doesn't notice, and has its own limits.
+        assertThat(browser.get(ME).statusCode()).isEqualTo(200);
         assertThat(browser.get(WALLET).statusCode()).isEqualTo(200);
         assertThat(browser.post(TRANSFERS).statusCode()).isEqualTo(200);
         assertThat(browser.post(TRANSFERS).statusCode()).isEqualTo(200);

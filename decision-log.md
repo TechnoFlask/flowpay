@@ -2625,6 +2625,154 @@ Internet → Caddy (443) ─ /                     → Angular files
 ---
 
 
+## S-41. Angular frontend (design talk, started 2026-12-29)
+
+Still open; nothing is built. Points collected earlier are in `build/angular-frontend-notes.md`.
+
+**S-41.1 The frontend has screens for Customers and admins. Ops gets none.** A Customer can do everything the API lets them: KYC, Wallet, top-up, transfer, activity, notifications. An admin only reads: one dashboard on the summary endpoint.
+- Why no ops screens: rare repairs on one known id, so Bruno is enough, and no endpoints listing stuck items are needed.
+- Cost: the recovery work can't be seen by clicking around; it is shown through Bruno or the README.
+- Who: you (scope); Claude (admin is one page, ops stays in Bruno).
+
+**S-41.2 One Angular app; `/admin` is a lazy-loaded route in it.**
+- Why: one developer, one read-only admin page. Two apps mean a second build, subdomain, login redirect and session cookie.
+- Rejected: two apps on two subdomains, the usual choice (you raised it). Its real benefit is that a script injected into the Customer app can't use an admin's session; ours can only read totals. Split once admins can change things or another team owns it.
+- The route guard is convenience only. The gateway and reporting-service check the role, so a tampered page gets a 403.
+- Who: you asked whether two were worth it; Claude recommended one; you went on with it.
+
+**S-41.3 On load the app asks the gateway's `/me` who is logged in: the Customer's id (added by S-41.12), a display name and roles, nothing else.** A 401 means logged out, and shows the public page. An admin goes to `/admin`, everyone else to the Customer home.
+- Why (you): the browser holds only a session id, so the answer must come from the backend. Claude: the gateway, because it holds the session and needs no knowledge of a Wallet (ADR-0015).
+- To solve while building: a logged-out `/me` uses the 20 a minute per address that login attempts share.
+- Who: you (`/me` on load); Claude (the gateway, its contents).
+
+**S-41.4 The Customer home asks for the Wallet first, then for KYC only if there is no Wallet.**
+- Why (you): most Customers have a Wallet, so most visits need one call.
+- Only 409 `WALLET_NOT_PROVISIONED` means "no Wallet". A 503 or timeout is an error to retry, or an outage would tell Customers with money to do KYC. Verified without a Wallet yet shows "Setting up your wallet".
+- Only the latest rejection is shown. Rejected: a history of attempts (mostly the same generic message, and needs a new endpoint).
+- Deferred: warning before the last try; the API doesn't return the count.
+- Who: you (the order, asked about history); Claude (the rest).
+
+**S-41.5 One server-sent events (SSE) stream tells the browser that something changed, and the app then refetches it.** The notification bell and every waiting screen use it. An event carries a type and an id, never an amount or balance.
+- Why (you): reuse one stream instead of polling, as a general channel and not only for notifications. Claude: only hints, because events can be missed and a screen built from them could be wrong.
+- Rules: connect first, then fetch, and refetch on every reconnect. Waiting screens also check about every 30 seconds, with a cutoff: notification-service may be down, and some outcomes (a cancelled Top-up, a refund) send no event.
+- Rejected: short polling everywhere (each poll counts as activity, so the 10-minute idle logout never happens); long polling.
+- Cost: new backend work. notification-service hosts the stream, with open connections in memory (one copy only). It closes every few minutes, because the token is checked only when it opens. Those reconnects must not count as activity (S-41.10).
+- To test before building: whether the gateway passes events on at once, and whether its 15s timeout cuts the stream.
+- Who: you (SSE, the general channel, refetching); Claude (hints only, the rules, the fallback).
+
+**S-41.6 A Top-up has its own page, `/top-ups/{id}`, and shows our state, never Stripe's.** After Stripe's "succeeded" it says "payment received, adding to your wallet" until the Funding is completed.
+- A declined card or failed 3-D Secure check: try another card on the same Top-up.
+- 3-D Secure is handled by Stripe's SDK (`confirmPayment`, `redirect: 'if_required'`); this page is the `return_url`. To test: that card checks stay in the dialog.
+- Why the id is in the URL: a refresh reopens the form, since the API returns the `client_secret` while payment is possible. Otherwise a second Top-up is started while the first still holds part of the limits.
+- When `FUNDING_COMPLETED` arrives, check the Funding, not the Top-up: payment-service may still say `PAID` for a moment.
+- Who: you (another card, our state only); Claude (the page and URL, the Funding check).
+
+**S-41.7 A Transfer whose answer never came is sent again with the same key, by the app.** It shows "Processing", tries a few times, then says "We couldn't confirm this yet" with a "Check again" button that also uses the same key. It never offers to start over there.
+- Why: a Transfer is one database transaction, so it happened or it didn't; only the app doesn't know. Nothing finishes by itself, so the app must ask.
+- Who: you (Processing); Claude (the resend, the button).
+
+**S-41.8 A definite answer, yes or no, finishes an idempotency key. Only "we don't know" keeps it.** After a decline the next attempt gets a new key, even with the same details: the old key would replay the old decline.
+- Who: you (new key after a decline, because the old one is already stored); Claude (the same-details case).
+
+**S-41.9 The review screen shows the recipient's Handle, large and clear, and no name.**
+- Why: Handles are generated (`adjective.noun.12345`), so a typo almost always belongs to nobody and is a 404 with nothing moved.
+- Deferred: a masked name (your idea), which would catch a real Handle that belongs to the wrong person. wallet-service holds no names, the legal name is encrypted in kyc-service, and events carry no personal data on purpose; it would reopen that.
+- Interview: *"How do you stop someone paying the wrong person?"* UPI apps must show the registered name; say why this one doesn't.
+- Who: you.
+
+**S-41.10 The app warns before an idle logout, then logs out, clears everything and shows the login. The gateway counts idle time itself and ignores the event stream.**
+- How: at 9 minutes "Still there?", where "Stay logged in" sends one request; at 10 the app logs out. It checks the time again when the laptop wakes, and tabs share activity, so a forgotten tab doesn't log out the one in use. The 1-hour limit is warned about too, but can't be extended.
+- Why the gateway must change: the stream reconnects every few minutes, and each reconnect is a request, so an open tab would never be logged out for being idle.
+- Rejected: an event on the stream when the session ends (your first idea). notification-service hosts the stream and doesn't know about sessions, and a sleeping laptop misses events. It remains as a backup: after the session ends the stream's reconnect gets a 401, and the app clears itself.
+- Cost: a small gateway change.
+- Who: you (warn, clear, show login); Claude (the clocks, the gateway change, the flaw in S-41.5).
+
+**S-41.11 After a new login, a Transfer whose answer never came is offered again, never sent by itself.** "We couldn't confirm ₹500 to calm.tiger.04821", with a "Check and finish" button that sends the same key.
+- Why a button: the first request may never have arrived, so the payment may only happen now, perhaps hours later.
+- The button goes away well before 24 hours, when wallet-service forgets the key and the same key would pay again. After that the app points to the activity list. The exact time is not decided.
+- Who: you (log in again, then find out); Claude (the button, the expiry).
+
+**S-41.12 The unfinished payment is the one thing kept when everything is cleared, together with the Customer's id. If `/me` returns someone else, it is deleted before anything is shown.**
+- Why: keys are per Customer, so a second person on the same tab pressing the button would pay from their own Wallet.
+- Interview: *"Two people share a computer. What can go wrong?"*
+- Who: Claude, you agreed.
+
+**S-41.13 An error message stays as long as its problem does.** Field errors sit next to the field. A refusal, such as a limit, stays on the form. Something that can't load says so in its own place, with "Try again" (and the trace id for a 500). A 500 while sending money is "we don't know", so it goes to "Processing" with the same key. Toasts are only for passing things: too many requests, a small action that failed, "You received ₹200".
+- Rejected: toasts for everything but field errors (your first answer). A toast fades and leaves a blank page, or a decline nobody saw.
+- If only notifications are down, only the bell says so.
+- Who: you (field errors, toasts); Claude (the rule); you didn't object.
+
+**S-41.14 The Wallet is one shared copy: a plain `WalletService` holding one `httpResource` for `/wallets/me`, balance and limits together. An event or our own write makes it reload; nothing ever sets the balance or subtracts from it.**
+- Why: it is a copy of something the backend owns. Two changes can cross (you send ₹500 while ₹200 arrives), and only the backend knows the total.
+- How: the SSE endpoint becomes an observable, and one place listens and calls `reload()`. Every view that reads the signal then updates.
+- From Angular's docs: the old value stays during a reload, but reading the value after a failed one throws. So keep the last value and mark it "couldn't refresh".
+- Rejected: NgRx SignalStore (your first idea): a separate library, worth it for lots of state the browser itself owns. A copy per page: they would disagree.
+- Interview: *"Why no state library?"*
+- Who: you (one shared copy, SSE to signal, plain service after comparing); Claude (`httpResource`, reload only, the failure case).
+
+**S-41.15 Logging out does a full page load to the login screen.** It wipes everything in memory, so no service can be forgotten and show the next person a balance. Only S-41.12's unfinished payment stays, in `sessionStorage`.
+- Who: Claude, stated to you.
+
+**S-41.16 One folder per feature (`wallet`, `send`, `top-up`, `kyc`, `activity`, `notifications`, `admin`), plus `core` (event stream, session, idle clock, errors) and `shared` (small visual parts).** A page never imports from another page, only from `core`, `shared` and general features such as `wallet`. A lint rule fails the build otherwise, like ArchUnit in the backend.
+- Why: a feature's files are found together, and the import rule can be seen and enforced. Angular's style guide and our backend do the same.
+- Rejected: top-level `components/`, `services/`, `models/` (your first answer).
+- Src: [Angular style guide](https://angular.dev/style-guide).
+- Who: you (the import rule, by feature after the comparison); Claude (the pushback, the lint rule).
+
+**S-41.17 A component only draws the screen. A feature's logic sits in a service of its own**, such as the send flow's key, retries and when to give up.
+- Why: it is tested with a fake backend and a fake clock, without a screen.
+- Who: you.
+
+**S-41.18 The frontend has its own git repository. The two READMEs link to each other.**
+- Cost: a change to both sides needs two pull requests, backend first, and nothing notices by itself when the two drift apart.
+- Rejected: `frontend/` inside the backend's repository.
+- Who: you; Claude named the cost.
+
+**S-41.19 The API's TypeScript types are written by hand, in each feature's API file.**
+- Why: about a dozen endpoints and one developer.
+- Cost: TypeScript checks only our own code, so a renamed field in Java still compiles here and shows as a blank in the browser. The safety net proposed is one browser test against the real backend (testing, still open).
+- Deferred: OpenAPI published by each service, with a generated client. It is the "write once, generate anywhere" idea for JSON over HTTP. A schema registry is usually for messages, and browsers can't speak plain gRPC.
+- Interview: *"How do the frontend and backend stay in step?"*
+- Who: you (too much to integrate here); Claude (the terms, the safety net).
+
+**S-41.20 The frontend never does sums with money. Amounts stay text from the API to the screen.** The browser's formatter turns `"1200.00"` into ₹1,200.00. To compare, for a hint such as "more than your balance", both are turned into whole paise first; the backend still decides.
+- Why: JavaScript numbers can't hold most decimals exactly (`0.1 + 0.2` is `0.30000000000000004`).
+- Who: Claude, stated to you.
+
+**S-41.21 Tailwind for styling, mobile first and responsive, light and dark. Clean and easy to use before pretty.** Dialogs, menus and keyboard behaviour come from Angular Aria and the CDK, which have no look of their own.
+- Rules: one main button per screen; always say what happened to the money; plain words ("Verify your identity", not "KYC application"); never colour alone.
+- Light or dark follows the device, with a switch in the menu.
+- Rejected: Angular Material (recognisable look).
+- Who: you (Tailwind, mobile first, both modes, usable first); Claude (Aria and CDK, the rules).
+
+**S-41.22 The palette is navy and sand.** The page is sand with navy buttons; dark mode is navy with sand buttons. Colours are defined once and named by job, so changing them means one file.
+- Light: page `#F6F1E7`, card `#FFFDF9`, text `#14223B`, quiet text `#5C6372`, button `#1B2F55`. Dark: page `#0D1626`, card `#162238`, text `#F1EADC`, quiet text `#A3ABBA`, button `#EBD9B4` with `#14223B` text.
+- Green is only for money received, red only for a refusal or error.
+- Rejected: indigo (Claude's pick; you: too close to Stripe), teal (near the green), ink, plum, ocean.
+- Who: you, from Claude's six.
+
+**S-41.23 The two screens we don't draw follow our colours too:** Stripe's card form through its appearance settings, and Keycloak's login page through a theme, a small task near the end. The login page is one of the first things a visitor sees.
+- Who: Claude, stated to you.
+
+**S-41.24 Rules and timing get logic tests, what a screen shows gets a screen test, and one full test runs the real app against the real backend.**
+- Logic: the resend with the same key, and deleting another Customer's unfinished payment. Screen: a refusal stays on the form. Full: sign-up, KYC, Wallet, top-up, Transfer, which also catches a renamed field (S-41.19).
+- Added to the second logic test: nothing about the payment is available until `/me` has answered.
+- Who: you (which kind for each); Claude (one full test for both cases, the addition).
+
+**S-41.25 Logic and screen tests run on every push. The full test is run by hand on the laptop, before each deploy.**
+- Why: it needs five services, Keycloak, Kafka, Temporal and Postgres, and Actions minutes are limited.
+- Cost: it can be forgotten, so it belongs on the deploy checklist.
+- Tools: Vitest (Angular's default) and Playwright.
+- Who: Claude, stated to you.
+
+**S-41.26 No automated test types into Stripe's card form; it is checked by hand, 3-D Secure included. The full test pays through Stripe's API with a test card, as Bruno does.**
+- Why: Stripe says its forms have security measures that prevent automated testing.
+- Src: [Stripe automated testing](https://docs.stripe.com/automated-testing).
+- Who: Claude, stated to you.
+
+---
+
+
 # Part I: Implementation
 
 ## I-1. Code structure

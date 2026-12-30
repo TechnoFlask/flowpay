@@ -1,0 +1,174 @@
+# Angular frontend: build plan (S-41)
+
+Written 2026-12-30, so the build can resume from here alone. The decisions are in `decision-log.md`,
+section **S-41**; the numbers in brackets below point there. Nothing is built yet.
+
+## Ground rules
+
+- **Where:** steps 1 to 3 on a branch from `main` (ad3cb38) in the backend repo. Steps 4 to 10 in a new
+  repo (.18), for example `flowpay-frontend`. Ask the user before creating it on GitHub.
+- **Before each step:** show the file list and wait for a yes. **After it:** explain what was built, then
+  wait again.
+- **Commits:** no Claude attribution; no S-/I- ids or mention of the decision log. Explicit paths.
+- **Files:** Write/Edit for source, never Bash rewrites.
+- **Checks:** backend steps run that service's `check`; frontend steps run lint, tests and a build.
+  Verify locally and push once, because Actions minutes are limited.
+- No test depends on real time passing. The idle clock and the resends take a fake clock.
+
+## Questions for the user
+
+| Question | Needed by | Proposal |
+|---|---|---|
+| Does a stream event need the id of what changed? A Notification doesn't store one today, only its own id and its source event's. | Step 3 | No: send the type and the Notification's id. The type is enough to know what to refetch. Changes .5 slightly. |
+| When does "Check and finish" go away? The key is forgotten after 24 hours. | Step 6 | After 1 hour, then point to the activity list. |
+| How long do waiting screens keep checking every 30 seconds? | Step 5 | 5 minutes, then a "Check again" button. |
+| A demo login for visitors? Anyone could use it. | Deployment | Discuss then; not part of this plan. |
+
+## Backend steps
+
+### 1. Can the gateway carry an event stream? (throwaway test)
+
+The one part of the design that may not work, so it comes first. A test service sends an event every few
+seconds for over a minute, through the real gateway routes. Nothing is kept except the answer, and
+perhaps the test.
+
+- **Find out:** does each event arrive at once, or only when the response ends? Does `read-timeout: 15s`
+  cut a stream that is open longer, or one that is silent longer? What does the circuit breaker record
+  when the browser leaves, or when the service stops mid-stream?
+- **Done when:** each question has an answer from a run, not from reading code.
+- **If it fails:** stop and go back to the user. Options: a client of its own for the stream's route, or
+  short polling on waiting screens only.
+
+### 2. `/me`, and idle time that ignores the stream (.3, .10, .12)
+
+- `GET /api/v1/me` in the gateway: Customer id, display name, roles. A 401 without a session.
+- A logged-out `/me` must not use up the 20 a minute per address that login attempts share. Give it a
+  limit of its own rather than none.
+- The gateway ends a session after 10 minutes without a request **that counts**. The stream's path doesn't
+  count. Same shape as `LongestLogin`, which already ends a login after an hour.
+- `/me` also says when the hour ends, so the app can warn. The gateway already reads `auth_time`.
+- **Done when:** a session with only the stream open ends after 10 minutes; any other request extends it;
+  the hour still can't be extended; `/me` never returns a token.
+
+Watch for:
+- Tomcat's own idle timeout sees every request, the stream included, so it can't do this job. It stays as
+  the clean-up for closed browsers.
+- Keycloak's idle limit for this client is 15 minutes and is longer on purpose. Keep it longer.
+- Which name Keycloak puts in the ID token depends on its scopes. Check before promising a display name.
+- "Stay logged in" calls `/me`, so `/me` with a session counts as activity.
+
+### 3. The event stream (.5)
+
+`GET /v1/notifications/stream` in notification-service. The gateway already forwards that prefix.
+
+- An event is sent only after the Notification's transaction has committed.
+- Open connections are kept in memory per Customer: several tabs each get the event.
+- A small heartbeat keeps the connection alive. The service closes it every few minutes, because the token
+  is checked only when it opens. The browser reconnects by itself.
+- **Done when:** a committed Notification reaches only its own Customer's open tabs; a rolled-back one
+  reaches nobody; a redelivered event isn't sent twice; a closed tab leaves nothing behind.
+
+Watch for:
+- One copy of the service only. Several would need to tell each other; write that in its docs.
+- A slow browser must not hold up the Kafka listener.
+- Open streams must not delay a shutdown.
+- Not every change has a Notification: a cancelled Top-up and a refund have none. The 30-second check
+  covers those.
+
+## Frontend steps
+
+### 4. New repo, colours, login and logout (.2, .3, .10, .15, .16, .18, .19, .21, .22)
+
+- Angular 22 (22.3.4 when this was written), Tailwind through `ng add`, Angular Aria and the CDK, Vitest.
+- The folders of .16, and the lint rule that a page never imports from another page.
+- The navy and sand colours, named by job, light and dark, with a switch.
+- `/me` on load; the public page; the two halves (Customer, `/admin`) as lazy routes with a guard.
+- The idle clock: warning at 9 minutes, shared between tabs, checked again on wake. Logout is `POST /logout`,
+  then a full page load.
+- CI: lint, tests, build. READMEs that link to each other.
+- **Done when:** a Customer and an admin each log in and land in the right place; a Customer on `/admin` is
+  turned away; an idle session warns and then clears; the back button shows nothing after logout.
+
+Watch for:
+- Angular's dev server is another port, and login builds its return address from the address it sees. The
+  dev address must be added to `flowpay-gateway` in `flowpay-realm.json`, and the dev server must forward
+  `/api`, `/oauth2`, `/login/oauth2` and `/logout` without changing the host.
+- A changed realm file is only read on a fresh start: `down -v`, which wipes local data. Warn the user.
+- The browser needs the `XSRF-TOKEN` cookie before the first write. Check that `/me` sets it.
+
+### 5. Home: Wallet, KYC and waiting (.4, .5, .13, .14, .20)
+
+- `WalletService` with one `httpResource`; the last value stays if a reload fails.
+- The stream as an observable, with one listener that calls `reload()`. Connect first, then fetch, and
+  refetch on every reconnect.
+- The six home states from .4. Only 409 `WALLET_NOT_PROVISIONED` means "no Wallet".
+- The KYC form, with the backend's field errors next to the fields.
+- The shared parts: ₹ amount, status label, "couldn't load, try again", toast.
+- **Done when:** a new Customer goes from the form to a Wallet without refreshing, also with the stream
+  blocked; with wallet-service down, nobody is told to do KYC.
+
+Watch for:
+- Reading a resource's value after an error throws. Check `hasValue()` first.
+- The PAN is sensitive: never in a URL, a log line or `sessionStorage`.
+
+### 6. Send money (.7, .8, .9, .11, .12, .17, .20)
+
+- Form, review, Processing, and a definite answer. The logic is a service of its own.
+- The review screen makes the key when it opens, never the button. Key, details and Customer id go in
+  `sessionStorage`. Full rules: `angular-frontend-notes.md`.
+- No answer, or a 500, 502, 503 or 504: resend with the same key a few times, then "Check again".
+- A definite answer finishes the key. After a new login the payment is offered, never sent by itself.
+- **Done when**, as logic tests with a fake clock: a lost answer is resent with the same key and then stops;
+  the same details after a decline get a new key; another Customer's unfinished payment is deleted, and
+  nothing about it is available before `/me` has answered. As a screen test: a limit refusal stays on the
+  form.
+
+Watch for:
+- Resends count towards the 10 transfers a minute. A 429 is not an answer about the money: keep the key.
+- A 401 during a resend keeps the key too.
+- `IDEMPOTENCY_KEY_REUSED` means our own bug. Show an error and log it; never make a new key to get past it.
+
+### 7. Top-up (.6, .23)
+
+- Amount, then `/top-ups/{id}` with Stripe's Payment Element, coloured to match, light and dark.
+- `confirmPayment` with `redirect: 'if_required'`; the same page is the `return_url`.
+- The states in .6. When `FUNDING_COMPLETED` arrives, check the Funding, then reload the Wallet.
+- The start also needs a key, by the same rules as step 6. A 202 means "not ready yet": check the Top-up.
+- **Done when:** by hand with Stripe's test cards: paid, declined then paid with another card, 3-D Secure
+  passed and failed, a refresh halfway, and a Top-up left to expire. The page's states have screen tests.
+
+Watch for:
+- Test that a card's 3-D Secure check stays in the dialog. It is expected, not proven.
+- `return_url` puts the `client_secret` in the address. Remove it from the address bar once read.
+- The API doesn't say when a Top-up expires, so there is no countdown.
+- Locally the payment window is 1 minute; raise `TOP_UP_PAYMENT_WINDOW` for hand tests.
+
+### 8. Activity and Notifications
+
+- The activity list, a page at a time, with declines and dispute holds in plain words.
+- The bell: the list, mark as read, and a toast when money arrives. If it's down, only the bell says so.
+- **Done when:** a received Transfer shows up in the bell, the balance and the activity without a refresh.
+
+Watch for: the API has no unread count. Show a dot if the first page has an unread one, not a number.
+
+### 9. Admin dashboard (.1, .2)
+
+- One page on `/api/v1/admin/summary`: pay-ins and Transfers per day, Wallets, disputes. Read only.
+- **Done when:** it matches the summary endpoint; today is marked as still counting; a Customer's browser
+  doesn't download its code on a normal visit.
+
+### 10. The full test and Keycloak's login page (.23, .24, .25, .26)
+
+- One Playwright test against the whole local stack: sign up, KYC, Wallet, top-up, send. It pays through
+  Stripe's API with a test card, never through the form. Run by hand before each deploy.
+- Keycloak's login and sign-up pages in our colours.
+- **Done when:** the full test passes twice in a row from a clean stack, and fails when `mainBalance` is
+  renamed.
+
+## Before deployment, not in this plan
+
+- Caddy serves the built files, and must send the stream on without holding it back.
+- Locally over plain HTTP a browser allows only a few connections to one address, and each open tab's
+  stream holds one, so many tabs can stall the app. HTTP/2 through Caddy removes this.
+- Security headers for the page, with Stripe allowed.
+- The demo login, and adding the full test to the deploy checklist.

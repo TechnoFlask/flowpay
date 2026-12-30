@@ -149,6 +149,9 @@ a heartbeat came every 30 s, and the stream ended cleanly after 5 minutes.
   error and expired pages, a stand-in Google button; light, dark and phone. The end-to-end tests weren't run
   with the new seeded passwords.
 - After deployment: Google login (.42).
+- **Part 3 built 2026-12-30** (.43 to .45), tried by the user: `LoginClock`, `loginInterceptor`, the warning
+  box, the "logged out" message. 40 tests. Run for real: a full 10 minutes idle in two tabs, Esc, typing, the
+  hour's notice, a login ended elsewhere, Back. Not tried: a laptop that really sleeps (only with a fake clock).
 - Built right after part 2: Keycloak's theme (.37). Our templates for the frame, login and sign-up; our CSS for the rest.
 - **Done when:** a Customer and an admin each log in and land in the right place; a Customer on `/admin` is
   turned away; an idle session warns and then clears; the back button shows nothing after logout.

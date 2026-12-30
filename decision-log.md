@@ -2879,6 +2879,22 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 - Open: whether Google may let someone straight in, when we ask for the password at every login; keep Keycloak's proof of ownership when the email already has an account.
 - Who: you.
 
+**S-41.43 Typing or clicking counts as activity: at 9 minutes the app sends a request by itself instead of asking "Still there?".** Adds to .10.
+- Why: the gateway sees only requests, so someone filling in the long KYC form would be interrupted, or logged out, while working.
+- One try per touch: if that request fails, the warning shows after all.
+- Rejected: warning everyone at 9 minutes.
+- Who: Claude proposed, you chose it.
+
+**S-41.44 The warning box is the browser's own `<dialog>`, not the CDK's.** Changes .21 for dialogs; menus stay open.
+- Why: `showModal()` already keeps the keyboard inside, handles Esc and blocks the page behind it. One library less.
+- Who: Claude proposed, you agreed.
+
+**S-41.45 Tabs share one time in `localStorage`: when a request last used the login. Removing it means logged out, and the other tabs leave too.** A 401 to someone who was logged in also leaves the page.
+- Every way out loads the public page anew, so nothing stays in memory. If time is up and the gateway can't be reached, the page is left anyway.
+- The hour's end is announced 5 minutes before, once, with "Got it" and "Log in again".
+- Cost: the 10 minutes are written down twice, in the gateway's settings and in `login-clock.ts`. If they drift apart, the 401 still ends it, only without the right warning.
+- Who: you (a 401 goes to the public page), Claude (the rest).
+
 # Part I: Implementation
 
 ## I-1. Code structure

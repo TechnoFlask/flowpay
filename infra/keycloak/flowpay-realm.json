@@ -1,9 +1,11 @@
 {
   "realm": "flowpay",
   "enabled": true,
+  "loginTheme": "flowpay",
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,
   "loginWithEmailAllowed": true,
+  "passwordPolicy": "length(10) and maxLength(64) and notContainsUsername and passwordBlacklist(common-passwords.txt)",
   "bruteForceProtected": true,
   "permanentLockout": false,
   "bruteForceStrategy": "MULTIPLE",
@@ -21,6 +23,12 @@
         "name": "ecdsa-generated",
         "providerId": "ecdsa-generated",
         "config": { "priority": ["100"], "ecdsaEllipticCurveKey": ["P-256"] }
+      }
+    ],
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": { "kc.user.profile.config": ["{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]}},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"length\":{\"max\":50},\"pattern\":{\"pattern\":\"[\\\\p{L}\\\\p{M}][\\\\p{L}\\\\p{M} .'’-]*\",\"error-message\":\"lettersOnly\"}}},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"length\":{\"max\":50},\"pattern\":{\"pattern\":\"[\\\\p{L}\\\\p{M}][\\\\p{L}\\\\p{M} .'’-]*\",\"error-message\":\"lettersOnly\"}}},{\"name\":\"email\",\"displayName\":\"${email}\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"annotations\":{\"inputType\":\"html5-email\"}}]}"] }
       }
     ]
   },
@@ -86,6 +94,7 @@
       "enabled": true,
       "publicClient": false,
       "secret": "${GATEWAY_CLIENT_SECRET}",
+      "baseUrl": "http://localhost:4200/",
       "protocol": "openid-connect",
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
@@ -121,7 +130,7 @@
       "firstName": "Casey",
       "lastName": "Customer",
       "enabled": true,
-      "credentials": [{ "type": "password", "value": "customer", "temporary": false }],
+      "credentials": [{ "type": "password", "value": "flowpay-customer", "temporary": false }],
       "realmRoles": ["default-roles-flowpay"]
     },
     {
@@ -131,7 +140,7 @@
       "firstName": "Olive",
       "lastName": "Ops",
       "enabled": true,
-      "credentials": [{ "type": "password", "value": "ops", "temporary": false }],
+      "credentials": [{ "type": "password", "value": "flowpay-ops", "temporary": false }],
       "realmRoles": ["ops"]
     },
     {
@@ -141,7 +150,7 @@
       "firstName": "Ada",
       "lastName": "Admin",
       "enabled": true,
-      "credentials": [{ "type": "password", "value": "admin", "temporary": false }],
+      "credentials": [{ "type": "password", "value": "flowpay-admin", "temporary": false }],
       "realmRoles": ["admin"]
     }
   ]

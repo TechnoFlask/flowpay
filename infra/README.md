@@ -103,13 +103,17 @@ Realm `flowpay`, imported from `keycloak/flowpay-realm.json`. Self-registered us
 Access tokens are signed with ES256 only (ADR-0009); services reject any other algorithm.
 They also reject a token without the audience `flowpay-api`, which a mapper on each client adds. A new client that calls our API needs that mapper too.
 
+Sign-up rules, all in the realm file: a password has 10 to 64 characters, doesn't contain the email and isn't in `keycloak/common-passwords.txt` (lower case, one per line; capitals are ignored when comparing); first and last names are letters, spaces, hyphens, apostrophes and dots, at most 50 characters.
+
+The login pages' look is in `keycloak/themes/flowpay/login`, on top of Keycloak's own `keycloak.v2` theme: `template.ftl` is the frame around every page, `theme.properties` gives Keycloak's pages our class names, and `messages` holds the wording. Its colours are copied from the web app's `src/styles.css`. In development a change shows on the next reload.
+
 Seeded users:
 
 | User | Password | Roles |
 |---|---|---|
-| `customer@flowpay.local` | `customer` | `customer` |
-| `ops@flowpay.local` | `ops` | `ops` |
-| `admin@flowpay.local` | `admin` | `admin` |
+| `customer@flowpay.local` | `flowpay-customer` | `customer` |
+| `ops@flowpay.local` | `flowpay-ops` | `ops` |
+| `admin@flowpay.local` | `flowpay-admin` | `admin` |
 
 Five wrong passwords in a row lock an account for a minute, and so does each further one; every five more add a minute, up to 15. Two within a second lock it at once. The login page answers as for a wrong password, even to the right one, and logins that already exist go on. The lock ends by itself, because anyone who knows an email can cause it. To end one early: admin console, Users, the user, turn off **Temporarily locked**.
 

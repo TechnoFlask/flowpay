@@ -37,6 +37,7 @@ class RoutesTest extends GatewayTest {
         "ops, POST, /api/v1/ops/disputes/42/money-step-retry, payment",
         "customer, GET, /api/v1/notifications, notification",
         "customer, POST, /api/v1/notifications/42/read, notification",
+        "customer, GET, /api/v1/events, notification",
         "admin, GET, /api/v1/admin/summary, reporting",
     })
     void eachPathReachesItsService(String role, String method, String path, String service) {

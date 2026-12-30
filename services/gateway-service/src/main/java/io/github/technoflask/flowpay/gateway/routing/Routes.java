@@ -16,10 +16,13 @@ import io.github.technoflask.flowpay.platform.authz.Ops;
 import java.net.URI;
 import java.util.Arrays;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.cloud.gateway.server.mvc.handler.ProxyExchangeHandlerFunction;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.RequestPredicate;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
@@ -36,6 +39,7 @@ class Routes {
 
     private static final String API = "/api";
     private static final String OPS = API + Ops.PATH_PREFIX;
+    private static final String NOTIFICATION = "notification";
     private static final String PAYMENT = "payment";
 
     private final ServiceBreakers breakers;
@@ -67,7 +71,15 @@ class Routes {
 
     @Bean
     RouterFunction<ServerResponse> notificationRoutes(ServiceAddresses services) {
-        return api("notification", services.notification(), API + "/v1/notifications/**");
+        return api(NOTIFICATION, services.notification(), API + "/v1/notifications/**");
+    }
+
+    /** Stays open for minutes, so it is forwarded with a client that allows that. */
+    @Bean
+    RouterFunction<ServerResponse> eventStreamRoute(
+            ServiceAddresses services,
+            @Qualifier("eventStreamForwarding") ProxyExchangeHandlerFunction forwarding) {
+        return api(NOTIFICATION, services.notification(), forwarding, API + "/v1/events");
     }
 
     @Bean
@@ -97,13 +109,21 @@ class Routes {
     }
 
     private RouterFunction<ServerResponse> api(String service, URI address, String... patterns) {
+        return api(service, address, http(), patterns);
+    }
+
+    private RouterFunction<ServerResponse> api(
+            String service,
+            URI address,
+            HandlerFunction<ServerResponse> forwarding,
+            String... patterns) {
         RequestPredicate anyPattern =
                 Arrays.stream(patterns)
                         .map(pattern -> path(pattern))
                         .reduce(RequestPredicate::or)
                         .orElseThrow();
         return route(service)
-                .route(anyPattern, http())
+                .route(anyPattern, forwarding)
                 // For a browser session: adds its access token, refreshed first if it has expired.
                 // A caller who sent their own token keeps it.
                 .filter(tokenRelay())

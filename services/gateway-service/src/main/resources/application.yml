@@ -55,6 +55,8 @@ flowpay:
   gateway:
     # Logged out this long after entering the password, however active.
     longest-login: 1h
+    # Longer than notification-service keeps an event stream open (5m), so it ends them, not us.
+    event-stream-timeout: 6m
     # How many at once, and how many more trickle back over the next minute.
     requests-per-minute:
       # Per Customer.

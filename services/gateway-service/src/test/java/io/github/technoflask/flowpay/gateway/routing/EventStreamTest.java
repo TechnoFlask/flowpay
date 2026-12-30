@@ -28,7 +28,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,7 +45,7 @@ import org.springframework.http.MediaType;
 @Timeout(30)
 class EventStreamTest extends GatewayTest {
 
-    /** Past the 3s read timeout of these tests. */
+    /** Past the 3s every other route has in these tests. */
     private static final Duration PAST_THE_TIMEOUT = Duration.ofSeconds(5);
 
     /** The service's end of each stream the gateway has opened. */
@@ -92,7 +91,6 @@ class EventStreamTest extends GatewayTest {
         }
     }
 
-    @Disabled("Until the stream's route has a longer timeout of its own")
     @Test
     void aBusyStreamOutlivesTheReadTimeout() throws Exception {
         try (Stream stream = open()) {
@@ -105,7 +103,6 @@ class EventStreamTest extends GatewayTest {
         }
     }
 
-    @Disabled("Until the stream's route has a longer timeout of its own")
     @Test
     void aQuietStreamOutlivesTheReadTimeout() throws Exception {
         try (Stream stream = open()) {
@@ -150,11 +147,7 @@ class EventStreamTest extends GatewayTest {
     private Stream open() throws Exception {
         HttpClient browser = HttpClient.newHttpClient();
         HttpRequest request =
-                HttpRequest.newBuilder(
-                                URI.create(
-                                        "http://localhost:"
-                                                + port
-                                                + "/api/v1/notifications/stream"))
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/events"))
                         .header(HttpHeaders.ACCEPT, MediaType.TEXT_EVENT_STREAM_VALUE)
                         .header(
                                 HttpHeaders.AUTHORIZATION,
@@ -186,7 +179,7 @@ class EventStreamTest extends GatewayTest {
                     HttpServer.create(
                             new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
             server.createContext(
-                    "/v1/notifications/stream",
+                    "/v1/events",
                     exchange -> {
                         exchange.getResponseHeaders()
                                 .set(HttpHeaders.CONTENT_TYPE, MediaType.TEXT_EVENT_STREAM_VALUE);

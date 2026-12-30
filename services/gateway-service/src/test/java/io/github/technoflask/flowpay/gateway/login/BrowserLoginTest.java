@@ -62,6 +62,15 @@ class BrowserLoginTest extends GatewayTest {
                 .hasParameter("code_challenge_method", "S256");
     }
 
+    @Test
+    void aSignUpOpensKeycloaksSignUpFormInstead() {
+        HttpResponse<String> start = browser.get("/oauth2/authorization/keycloak?sign-up");
+
+        assertThat(TestBrowser.location(start))
+                .hasParameter("prompt", "create")
+                .hasParameter("code_challenge_method", "S256");
+    }
+
     /** Or a session id planted in someone's browser beforehand would become their login. */
     @Test
     void theSessionGetsANewIdAtLogin() {

@@ -78,6 +78,18 @@ class IdleLoginTest {
         assertThat(isLoggedIn()).isFalse();
     }
 
+    @Test
+    void whatTheWebAppLoadsByItselfDoesNotKeepSomeoneLoggedIn() throws Exception {
+        request(WALLET);
+        pass(Duration.ofMinutes(6));
+        requestInBackground(WALLET);
+        assertThat(isLoggedIn()).isTrue();
+
+        pass(Duration.ofMinutes(6));
+        requestInBackground(WALLET);
+        assertThat(isLoggedIn()).isFalse();
+    }
+
     /** Or a login whose first request is the stream would never be idle. */
     @Test
     void theClockStartsWithTheFirstRequestEvenTheStreams() throws Exception {
@@ -90,7 +102,16 @@ class IdleLoginTest {
     }
 
     private void request(String path) throws Exception {
+        send(new MockHttpServletRequest("GET", path));
+    }
+
+    private void requestInBackground(String path) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+        request.addHeader("X-Background", "true");
+        send(request);
+    }
+
+    private void send(MockHttpServletRequest request) throws Exception {
         request.setSession(session);
         filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
     }

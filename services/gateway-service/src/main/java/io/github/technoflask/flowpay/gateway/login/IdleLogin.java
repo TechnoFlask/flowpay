@@ -24,7 +24,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *
  * <p>Tomcat's own session timeout can't do this alone: it restarts with every request, and an open
  * tab reconnects to the event stream every few minutes with nobody there. Here the stream doesn't
- * count. Tomcat's still cleans up after browsers that are gone.
+ * count, and neither does what the web app loads by itself. Tomcat's still cleans up after browsers
+ * that are gone.
  */
 @RequiredArgsConstructor
 class IdleLogin extends OncePerRequestFilter {
@@ -33,6 +34,9 @@ class IdleLogin extends OncePerRequestFilter {
 
     private static final RequestMatcher EVENT_STREAM =
             PathPatternRequestMatcher.withDefaults().matcher("/api/v1/events");
+
+    /** Safe to believe: a false one only ends the sender's own login sooner. */
+    private static final String IN_BACKGROUND = "X-Background";
 
     private final Duration limit;
     private final Clock clock;
@@ -49,10 +53,14 @@ class IdleLogin extends OncePerRequestFilter {
             @Nullable Instant lastActive = (Instant) session.getAttribute(LAST_ACTIVE);
             if (lastActive != null && now.isAfter(lastActive.plus(limit))) {
                 logout.logout(request, response, user);
-            } else if (lastActive == null || !EVENT_STREAM.matches(request)) {
+            } else if (lastActive == null || byTheUser(request)) {
                 session.setAttribute(LAST_ACTIVE, now);
             }
         }
         chain.doFilter(request, response);
+    }
+
+    private static boolean byTheUser(HttpServletRequest request) {
+        return !EVENT_STREAM.matches(request) && request.getHeader(IN_BACKGROUND) == null;
     }
 }

@@ -2840,6 +2840,24 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 - Footer: a plain row under a thin line, apart from the last panel (joined to it at first; you found that odd). Only links that lead somewhere (sections of the page, the backend repo). No invented privacy or careers pages.
 - Who: you (the smaller size, the colours, explaining the parts, the footer); Claude (which colours, the correction).
 
+**S-41.37 Keycloak keeps running the login pages, but we draw them: our own templates for the shared frame, login and sign-up, and our CSS for every other page. Built right after login works.** Changes S-41.23, which had a small theme near the end.
+- Why: they are among the first things a visitor sees. A theme changes only the HTML, so lockouts, password reset, sessions and later two-step login all stay Keycloak's.
+- Rejected: a login form in Angular (passwords would pass through our code, we would rebuild those features, and OAuth advice is against it). CSS alone (Claude's first pick, to keep upgrades cheap): this project pins its Keycloak version and won't be upgraded often, so the upkeep it saves is small.
+- Cost: a Keycloak upgrade means comparing our three templates with the new ones.
+- Limit: Keycloak is on another address and can't read the app's light or dark choice. It follows the device.
+- Who: you (asked for a cohesive page, chose templates, the upkeep point); Claude (ruled out the Angular form, CSS for the rest).
+
+**S-41.38 "Create your account" opens the sign-up form directly: `/oauth2/authorization/keycloak?sign-up` makes the gateway send Keycloak `prompt=create`.** Without it, `prompt=login` as before.
+- Why: a new visitor would otherwise see a login form and have to find "Register".
+- Rejected: linking to Keycloak's sign-up page from the app. The gateway starts every login, because it holds the state and PKCE secrets that finish it.
+- Who: Claude, stated to you.
+
+**S-41.39 Which page someone sees is decided by route checks, and `/me` is asked once, before the first page.** `/` is the public page or the Customer home, an admin is sent to `/admin`, and `/admin` doesn't exist for anyone else.
+- It only decides what to show; the gateway refuses the data itself.
+- If the gateway gives no answer within 5 seconds, the public page still shows, with a message. If logging out fails, the app says "You're still logged in" instead of pretending.
+- The Back button can restore a frozen page from before a logout, so a page restored that way loads itself again.
+- Who: Claude, stated to you.
+
 ---
 
 

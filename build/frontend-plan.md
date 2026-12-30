@@ -134,6 +134,17 @@ a heartbeat came every 30 s, and the stream ended cleanly after 5 minutes.
 - Part 2 must decide: "Create an account" goes to the same login address, where Keycloak has a "Register"
   link. Going straight to the sign-up form needs a small gateway change.
 - The import rule allows only `core`, `shared` and the folder itself. Add `wallet` to it in step 5 (.16).
+- Part 3 must also handle a 401 from any call: straight to `/` with a full page load (user, 2026-12-30). Today
+  the app only learns at the next reload that a session is over.
+- **Part 2 built 2026-12-30**, tried by the user: `Session`, route checks, home and admin placeholders,
+  top bar, messages; `LoginOrSignUp` in the gateway; port 4200 in the realm file. Gateway `check` green (124
+  tests), frontend 23. Run for real on a throwaway Keycloak: Casey, Ada, a new sign-up, `/admin` refused,
+  logout and Back, a failed login, the gateway down at logout and at load.
+- The user's own `flowpay-keycloak-1` was created from the deleted `payment-build` folder, so it must be created
+  again to get today's realm file. That loses the accounts in it: ask first.
+- The theme must also cover the login page's other form: a fixed email with a "start over" button, shown when
+  a session here ended without a logout.
+- Right after part 2: Keycloak's theme (.37). Our templates for the frame, login and sign-up; our CSS for the rest.
 - **Done when:** a Customer and an admin each log in and land in the right place; a Customer on `/admin` is
   turned away; an idle session warns and then clears; the back button shows nothing after logout.
 
@@ -220,7 +231,6 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
   public (the user's call; the `notes` branch is in the same repo, so it must move out first).
 - One Playwright test against the whole local stack: sign up, KYC, Wallet, top-up, send. It pays through
   Stripe's API with a test card, never through the form. Run by hand before each deploy.
-- Keycloak's login and sign-up pages in our colours.
 - **Done when:** the full test passes twice in a row from a clean stack, and fails when `mainBalance` is
   renamed.
 

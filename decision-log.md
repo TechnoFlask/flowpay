@@ -2642,7 +2642,8 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 
 **S-41.3 On load the app asks the gateway's `/me` who is logged in: the Customer's id (added by S-41.12), a display name and roles, nothing else.** A 401 means logged out, and shows the public page. An admin goes to `/admin`, everyone else to the Customer home.
 - Why (you): the browser holds only a session id, so the answer must come from the backend. Claude: the gateway, because it holds the session and needs no knowledge of a Wallet (ADR-0015).
-- To solve while building: a logged-out `/me` uses the 20 a minute per address that login attempts share.
+- A logged-out `/me` has its own limit, 60 a minute per address, so visitors to the public page don't use up the 20 that login attempts share (built 2026-12-30).
+- `roles` holds staff roles only; a Customer gets an empty list, because Keycloak has no "customer" role. `/me` also says when the 1-hour login ends.
 - Who: you (`/me` on load); Claude (the gateway, its contents).
 
 **S-41.4 The Customer home asks for the Wallet first, then for KYC only if there is no Wallet.**
@@ -2769,6 +2770,37 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 - Why: Stripe says its forms have security measures that prevent automated testing.
 - Src: [Stripe automated testing](https://docs.stripe.com/automated-testing).
 - Who: Claude, stated to you.
+
+**S-41.27 The event stream's route gets a longer timeout of its own. The service closes each stream after about 5 minutes, and the gateway allows about 6.** Every other route keeps 15 seconds.
+- Why: a test (2026-12-30) showed events arrive at once, but the gateway's timeout covers the whole response, so it cuts every stream at 15 seconds, busy or quiet.
+- Why the service closes first: a stream cut by the gateway's timeout is logged as an error.
+- The heartbeat is needed: the service notices that a browser left only when it next sends something.
+- Rejected: polling only (simplest, but late news and constant requests). Living with the cuts (every reconnect refetches, so it is polling with extra parts). A longer timeout for every route (a hung service would hold requests for minutes).
+- Cost: a second HTTP client in the gateway, for one route. Built together with the stream.
+- Interview: *"Why does one route have a different timeout?"*
+- Who: you, from Claude's three options after the test.
+
+**S-41.28 There is one general stream, `/api/v1/events`, for any kind of live event. notification-service hosts it, in a `live` package beside `inbox`, and keeps its name.** The app opens one `EventSource` and passes each event on to whoever needs it.
+- Why there: the service exists to tell Customers what happened, saved (`inbox`) and right now (`live`). It already handles 10 of our 15 event types, including every published one that changes a balance. The services that publish don't change: they announce to Kafka and don't know who listens.
+- An event can go out live without a Notification, for example "KYC needs review".
+- Rejected: hosting it in the gateway (your first idea). It would need Kafka and knowledge of every service's events, against ADR-0015, and could announce an event before the Notification is saved. What it would save: no forwarding, so no special timeout (S-41.27).
+- Rejected: a separate live-events service (one more to run, and the same early-announcement problem). Renaming to "event service" (your idea): it says how the service works, not what it is for, so it rules nothing out. Merging reporting-service in: other readers, other questions, and one's trouble would delay the other.
+- Limit: a stream can only pass on what a service publishes. A cancelled Top-up or a refund publishes nothing today (S-41.30).
+- Interview: *"How did you add live updates?"* Without touching the services that produce the events.
+- Who: you (one central, general stream, fan-out in the app); Claude (where it lives, the name).
+
+**S-41.29 A live event is sent after its Notification is saved, in the same flow, not from a Kafka consumer group of its own.** Email or SMS, if ever added, each get their own group in this same service.
+- Why: with its own group, the live event could arrive first; the bell would refetch and find nothing. Email depends on nothing here, and its own group means its failures and retries hold up nobody.
+- Rule: two things that don't depend on each other get separate groups; if one needs the other finished first, chain them.
+- If the service is down: no payment stops, Kafka holds the events and it catches up. Only live events are missed, and the app refetches on reconnect.
+- Interview: *"What happens if your notification service goes down?"*
+- Who: you (channels as separate groups in one service); Claude (the exception for live events).
+
+**S-41.30 A Customer should be told when a Top-up is refunded. Built after the main screens.** They paid, the money couldn't be added to their Wallet, and it goes back to their card; today they learn that only by opening the Top-up.
+- How: one new event from payment-service's outbox, one new Notification type, one migration.
+- Why it was missing: nothing needed the event when refunds were built.
+- A cancelled Top-up still gets no event: no money moved, and the Customer usually just left.
+- Who: you found the gap and want the event; Claude (when, and why not for a cancel).
 
 ---
 

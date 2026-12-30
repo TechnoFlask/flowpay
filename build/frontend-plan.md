@@ -39,6 +39,23 @@ perhaps the test.
 - **If it fails:** stop and go back to the user. Options: a client of its own for the stream's route, or
   short polling on waiting screens only.
 
+**Result, 2026-12-30** (`EventStreamTest`, local branch `gateway-event-stream`, uncommitted; 3 s timeout
+in tests):
+
+- Each event arrives at once. The gateway library flushes `text/event-stream` by itself.
+- `read-timeout` covers the whole response, so it cuts every stream, busy or quiet. The browser sees a
+  normal end. Two of the five checks fail for this reason, as they should until it is fixed.
+- The breaker counts a stream as answered when its headers arrive. Neither a browser leaving nor a service
+  stopping counts as a failure.
+- The service learns that a browser left only when it next sends something, so the heartbeat is needed.
+- A timeout that cuts a stream is logged as an ERROR ("Unhandled exception", `IOException: closed`). So the
+  service should close its streams before the gateway's timeout does.
+- **A fix that worked** in a throwaway test: a second `ProxyExchangeHandlerFunction` with its own
+  `RestClient` (`HttpClientSettings.withReadTimeout`), for the stream's route only. It must be a bean, or the
+  library never loads its header filters and every request is a 500; and `defaultCandidate = false`, so the
+  other routes keep theirs. A hung wallet-service was still a 504 after 3 s.
+- **Chosen: that fix** (.27), built in step 3 together with the stream.
+
 ### 2. `/me`, and idle time that ignores the stream (.3, .10, .12)
 
 - `GET /api/v1/me` in the gateway: Customer id, display name, roles. A 401 without a session.
@@ -57,11 +74,25 @@ Watch for:
 - Which name Keycloak puts in the ID token depends on its scopes. Check before promising a display name.
 - "Stay logged in" calls `/me`, so `/me` with a session counts as activity.
 
-### 3. The event stream (.5)
+**Built 2026-12-30**, uncommitted on `gateway-event-stream`: `MeController`, `Me`, `IdleLogin`, and a limit
+of 60 a minute for a logged-out `/me`. Gateway `check` green (122 tests, 2 stream checks disabled until
+step 3). Checked with a real login against a throwaway Keycloak and a 1-minute idle limit: the display name
+arrives ("Casey Customer"), `/me` sets the CSRF cookie, a session with only the stream ended, one in use
+stayed.
 
-`GET /v1/notifications/stream` in notification-service. The gateway already forwards that prefix.
+- `roles` holds staff roles only (`["admin"]`), so a Customer gets `[]`. There is no "customer" role in
+  Keycloak, only a few of its own that mean nothing to the app.
+- The idle limit is `server.servlet.session.timeout`, the same setting Tomcat uses.
+- `/me` answers browsers only. A request with an `Authorization` header gets a 404.
 
-- An event is sent only after the Notification's transaction has committed.
+### 3. The event stream (.5, .27, .28, .29)
+
+`GET /v1/events` in notification-service, in a `live` package beside `inbox`; `/api/v1/events` for the
+browser. A new route in the gateway, with its own longer timeout (step 1's result says how). Point
+`EventStreamTest` at the new path and switch its two disabled checks back on.
+
+- An event is sent only after the Notification's transaction has committed, in the same flow.
+- The service's README opens with its job: tells Customers what happened, saved and live.
 - Open connections are kept in memory per Customer: several tabs each get the event.
 - A small heartbeat keeps the connection alive. The service closes it every few minutes, because the token
   is checked only when it opens. The browser reconnects by itself.
@@ -150,6 +181,13 @@ Watch for:
 - **Done when:** a received Transfer shows up in the bell, the balance and the activity without a refresh.
 
 Watch for: the API has no unread count. Show a dot if the first page has an unread one, not a number.
+
+### 8b. Tell the Customer about a refund (.30, backend)
+
+- payment-service publishes one event through its outbox when a Top-up is refunded; notification-service
+  gets one new Notification type, with a migration. Settle with the user which moment to announce: the
+  refund starting, or finished.
+- **Done when:** a refunded Top-up gives its Customer one Notification and one live event.
 
 ### 9. Admin dashboard (.1, .2)
 

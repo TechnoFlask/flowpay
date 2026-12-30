@@ -144,7 +144,12 @@ a heartbeat came every 30 s, and the stream ended cleanly after 5 minutes.
   again to get today's realm file. That loses the accounts in it: ask first.
 - The theme must also cover the login page's other form: a fixed email with a "start over" button, shown when
   a session here ended without a logout.
-- Right after part 2: Keycloak's theme (.37). Our templates for the frame, login and sign-up; our CSS for the rest.
+- **Keycloak's theme and the sign-up rules built 2026-12-30** (.40, .41). Checked on a
+  throwaway Keycloak: login, wrong password, every sign-up mistake, a sign-up with accents, the fixed-email page,
+  error and expired pages, a stand-in Google button; light, dark and phone. The end-to-end tests weren't run
+  with the new seeded passwords.
+- After deployment: Google login (.42).
+- Built right after part 2: Keycloak's theme (.37). Our templates for the frame, login and sign-up; our CSS for the rest.
 - **Done when:** a Customer and an admin each log in and land in the right place; a Customer on `/admin` is
   turned away; an idle session warns and then clears; the back button shows nothing after logout.
 

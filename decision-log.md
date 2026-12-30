@@ -2861,6 +2861,24 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 ---
 
 
+**S-41.40 The Keycloak theme overrides one template, the frame; the login and sign-up pages stay Keycloak's.** Narrows .37, which planned three.
+- Why: Keycloak's pages take nearly every class name from `theme.properties`, so our own names there plus our own stylesheet give full control of the look, and Keycloak's stylesheet isn't loaded at all.
+- Rejected: copying `login.ftl` and `register.ftl`: code we wouldn't change, to compare again at each upgrade.
+- Cost: the colours and the font are copied from the web app. The login pages follow the device's light or dark setting, not the site's switch, which lives in the other site's storage. Pages this realm doesn't use (one-time codes, passkeys) aren't styled. The frame leaves out Keycloak's language picker and organizations.
+- Who: Claude proposed, you agreed.
+
+**S-41.41 Sign-up rules are enforced by Keycloak: password 10 to 64 characters without the email in it and not a common one, names of letters in any language up to 50 characters.**
+- Why: checked on the server, so the page can't be edited around them. Length instead of forced symbols, as NIST SP 800-63B says; forced symbols mostly give `Password1!`.
+- Rejected: capital, digit and symbol rules. Confirming the email, which needs a mail server.
+- Cost: 10 is below the 15 NIST asks when a password is the only protection; accepted for a demo, with accounts locked for a while after 5 wrong tries. The import applies the rules too, so the seeded passwords became `flowpay-customer`, `flowpay-ops` and `flowpay-admin`.
+- The banned list, `common-passwords.txt`, is short and hand-written, only entries of 10 or more characters. It matches whole passwords, so `1234567890x` gets through; the lock after wrong tries covers that.
+- Who: you asked for rules, Claude proposed these, you agreed. The banned list: you, after asking why no symbols are forced; without it `1234567890` was accepted.
+
+**S-41.42 Google login comes after deployment.** Its button is already styled and stays hidden until the realm has Google.
+- Why: the redirect address (`.../realms/flowpay/broker/google/endpoint`) changes with the real domain, and where secrets live on the server isn't decided.
+- Open: whether Google may let someone straight in, when we ask for the password at every login; keep Keycloak's proof of ownership when the email already has an account.
+- Who: you.
+
 # Part I: Implementation
 
 ## I-1. Code structure

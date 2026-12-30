@@ -127,6 +127,13 @@ a heartbeat came every 30 s, and the stream ended cleanly after 5 minutes.
 - The idle clock: warning at 9 minutes, shared between tabs, checked again on wake. Logout is `POST /logout`,
   then a full page load.
 - CI: lint, tests, build. READMEs that link to each other.
+- Built in three parts: the look, then login and logout, then the idle warning.
+- **Part 1 built 2026-12-30** in `flowpay/frontend` (own git repo, nothing committed, not on GitHub yet): the
+  public page, colours, theme switch (Auto, Light, Dark), import rule, CI, README. Then the typeface
+  and the arriving payment (.34), then a full landing page (.35, .36). Lint, 7 tests and the build pass; seen on phone and desktop, light and dark. Aria and the CDK wait for the first dialog (part 3).
+- Part 2 must decide: "Create an account" goes to the same login address, where Keycloak has a "Register"
+  link. Going straight to the sign-up form needs a small gateway change.
+- The import rule allows only `core`, `shared` and the folder itself. Add `wallet` to it in step 5 (.16).
 - **Done when:** a Customer and an admin each log in and land in the right place; a Customer on `/admin` is
   turned away; an idle session warns and then clears; the back button shows nothing after logout.
 
@@ -144,6 +151,7 @@ Watch for:
   refetch on every reconnect.
 - The six home states from .4. Only 409 `WALLET_NOT_PROVISIONED` means "no Wallet".
 - The KYC form, with the backend's field errors next to the fields.
+- Ask the user: should the KYC form say "use made-up details"? The public page no longer says it's a demo (.35).
 - The shared parts: ₹ amount, status label, "couldn't load, try again", toast.
 - **Done when:** a new Customer goes from the form to a Wallet without refreshing, also with the stream
   blocked; with wallet-service down, nobody is told to do KYC.
@@ -154,6 +162,7 @@ Watch for:
 
 ### 6. Send money (.7, .8, .9, .11, .12, .17, .20)
 
+- Ask the user: colour the parts of the Handle on the review screen too (.36)? It would make a wrong one easier to spot.
 - Form, review, Processing, and a definite answer. The logic is a service of its own.
 - The review screen makes the key when it opens, never the button. Key, details and Customer id go in
   `sessionStorage`. Full rules: `angular-frontend-notes.md`.
@@ -207,6 +216,8 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 
 ### 10. The full test and Keycloak's login page (.23, .24, .25, .26)
 
+- The page's GitHub link goes to the backend repo, which is private: visitors get a 404. Before deploying, make it
+  public (the user's call; the `notes` branch is in the same repo, so it must move out first).
 - One Playwright test against the whole local stack: sign up, KYC, Wallet, top-up, send. It pays through
   Stripe's API with a test card, never through the form. Run by hand before each deploy.
 - Keycloak's login and sign-up pages in our colours.

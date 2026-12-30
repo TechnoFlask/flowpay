@@ -2819,6 +2819,27 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 - Limit: open streams are in memory, so one copy of the service only.
 - Who: Claude, stated to you.
 
+**S-41.34 The app's typeface is Anek Latin, stored in the app. The public page shows an example payment arriving; the other screens stay quiet.**
+- Why: most screens show amounts. Anek Latin draws the ₹ sign and can line digits up, and it comes from an Indian type foundry, which suits a rupee wallet. The handle and the live arrival are what set FlowPay apart, so the first page shows them.
+- How: CSS moves the slip and the balance, once. It waits until the wallet card is on screen, because on a phone that card is below the first screen. With motion turned off, people see the finished picture.
+- Rejected: the device's default font (no character), Google's font server (tells Google about each visitor, and is another host for the security headers to allow), Hanken Grotesk (the packaged files have no ₹), Schibsted Grotesk (has both, but nothing to do with rupees).
+- Cost: about 80 KB of font on the first visit, one more package.
+- Who: you (asked for the design skill, chose font and live payment); Claude (which font, how it plays).
+
+**S-41.35 The public page is a full landing page: a navy panel with the app on a phone, the handle in huge type, three steps, three promises. No "demo project" line.** Extends S-41.34.
+- Why: the first version looked generic and empty. The strong wallet pages on Dribbble have a bold block of colour, the real product at once, and a specific claim. Ours is the handle: people pay you without your name or number.
+- Every promise is one the backend keeps: the same key never sends twice, a Top-up that can't be added is refunded, idle logout after 10 minutes. No invented customers, ratings or numbers.
+- Rejected: copying a template (someone else's work, and it would look like everyone's).
+- To settle: with no demo line, the KYC form should say to use made-up details, since real people could type a real PAN. Decide in step 5.
+- Who: you (fuller page, look at Dribbble, drop the line); Claude (the sections, the wording, the PAN point).
+
+**S-41.36 The three parts of a Handle each have a colour, and the public page says what each part is. The page ends in a footer.** Changes S-41.35, where the handle ran edge to edge in one colour.
+- Why: the size competed with the headline, and the parts explain themselves once they are coloured: a describing word, something from food, space, sport or money, five digits.
+- Colours: teal, mango and blue, named `word`, `thing` and `digits`, all readable on the page in light and dark (contrast 4.7 or more).
+- Corrected: examples use `calm.mango.04821@flowpay`. The generator has no animals, so `calm.tiger.04821`, used in earlier entries, can't exist.
+- Footer: a plain row under a thin line, apart from the last panel (joined to it at first; you found that odd). Only links that lead somewhere (sections of the page, the backend repo). No invented privacy or careers pages.
+- Who: you (the smaller size, the colours, explaining the parts, the footer); Claude (which colours, the correction).
+
 ---
 
 

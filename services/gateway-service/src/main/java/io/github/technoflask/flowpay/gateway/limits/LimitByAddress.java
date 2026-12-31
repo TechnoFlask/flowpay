@@ -36,6 +36,9 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  *       one. {@link LimitByCustomer} counts it.
  *   <li>A caller with an {@code Authorization} header is counted only when the token was refused,
  *       because only checking it tells. Once an address is over, its tokens aren't checked at all.
+ *   <li>A browser asking {@code /me} without a login has its own count. The web app asks each time
+ *       it loads, and visitors who only look around shouldn't use up their address's login
+ *       attempts.
  *   <li>Everyone else is counted: login attempts, and calls without a login.
  * </ul>
  */
@@ -48,6 +51,7 @@ class LimitByAddress extends OncePerRequestFilter {
     private static final RequestMatcher HEALTH = path("/actuator/health/**");
 
     private static final RequestMatcher WEBHOOKS = path("/webhooks/**");
+    private static final RequestMatcher ME = path("/api/v1/me");
 
     private static final int IPV6_NETWORK_BYTES = 8;
 
@@ -78,7 +82,8 @@ class LimitByAddress extends OncePerRequestFilter {
         } else if (sessions.containsContext(request)) {
             chain.doFilter(request, response);
         } else {
-            goOnUnless(counts.count(Limit.WITHOUT_LOGIN, address), request, response, chain);
+            Limit limit = ME.matches(request) ? Limit.LOGGED_OUT_ME : Limit.WITHOUT_LOGIN;
+            goOnUnless(counts.count(limit, address), request, response, chain);
         }
     }
 

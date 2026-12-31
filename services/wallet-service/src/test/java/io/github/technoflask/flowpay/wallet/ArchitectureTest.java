@@ -39,7 +39,8 @@ class ArchitectureTest {
                             "io.github.technoflask.flowpay.wallet.transfer..",
                             "io.github.technoflask.flowpay.wallet.limit..",
                             "io.github.technoflask.flowpay.wallet.activity..",
-                            "io.github.technoflask.flowpay.wallet.dispute..")
+                            "io.github.technoflask.flowpay.wallet.dispute..",
+                            "io.github.technoflask.flowpay.wallet.contact..")
                     .because("the ledger is independent of the features that use it (ADR-0006)");
 
     /**
@@ -58,7 +59,8 @@ class ArchitectureTest {
                             "io.github.technoflask.flowpay.wallet.funding..",
                             "io.github.technoflask.flowpay.wallet.transfer..",
                             "io.github.technoflask.flowpay.wallet.activity..",
-                            "io.github.technoflask.flowpay.wallet.dispute..")
+                            "io.github.technoflask.flowpay.wallet.dispute..",
+                            "io.github.technoflask.flowpay.wallet.contact..")
                     .because("features depend on their Limits, not the other way round");
 
     /**
@@ -78,6 +80,7 @@ class ArchitectureTest {
                             "io.github.technoflask.flowpay.wallet.funding..",
                             "io.github.technoflask.flowpay.wallet.transfer..",
                             "io.github.technoflask.flowpay.wallet.dispute..",
+                            "io.github.technoflask.flowpay.wallet.contact..",
                             "io.github.technoflask.flowpay.wallet.ledger..",
                             "io.github.technoflask.flowpay.wallet.limit..",
                             "io.github.technoflask.flowpay.wallet.jooq..")
@@ -90,6 +93,7 @@ class ArchitectureTest {
      */
     @ArchTest static final ArchRule onlyActivityUsesItsPersistence = ownPersistenceOnly("activity");
 
+    @ArchTest static final ArchRule onlyContactUsesItsPersistence = ownPersistenceOnly("contact");
     @ArchTest static final ArchRule onlyDisputeUsesItsPersistence = ownPersistenceOnly("dispute");
 
     @ArchTest static final ArchRule onlyFundingUsesItsPersistence = ownPersistenceOnly("funding");

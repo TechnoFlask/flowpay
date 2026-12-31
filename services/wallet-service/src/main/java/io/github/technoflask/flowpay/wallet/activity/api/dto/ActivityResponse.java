@@ -42,6 +42,7 @@ import org.jspecify.annotations.Nullable;
  *     WALLET_FUNDING_LIMIT_EXCEEDED}, {@code WALLET_BALANCE_CAP_EXCEEDED}. A received Transfer is
  *     never Declined
  * @param counterpartyHandle for a Transfer, the other party's Handle when it was made; else null
+ * @param note the note on a Transfer, or null
  * @param fundingId for a dispute hold, the disputed top-up's Funding; else null
  */
 public record ActivityResponse(
@@ -52,6 +53,7 @@ public record ActivityResponse(
         String status,
         @Nullable String declineReason,
         @Nullable String counterpartyHandle,
+        @Nullable String note,
         Instant occurredAt,
         @Nullable UUID fundingId) {
 
@@ -65,6 +67,7 @@ public record ActivityResponse(
                 status(item.status()),
                 item.declineReason(),
                 counterparty == null ? null : counterparty.value(),
+                item.note(),
                 item.occurredAt(),
                 item.fundingId());
     }

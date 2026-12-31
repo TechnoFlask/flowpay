@@ -17,10 +17,7 @@ import org.springframework.security.oauth2.client.oidc.authentication.OidcIdToke
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
-import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
@@ -67,25 +64,6 @@ class KeycloakLogin {
     @Bean
     OAuth2AuthorizedClientRepository tokensInTheSession() {
         return new HttpSessionOAuth2AuthorizedClientRepository();
-    }
-
-    /**
-     * Always asks for the password. Otherwise Keycloak's own cookie would let a user back in
-     * without one after their session here expired, and the short idle limit would mean nothing.
-     */
-    @Bean
-    OAuth2AuthorizationRequestResolver alwaysAskForThePassword(
-            ClientRegistrationRepository clientRegistrations) {
-        DefaultOAuth2AuthorizationRequestResolver resolver =
-                new DefaultOAuth2AuthorizationRequestResolver(
-                        clientRegistrations,
-                        OAuth2AuthorizationRequestRedirectFilter
-                                .DEFAULT_AUTHORIZATION_REQUEST_BASE_URI);
-        resolver.setAuthorizationRequestCustomizer(
-                request ->
-                        request.additionalParameters(
-                                parameters -> parameters.put("prompt", "login")));
-        return resolver;
     }
 
     /** The realm signs with ES256 (ADR-0009); Spring expects RS256 unless told. */

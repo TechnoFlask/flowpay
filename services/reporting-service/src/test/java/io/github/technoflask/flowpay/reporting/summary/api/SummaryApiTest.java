@@ -179,10 +179,24 @@ class SummaryApiTest extends ServiceTest {
     @Test
     void walletsAreCounted() {
         long before = summary("").now().wallets();
-        wallets.insert(UUID.randomUUID());
-        wallets.insert(UUID.randomUUID());
+        wallets.insert(UUID.randomUUID(), LocalDate.EPOCH);
+        wallets.insert(UUID.randomUUID(), LocalDate.EPOCH);
 
         assertThat(summary("").now().wallets()).isEqualTo(before + 2);
+    }
+
+    /** From the first of the India month, however few days are asked for. */
+    @Test
+    void walletsOpenedThisMonthAreCountedApart() {
+        stopAtNoonIst(LocalDate.parse("2031-12-20"));
+        SummaryResponse.Now before = summary("?days=1").now();
+        wallets.insert(UUID.randomUUID(), LocalDate.parse("2031-11-30"));
+        wallets.insert(UUID.randomUUID(), LocalDate.parse("2031-12-01"));
+        wallets.insert(UUID.randomUUID(), LocalDate.parse("2031-12-20"));
+
+        SummaryResponse.Now after = summary("?days=1").now();
+        assertThat(after.wallets()).isEqualTo(before.wallets() + 3);
+        assertThat(after.walletsThisMonth()).isEqualTo(before.walletsThisMonth() + 2);
     }
 
     /** Acceptance: totals only, never an id. */
@@ -191,7 +205,7 @@ class SummaryApiTest extends ServiceTest {
         stopAtNoonIst(LocalDate.parse("2031-09-10"));
         funding("2031-09-10T03:00:00Z", "100.00");
         dispute(DisputeStatus.OPEN, "100.00");
-        wallets.insert(UUID.randomUUID());
+        wallets.insert(UUID.randomUUID(), LocalDate.EPOCH);
 
         String body =
                 new String(

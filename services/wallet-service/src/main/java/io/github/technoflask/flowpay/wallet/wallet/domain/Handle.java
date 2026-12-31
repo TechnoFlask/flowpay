@@ -11,7 +11,9 @@ import java.util.regex.Pattern;
 public record Handle(String value) {
 
     /** Same rule as {@code ck_handle_format}. */
-    static final Pattern FORMAT = Pattern.compile("^[a-z0-9.]{3,32}@flowpay$");
+    public static final String FORMAT_REGEX = "^[a-z0-9.]{3,32}@flowpay$";
+
+    static final Pattern FORMAT = Pattern.compile(FORMAT_REGEX);
 
     public Handle {
         Objects.requireNonNull(value, "value");

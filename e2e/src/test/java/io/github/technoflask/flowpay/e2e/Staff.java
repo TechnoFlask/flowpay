@@ -10,11 +10,11 @@ final class Staff {
 
     /** The {@code admin} role's user: reads the reporting dashboards. */
     static String admin() {
-        return Keycloak.token("admin@flowpay.local", "admin");
+        return Keycloak.token("admin@flowpay.local", "flowpay-admin");
     }
 
     /** The {@code ops} role's user: beside admin, not above or below it. */
     static String ops() {
-        return Keycloak.token("ops@flowpay.local", "ops");
+        return Keycloak.token("ops@flowpay.local", "flowpay-ops");
     }
 }

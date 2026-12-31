@@ -10,3 +10,7 @@ out/
 .DS_Store
 
 .env
+
+# The program in try/, built
+/flowpay-try
+/try/try

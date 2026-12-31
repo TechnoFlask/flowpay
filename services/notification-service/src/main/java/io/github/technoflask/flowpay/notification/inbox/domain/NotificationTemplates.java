@@ -42,6 +42,10 @@ public final class NotificationTemplates {
             """
             We couldn't add %s to your Wallet%s""";
 
+    private static final String TOP_UP_REFUNDED =
+            """
+            We've returned %s to your card. Your bank may take a few days to show it.""";
+
     private static final String TRANSFER_SENT =
             """
             You sent %s to %s.%s""";
@@ -104,6 +108,10 @@ public final class NotificationTemplates {
                     case null, default -> ".";
                 };
         return FUNDING_DECLINED.formatted(amount.display(), because);
+    }
+
+    public static String topUpRefunded(Amount amount) {
+        return TOP_UP_REFUNDED.formatted(amount.display());
     }
 
     public static String transferSent(

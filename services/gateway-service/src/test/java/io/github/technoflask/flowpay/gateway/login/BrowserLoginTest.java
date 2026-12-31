@@ -5,18 +5,24 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import com.github.tomakehurst.wiremock.matching.StringValuePattern;
+import com.nimbusds.jwt.SignedJWT;
 import io.github.technoflask.flowpay.gateway.GatewayTest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpMethod;
 
 /** A browser's whole life with the gateway: log in, call, refresh, be logged out. */
 class BrowserLoginTest extends GatewayTest {
 
+    private static final String ME = "/api/v1/me";
     private static final String WALLET = "/api/v1/wallets/me";
     private static final String TRANSFERS = "/api/v1/transfers";
     private static final String SETTLE = "/api/v1/ops/top-ups/42/manual-settlement";
@@ -56,6 +62,15 @@ class BrowserLoginTest extends GatewayTest {
                 .hasParameter("code_challenge_method", "S256");
     }
 
+    @Test
+    void aSignUpOpensKeycloaksSignUpFormInstead() {
+        HttpResponse<String> start = browser.get("/oauth2/authorization/keycloak?sign-up");
+
+        assertThat(TestBrowser.location(start))
+                .hasParameter("prompt", "create")
+                .hasParameter("code_challenge_method", "S256");
+    }
+
     /** Or a session id planted in someone's browser beforehand would become their login. */
     @Test
     void theSessionGetsANewIdAtLogin() {
@@ -82,6 +97,27 @@ class BrowserLoginTest extends GatewayTest {
         assertThat(browser.get(WALLET).statusCode()).isEqualTo(401);
     }
 
+    /**
+     * Or, after the back button, they would be in the first account and believe it's the second.
+     */
+    @Test
+    void aSecondLoginOnAUsedLinkEndsTheFirstOneToo() {
+        HttpResponse<String> loginPage = browser.get("/oauth2/authorization/keycloak");
+        browser.follow(loginPage);
+        assertThat(browser.get(WALLET).statusCode()).isEqualTo(200);
+        String firstLogin = browser.cookies.get(TestBrowser.SESSION);
+
+        HttpResponse<String> done = browser.follow(loginPage);
+
+        assertThat(TestBrowser.location(done)).hasParameter("login", "old-one-ended");
+        assertThat(keycloak.loggedOut).hasSize(1).doesNotContainNull();
+        browser.cookies.put(TestBrowser.SESSION, firstLogin);
+        assertThat(browser.get(WALLET).statusCode()).isEqualTo(401);
+
+        browser.logIn();
+        assertThat(browser.get(WALLET).statusCode()).isEqualTo(200);
+    }
+
     @Test
     void withoutASessionACallIsA401WithNoRedirectAndOpensNoSession() {
         HttpResponse<String> refused = browser.get(WALLET);
@@ -90,6 +126,53 @@ class BrowserLoginTest extends GatewayTest {
         assertThat(refused.body()).contains("UNAUTHENTICATED");
         assertThat(browser.cookies).doesNotContainKey(TestBrowser.SESSION);
         assertNoServiceWasCalled();
+    }
+
+    // Who am I
+
+    @Test
+    void theAppLearnsWhoIsLoggedInAndCanThenWrite() throws Exception {
+        keycloak.passwordEnteredAgo = Duration.ofMinutes(20);
+        browser.logIn();
+
+        HttpResponse<String> me = browser.get(ME);
+
+        assertThat(me.statusCode()).isEqualTo(200);
+        String customerId =
+                SignedJWT.parse(keycloak.latestAccessToken()).getJWTClaimsSet().getSubject();
+        assertThat(me.body())
+                .contains(
+                        "\"customerId\":\"" + customerId + "\"",
+                        "\"displayName\":\"Casey Customer\"",
+                        "\"roles\":[]");
+        Instant loginEndsAt =
+                Instant.parse(me.body().replaceAll(".*\"loginEndsAt\":\"([^\"]+)\".*", "$1"));
+        assertThat(loginEndsAt)
+                .isCloseTo(
+                        Instant.now().plus(40, ChronoUnit.MINUTES), within(1, ChronoUnit.MINUTES));
+        // The CSRF cookie came with it.
+        assertThat(browser.post(TRANSFERS).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void anAdminIsToldTheirRole() {
+        keycloak.role = "admin";
+        browser.logIn();
+
+        assertThat(browser.get(ME).body()).contains("\"roles\":[\"admin\"]");
+    }
+
+    @Test
+    void whoAmIWithoutASessionIsA401() {
+        HttpResponse<String> refused = browser.get(ME);
+
+        assertThat(refused.statusCode()).isEqualTo(401);
+        assertThat(refused.body()).contains("UNAUTHENTICATED");
+    }
+
+    @Test
+    void whoAmIIsNotForCallersWithATokenOfTheirOwn() {
+        customer(HttpMethod.GET, ME).exchange().expectStatus().isNotFound();
     }
 
     // Calling

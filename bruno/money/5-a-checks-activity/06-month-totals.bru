@@ -1,0 +1,36 @@
+meta {
+  name: Month totals (A)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{walletUrl}}/v1/wallets/me/months
+  body: none
+  auth: inherit
+}
+
+docs {
+  What came in and went out of A's Wallet each month, newest first, by India's clock. It comes from
+  the Ledger, so the Declined Transfers don't count.
+}
+
+tests {
+  const months = res.body.months || [];
+  // In paise, as whole numbers: decimals would not add up exactly.
+  const paise = (money) => Math.round(Number(money.amount) * 100);
+
+  test("200", function () {
+    expect(res.status).to.equal(200);
+  });
+
+  test("the ₹100 to B went out", function () {
+    expect(paise(months[0].out)).to.be.at.least(10000);
+  });
+
+  test("net is in minus out, every month", function () {
+    months.forEach((month) =>
+      expect(paise(month.net)).to.equal(paise(month.in) - paise(month.out))
+    );
+  });
+}

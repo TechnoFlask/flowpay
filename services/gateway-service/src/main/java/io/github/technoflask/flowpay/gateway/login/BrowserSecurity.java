@@ -2,6 +2,7 @@ package io.github.technoflask.flowpay.gateway.login;
 
 import io.github.technoflask.flowpay.platform.AccessRules;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -29,6 +30,7 @@ import org.springframework.security.web.csrf.CsrfFilter;
  *   <li>{@code GET /oauth2/authorization/keycloak} starts a login.
  *   <li>{@code GET /login/oauth2/code/keycloak} is where Keycloak sends the browser back.
  *   <li>{@code POST /logout} ends the session here and in Keycloak.
+ *   <li>{@code GET /api/v1/me} says who is logged in ({@link MeController}).
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -37,8 +39,6 @@ class BrowserSecurity {
     /** The Angular app, which is served from the gateway's own address. */
     private static final String APP = "/";
 
-    private static final String APP_AFTER_FAILED_LOGIN = "/?login=failed";
-
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE + 1)
     SecurityFilterChain browserFilterChain(
@@ -46,7 +46,8 @@ class BrowserSecurity {
             AccessRules accessRules,
             KeycloakLogout keycloakLogout,
             @Value("${server.servlet.session.cookie.name}") String sessionCookie,
-            @Value("${flowpay.gateway.longest-login}") Duration longestLogin)
+            @Value("${flowpay.gateway.longest-login}") Duration longestLogin,
+            @Value("${server.servlet.session.timeout}") Duration longestIdle)
             throws Exception {
         LogoutHandler endOfLogin =
                 new CompositeLogoutHandler(keycloakLogout, new SecurityContextLogoutHandler());
@@ -58,7 +59,7 @@ class BrowserSecurity {
                         login ->
                                 login.loginPage(APP)
                                         .defaultSuccessUrl(APP, true)
-                                        .failureUrl(APP_AFTER_FAILED_LOGIN))
+                                        .failureHandler(new FailedLogin(endOfLogin)))
                 .logout(
                         logout ->
                                 logout.addLogoutHandler(keycloakLogout)
@@ -73,10 +74,14 @@ class BrowserSecurity {
                                 csrf.spa()
                                         .requireCsrfProtectionMatcher(
                                                 BrowserSecurity::isWriteInASession))
-                // Right after the session is read, so nothing further on sees a login that is over.
+                // Both right after the session is read, so nothing further on sees a login that is
+                // over.
                 .addFilterAfter(
                         new LongestLogin(longestLogin, endOfLogin),
                         SecurityContextHolderFilter.class)
+                .addFilterAfter(
+                        new IdleLogin(longestIdle, Clock.systemUTC(), endOfLogin),
+                        LongestLogin.class)
                 // Would open a session for every refused request, to return to after a login.
                 .requestCache(RequestCacheConfigurer::disable)
                 .build();

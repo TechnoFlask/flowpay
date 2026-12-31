@@ -4,7 +4,9 @@ import io.github.technoflask.flowpay.contracts.events.wallet.WalletProvisioned;
 import io.github.technoflask.flowpay.platform.events.ConsumedEvent;
 import io.github.technoflask.flowpay.platform.events.EventDispatcher;
 import io.github.technoflask.flowpay.platform.events.EventDispatchers;
+import io.github.technoflask.flowpay.reporting.shared.Days;
 import io.github.technoflask.flowpay.reporting.stock.usecase.RecordWallet;
+import java.time.LocalDate;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -42,7 +44,9 @@ public class WalletListener {
         dispatcher.dispatch(record);
     }
 
+    /** The day is the event's own, not the day it was consumed. */
     private void onWalletProvisioned(ConsumedEvent<WalletProvisionedPayload> event) {
-        recordWallet.record(event.id(), event.payload().walletId());
+        LocalDate openedOn = LocalDate.ofInstant(event.requiredTime().toInstant(), Days.ZONE);
+        recordWallet.record(event.id(), event.payload().walletId(), openedOn);
     }
 }

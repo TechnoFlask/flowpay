@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1000" width="1280" height="1000" role="img" aria-labelledby="t d">
+<title id="t">FlowPay's architecture</title>
+<desc id="d">A browser talks to Caddy, which serves the Angular app and passes API calls to the API gateway. The gateway routes to five services with a database each. Events travel from their outboxes through Debezium and Kafka. Notification-service pushes live events back to the browser.</desc>
+<style>
+text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; fill: #14223b; }
+.h { font-size: 19px; font-weight: 700; }
+.b { font-size: 14.5px; }
+.s { font-size: 13.5px; fill: #5b6474; }
+.m { font-size: 13.5px; font-weight: 600; }
+.light { fill: #ebd9b4; }
+.pale { fill: #d5dbe6; }
+</style>
+<defs><marker id="navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#14223b"/></marker><marker id="teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#0f6c66"/></marker><marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#b3282d"/></marker><marker id="orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#b4540a"/></marker><marker id="grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#5b6474"/></marker></defs>
+<rect width="1280" height="1000" rx="14" fill="#f7f2e6"/>
+<rect x="480" y="34" width="320" height="68" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="640" y="64" class="h" text-anchor="middle">Browser</text>
+<text x="640" y="86" class="s" text-anchor="middle">holds a session cookie, never a token</text>
+<rect x="480" y="172" width="320" height="68" rx="10" fill="#14223b" stroke="#14223b" stroke-width="1.6"/>
+<text x="640.0" y="202" class="h light" text-anchor="middle">Caddy</text>
+<text x="640.0" y="224" class="b pale" text-anchor="middle">the only address the browser needs</text>
+<rect x="45" y="310" width="300" height="68" rx="10" fill="#ebd9b4" stroke="#14223b" stroke-width="1.6"/>
+<text x="195" y="340" class="h" text-anchor="middle">Angular app</text>
+<text x="195" y="362" class="b" text-anchor="middle">static files, built once</text>
+<rect x="440" y="310" width="400" height="68" rx="10" fill="#14223b" stroke="#14223b" stroke-width="1.6"/>
+<text x="640.0" y="340" class="h light" text-anchor="middle">API gateway</text>
+<text x="640.0" y="362" class="b pale" text-anchor="middle">sessions, CSRF, rate limits, circuit breakers</text>
+<rect x="975" y="310" width="260" height="68" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="1105" y="340" class="h" text-anchor="middle">Keycloak</text>
+<text x="1105" y="362" class="s" text-anchor="middle">sign-up, login, signed tokens</text>
+<path d="M580 102 L580 172" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<path d="M580 240 L580 310" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<rect x="405" y="266" width="166" height="20" fill="#f7f2e6"/>
+<text x="566" y="280" class="m" text-anchor="end" style="fill:#14223b">/api, /oauth2, /logout</text>
+<path d="M480 206 L195 206 L195 310" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<rect x="258" y="197" width="124" height="20" fill="#f7f2e6"/>
+<text x="320" y="211" class="m" text-anchor="middle" style="fill:#14223b">every other path</text>
+<path d="M840 344 L975 344" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)" marker-start="url(#navy)"/>
+<rect x="878" y="335" width="58" height="20" fill="#f7f2e6"/>
+<text x="907" y="349" class="m" text-anchor="middle" style="fill:#14223b">OpenID</text>
+<path d="M800 68 L1105 68 L1105 310" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<rect x="955" y="172" width="300" height="20" fill="#f7f2e6"/>
+<text x="1105" y="186" class="m" text-anchor="middle" style="fill:#14223b">the password is typed here, and nowhere else</text>
+<path d="M640 378 L640 450" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round"/>
+<path d="M135.0 450 L927.0 450" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round"/>
+<path d="M135.0 450 L135.0 490" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<path d="M333.0 450 L333.0 490" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<path d="M531.0 450 L531.0 490" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<path d="M729.0 450 L729.0 490" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<path d="M927.0 450 L927.0 490" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<rect x="45" y="490" width="180" height="134" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="59" y="519" class="h" text-anchor="start">reporting</text>
+<text x="59" y="542" class="s" text-anchor="start">daily totals for admins,</text>
+<text x="59" y="561" class="s" text-anchor="start">no personal data</text>
+<path d="M45.8 582 H224.2 V614 a9.2 9.2 0 0 1 -9.2 9.2 H55 a9.2 9.2 0 0 1 -9.2 -9.2 z" fill="#ebd9b4"/>
+<g transform="translate(59 593)" fill="none" stroke="#14223b" stroke-width="1.5"><ellipse cx="8" cy="4" rx="8" ry="3.4"/><path d="M0 4 V16 a8 3.4 0 0 0 16 0 V4"/></g>
+<text x="83" y="608" class="m" text-anchor="start">Postgres</text>
+<rect x="243" y="490" width="180" height="134" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="257" y="519" class="h" text-anchor="start">notification</text>
+<text x="257" y="542" class="s" text-anchor="start">every customer's inbox,</text>
+<text x="257" y="561" class="s" text-anchor="start">and the live stream</text>
+<path d="M243.8 582 H422.2 V614 a9.2 9.2 0 0 1 -9.2 9.2 H253 a9.2 9.2 0 0 1 -9.2 -9.2 z" fill="#ebd9b4"/>
+<g transform="translate(257 593)" fill="none" stroke="#14223b" stroke-width="1.5"><ellipse cx="8" cy="4" rx="8" ry="3.4"/><path d="M0 4 V16 a8 3.4 0 0 0 16 0 V4"/></g>
+<text x="281" y="608" class="m" text-anchor="start">Postgres</text>
+<rect x="441" y="490" width="180" height="134" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="455" y="519" class="h" text-anchor="start">kyc</text>
+<text x="455" y="542" class="s" text-anchor="start">identity checks, with</text>
+<text x="455" y="561" class="s" text-anchor="start">the PAN encrypted</text>
+<path d="M441.8 582 H620.2 V614 a9.2 9.2 0 0 1 -9.2 9.2 H451 a9.2 9.2 0 0 1 -9.2 -9.2 z" fill="#ebd9b4"/>
+<g transform="translate(455 593)" fill="none" stroke="#14223b" stroke-width="1.5"><ellipse cx="8" cy="4" rx="8" ry="3.4"/><path d="M0 4 V16 a8 3.4 0 0 0 16 0 V4"/></g>
+<text x="479" y="608" class="m" text-anchor="start">Postgres, outbox</text>
+<rect x="639" y="490" width="180" height="134" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="653" y="519" class="h" text-anchor="start">wallet</text>
+<text x="653" y="542" class="s" text-anchor="start">balances, limits, and a</text>
+<text x="653" y="561" class="s" text-anchor="start">double-entry ledger</text>
+<path d="M639.8 582 H818.2 V614 a9.2 9.2 0 0 1 -9.2 9.2 H649 a9.2 9.2 0 0 1 -9.2 -9.2 z" fill="#ebd9b4"/>
+<g transform="translate(653 593)" fill="none" stroke="#14223b" stroke-width="1.5"><ellipse cx="8" cy="4" rx="8" ry="3.4"/><path d="M0 4 V16 a8 3.4 0 0 0 16 0 V4"/></g>
+<text x="677" y="608" class="m" text-anchor="start">Postgres, outbox</text>
+<rect x="837" y="490" width="180" height="134" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="851" y="519" class="h" text-anchor="start">payment</text>
+<text x="851" y="542" class="s" text-anchor="start">card top-ups, refunds,</text>
+<text x="851" y="561" class="s" text-anchor="start">disputes</text>
+<path d="M837.8 582 H1016.2 V614 a9.2 9.2 0 0 1 -9.2 9.2 H847 a9.2 9.2 0 0 1 -9.2 -9.2 z" fill="#ebd9b4"/>
+<g transform="translate(851 593)" fill="none" stroke="#14223b" stroke-width="1.5"><ellipse cx="8" cy="4" rx="8" ry="3.4"/><path d="M0 4 V16 a8 3.4 0 0 0 16 0 V4"/></g>
+<text x="875" y="608" class="m" text-anchor="start">Postgres, outbox</text>
+<rect x="1075" y="490" width="160" height="134" rx="10" fill="#f7f2e6" stroke="#14223b" stroke-width="1.6" stroke-dasharray="6 5"/>
+<text x="1089" y="519" class="h" text-anchor="start">Stripe</text>
+<text x="1089" y="542" class="s" text-anchor="start">in test mode. Card</text>
+<text x="1089" y="561" class="s" text-anchor="start">numbers go straight</text>
+<text x="1089" y="580" class="s" text-anchor="start">to it, and never</text>
+<text x="1089" y="599" class="s" text-anchor="start">through FlowPay</text>
+<path d="M1017 550 L1075 550" fill="none" stroke="#14223b" stroke-width="2" stroke-linejoin="round" marker-end="url(#navy)" marker-start="url(#navy)"/>
+<path d="M383.0 490 L383.0 418 L510 418 L510 378" fill="none" stroke="#f7f2e6" stroke-width="9.6"/>
+<path d="M383.0 490 L383.0 418 L510 418 L510 378" fill="none" stroke="#b3282d" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#red)" stroke-dasharray="7 5"/>
+<text x="389.0" y="409" class="m" text-anchor="start" style="fill:#b3282d">live events</text>
+<path d="M700 310 L700 240" fill="none" stroke="#b3282d" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#red)" stroke-dasharray="7 5"/>
+<path d="M700 172 L700 102" fill="none" stroke="#b3282d" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#red)" stroke-dasharray="7 5"/>
+<rect x="709" y="266" width="138" height="20" fill="#f7f2e6"/>
+<text x="714" y="280" class="m" text-anchor="start" style="fill:#b3282d">server-sent events</text>
+<rect x="709" y="128" width="226" height="20" fill="#f7f2e6"/>
+<text x="714" y="142" class="m" text-anchor="start" style="fill:#b3282d">“something changed, look again”</text>
+<rect x="785" y="660" width="164" height="54" rx="10" fill="#14223b" stroke="#14223b" stroke-width="1.6"/>
+<text x="867" y="683" class="h light" text-anchor="middle">Temporal</text>
+<text x="867" y="703" class="b pale" text-anchor="middle">the top-up saga</text>
+<path d="M802 660 L802 624" fill="none" stroke="#b4540a" stroke-width="2" stroke-linejoin="round" marker-end="url(#orange)" marker-start="url(#orange)"/>
+<path d="M877 660 L877 624" fill="none" stroke="#b4540a" stroke-width="2" stroke-linejoin="round" marker-end="url(#orange)" marker-start="url(#orange)"/>
+<path d="M489 624 L489 744" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<rect x="441" y="744" width="96" height="32" rx="16" fill="#ffffff" stroke="#0f6c66" stroke-width="1.6"/>
+<text x="489" y="765" class="m" text-anchor="middle" style="fill:#0f6c66">Debezium</text>
+<path d="M489 776 L489 826" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<path d="M687 624 L687 744" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<rect x="639" y="744" width="96" height="32" rx="16" fill="#ffffff" stroke="#0f6c66" stroke-width="1.6"/>
+<text x="687" y="765" class="m" text-anchor="middle" style="fill:#0f6c66">Debezium</text>
+<path d="M687 776 L687 826" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<path d="M969 624 L969 744" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<rect x="921" y="744" width="96" height="32" rx="16" fill="#ffffff" stroke="#0f6c66" stroke-width="1.6"/>
+<text x="969" y="765" class="m" text-anchor="middle" style="fill:#0f6c66">Debezium</text>
+<path d="M969 776 L969 826" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<path d="M135.0 826 L135.0 624" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<path d="M333.0 826 L333.0 624" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<path d="M581 826 L581 624" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<path d="M759 826 L759 624" fill="none" stroke="#0f6c66" stroke-width="2" stroke-linejoin="round" marker-end="url(#teal)"/>
+<rect x="65" y="716" width="140" height="20" fill="#f7f2e6"/>
+<text x="135.0" y="730" class="m" text-anchor="middle" style="fill:#0f6c66">TransferCompleted…</text>
+<rect x="284" y="716" width="98" height="20" fill="#f7f2e6"/>
+<text x="333.0" y="730" class="m" text-anchor="middle" style="fill:#0f6c66">KycVerified…</text>
+<rect x="45" y="826" width="972" height="78" rx="10" fill="#0f6c66" stroke="#0f6c66" stroke-width="1.6"/>
+<text x="67" y="858" class="h" text-anchor="start" style="fill:#ffffff">Kafka</text>
+<text x="67" y="883" class="b" text-anchor="start" style="fill:#ffffff">Delivered at least once, handled once: every consumer keeps an inbox. What can't be handled waits in a dead-letter topic.</text>
+<text x="150" y="858" class="b" text-anchor="start" style="fill:#cfe6e3">kyc.application</text>
+<text x="290" y="858" class="b" text-anchor="start" style="fill:#cfe6e3">wallet.wallet</text>
+<text x="430" y="858" class="b" text-anchor="start" style="fill:#cfe6e3">wallet.transfer</text>
+<text x="570" y="858" class="b" text-anchor="start" style="fill:#cfe6e3">payment.top-up</text>
+<text x="710" y="858" class="b" text-anchor="start" style="fill:#cfe6e3">payment.dispute</text>
+<rect x="1075" y="660" width="160" height="244" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="1089" y="690" class="h" text-anchor="start">Grafana</text>
+<text x="1089" y="716" class="s" text-anchor="start">Traces, logs and</text>
+<text x="1089" y="737" class="s" text-anchor="start">metrics, sent with</text>
+<text x="1089" y="758" class="s" text-anchor="start">OpenTelemetry.</text>
+<text x="1089" y="779" class="s" text-anchor="start"></text>
+<text x="1089" y="800" class="s" text-anchor="start">One payment is one</text>
+<text x="1089" y="821" class="s" text-anchor="start">trace, from gateway</text>
+<text x="1089" y="842" class="s" text-anchor="start">through Kafka to</text>
+<text x="1089" y="863" class="s" text-anchor="start">the notification.</text>
+<path d="M45 954 L89 954" fill="none" stroke="#14223b" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#navy)"/>
+<text x="99" y="959" class="b" text-anchor="start">HTTP request</text>
+<path d="M220 954 L264 954" fill="none" stroke="#0f6c66" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#teal)"/>
+<text x="274" y="959" class="b" text-anchor="start">event</text>
+<path d="M342 954 L386 954" fill="none" stroke="#b3282d" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#red)" stroke-dasharray="7 5"/>
+<text x="396" y="959" class="b" text-anchor="start">live event to the browser</text>
+<path d="M594 954 L638 954" fill="none" stroke="#b4540a" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#orange)"/>
+<text x="648" y="959" class="b" text-anchor="start">step of a saga</text>
+<text x="1235" y="959" class="m" text-anchor="end">No service calls another over HTTP, or reads its tables.</text>
+</svg>

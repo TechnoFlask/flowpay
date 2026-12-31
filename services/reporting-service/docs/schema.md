@@ -1,12 +1,12 @@
 # Reporting: schema
 
-The platform inbox (#66), the pay-in and Transfer facts (#67, with the summary's index from #69) and the Wallet and dispute stocks (#68). Migrations: [V1__inbox.sql](../src/main/resources/db/migration/V1__inbox.sql), [V2__flow_facts.sql](../src/main/resources/db/migration/V2__flow_facts.sql), [V3__stocks.sql](../src/main/resources/db/migration/V3__stocks.sql).
+The platform inbox (#66), the pay-in and Transfer facts (#67, with the summary's index from #69) and the Wallet and dispute stocks (#68). Migrations: [V1__inbox.sql](../src/main/resources/db/migration/V1__inbox.sql), [V2__flow_facts.sql](../src/main/resources/db/migration/V2__flow_facts.sql), [V3__stocks.sql](../src/main/resources/db/migration/V3__stocks.sql), [V4__wallet_opened_on.sql](../src/main/resources/db/migration/V4__wallet_opened_on.sql).
 
 | Table | Holds |
 |---|---|
 | `inbox` | Processed events, keyed by `(consumer_group, event_id)` and written by the platform's `EventDispatcher`. Kept 14 days, past the topics' and DLTs' 7 days each, then purged by the service. |
 | `flow_fact` | One row per `FundingCompleted` or `TransferCompleted`: its event id, its flow's code, slot, amount and currency. Kept for good: it is the projections' durable copy. |
-| `wallet` | One row per provisioned Wallet, keyed by its Wallet id and nothing else. The Wallet count is its row count. |
+| `wallet` | One row per provisioned Wallet, keyed by its Wallet id, with the India day it was opened (null if counted before V4). The Wallet count is its row count. |
 | `dispute` | One row per dispute, keyed by Stripe's dispute id (opaque: `dp_…` or `du_…`): its status rank and the disputed amount and currency. |
 
 Every flow shares `flow_fact`, since they have the same columns: a new flow (pay-outs) is a new code, not a new table. `flow` is `FlowFactRepository`'s code, FUNDING (1) and TRANSFER (2), written there by hand and never the enum's ordinal; nothing reads it back from a row.
@@ -60,7 +60,7 @@ One per projection, so each is rebuilt alone by resetting its offsets (ADR-0014)
 | `reporting-service.wallets` | `flowpay.wallet.wallet` | `WalletProvisioned` v1 | every other type |
 | `reporting-service.disputes` | `flowpay.payment.dispute` | `DisputeOpened`, `DisputeWon`, `DisputeLost` v1 | every other type |
 
-A flow event without `ce_time`, or any event whose amount isn't a positive plain decimal with at most two decimals, or whose currency isn't INR, goes to the DLT at once: a fact's day can only be its own. So does a dispute event with a blank id, and a `WalletProvisioned` without a Wallet id.
+A flow event without `ce_time`, or any event whose amount isn't a positive plain decimal with at most two decimals, or whose currency isn't INR, goes to the DLT at once: a fact's day can only be its own. So does a dispute event with a blank id, and a `WalletProvisioned` without a Wallet id or a `ce_time`.
 
 ## Rebuilding a projection
 

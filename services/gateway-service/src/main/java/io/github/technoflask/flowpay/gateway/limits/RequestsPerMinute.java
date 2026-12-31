@@ -10,6 +10,7 @@ record RequestsPerMinute(
         int otherWrites,
         int reads,
         int withoutLogin,
+        int loggedOutMe,
         int stripeWebhooks) {
 
     /** What is limited. A caller has a separate count for each. */
@@ -21,6 +22,7 @@ record RequestsPerMinute(
         READS,
         // Per network address
         WITHOUT_LOGIN,
+        LOGGED_OUT_ME,
         STRIPE_WEBHOOKS
     }
 
@@ -30,6 +32,7 @@ record RequestsPerMinute(
         requirePositive("other-writes", otherWrites);
         requirePositive("reads", reads);
         requirePositive("without-login", withoutLogin);
+        requirePositive("logged-out-me", loggedOutMe);
         requirePositive("stripe-webhooks", stripeWebhooks);
     }
 
@@ -40,6 +43,7 @@ record RequestsPerMinute(
             case OTHER_WRITES -> otherWrites;
             case READS -> reads;
             case WITHOUT_LOGIN -> withoutLogin;
+            case LOGGED_OUT_ME -> loggedOutMe;
             case STRIPE_WEBHOOKS -> stripeWebhooks;
         };
     }

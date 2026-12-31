@@ -15,7 +15,7 @@ docs {
   when nothing happened. Each day's `payIns` and `transfers`, and `now.disputes`' `open`, `won` and
   `lost`, list one `{currency, sum, count}` per currency, `sum` as a string; a day with nothing in
   it has empty lists. Only today is `partial`: its totals still grow. `now.wallets` counts every
-  Wallet provisioned.
+  Wallet provisioned, and `now.walletsThisMonth` those since the India month began.
 
   Totals reach reporting through Kafka, so a top-up or Transfer just made shows within a second or
   two. A Customer's token is refused `ACCESS_DENIED`.
@@ -53,5 +53,6 @@ tests {
 
   test("a Wallet count", function () {
     expect(res.body.now.wallets).to.be.a("number");
+    expect(res.body.now.walletsThisMonth).to.be.at.most(res.body.now.wallets);
   });
 }

@@ -1,0 +1,27 @@
+meta {
+  name: Give B a name (A)
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{walletUrl}}/v1/wallets/me/contacts/{{bHandle}}
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Bela from work"
+  }
+}
+
+docs {
+  A's own name for B's Handle. Only A ever sees it. Sending it again changes the name.
+}
+
+tests {
+  test("204", function () {
+    expect(res.status).to.equal(204);
+  });
+}

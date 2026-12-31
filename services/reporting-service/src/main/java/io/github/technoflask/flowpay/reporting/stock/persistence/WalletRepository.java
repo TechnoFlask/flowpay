@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.reporting.stock.persistence;
 import static io.github.technoflask.flowpay.reporting.jooq.Tables.WALLET;
 
 import io.github.technoflask.flowpay.reporting.jooq.Keys;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
@@ -20,11 +21,13 @@ public class WalletRepository {
     private final DSLContext dsl;
 
     /**
+     * @param openedOn the India day it was provisioned
      * @return {@code false} if the Wallet was already counted
      */
-    public boolean insert(UUID walletId) {
+    public boolean insert(UUID walletId, LocalDate openedOn) {
         return dsl.insertInto(WALLET)
                         .set(WALLET.WALLET_ID, walletId)
+                        .set(WALLET.OPENED_ON, openedOn)
                         .onConflictOnConstraint(Keys.PK_WALLET)
                         .doNothing()
                         .execute()
@@ -37,5 +40,10 @@ public class WalletRepository {
      */
     public long count() {
         return dsl.fetchCount(WALLET);
+    }
+
+    /** How many Wallets were provisioned on that India day or later. */
+    public long countSince(LocalDate day) {
+        return dsl.fetchCount(WALLET, WALLET.OPENED_ON.ge(day));
     }
 }

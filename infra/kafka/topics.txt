@@ -4,6 +4,7 @@ flowpay.kyc.application
 flowpay.wallet.wallet
 flowpay.wallet.transfer
 flowpay.payment.dispute
+flowpay.payment.top-up
 
 # Dead letters, <topic>.DLT, one per consumed topic and shared by its consumer groups
 # (kafka_dlt-original-consumer-group says whose). Re-drive with redrive-dlt.sh.
@@ -11,6 +12,7 @@ flowpay.kyc.application.DLT
 flowpay.wallet.wallet.DLT
 flowpay.wallet.transfer.DLT
 flowpay.payment.dispute.DLT
+flowpay.payment.top-up.DLT
 
 # Debezium heartbeats, one per connector (__debezium-heartbeat.<topic.prefix>). Delivering these is
 # what lets a quiet connector confirm its replication-slot position; nothing consumes them.

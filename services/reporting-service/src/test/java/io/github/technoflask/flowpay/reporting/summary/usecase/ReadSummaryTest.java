@@ -13,6 +13,7 @@ import io.github.technoflask.flowpay.reporting.ServiceTest;
 import io.github.technoflask.flowpay.reporting.stock.persistence.WalletRepository;
 import io.github.technoflask.flowpay.reporting.stock.usecase.ReadStockTotals;
 import io.github.technoflask.flowpay.reporting.summary.domain.Summary;
+import java.time.LocalDate;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
@@ -105,7 +106,7 @@ class ReadSummaryTest extends ServiceTest {
                         count -> {
                             before.set((long) count.callRealMethod());
                             another.executeWithoutResult(
-                                    status -> wallets.insert(UUID.randomUUID()));
+                                    status -> wallets.insert(UUID.randomUUID(), LocalDate.EPOCH));
                             return count.callRealMethod();
                         })
                 .when(stocks)

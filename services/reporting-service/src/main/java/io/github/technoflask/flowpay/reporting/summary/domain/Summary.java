@@ -12,11 +12,15 @@ import java.util.Map;
  *
  * @param days every day of the range, oldest first
  * @param wallets how many Wallets were provisioned
+ * @param walletsThisMonth how many of them in the India month it is now
  * @param disputes the disputed amounts per status, in {@link DisputeStatus}'s order; a status with
  *     no dispute has no entry
  */
 public record Summary(
-        List<DaySummary> days, long wallets, Map<DisputeStatus, List<CurrencyTotal>> disputes) {
+        List<DaySummary> days,
+        long wallets,
+        long walletsThisMonth,
+        Map<DisputeStatus, List<CurrencyTotal>> disputes) {
 
     public Summary {
         days = List.copyOf(days);

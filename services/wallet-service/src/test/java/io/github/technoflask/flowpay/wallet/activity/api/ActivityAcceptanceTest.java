@@ -22,6 +22,7 @@ import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.domain.WalletStatus;
 import io.github.technoflask.flowpay.wallet.wallet.usecase.ProvisionWallet;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -126,8 +127,7 @@ class ActivityAcceptanceTest {
         assertThat(out.get("declineReason").isNull()).isTrue();
         assertThat(out.get("amount").get("amount").asString()).isEqualTo("250.00");
         assertThat(out.get("amount").get("currency").asString()).isEqualTo("INR");
-        // The detail has the note; the list does not.
-        assertThat(out.has("note")).isFalse();
+        assertThat(out.get("note").asString()).isEqualTo("dinner");
 
         JsonNode funding = items.get(3);
         assertThat(funding.get("kind").asString()).isEqualTo("FUNDING");
@@ -238,7 +238,10 @@ class ActivityAcceptanceTest {
         "?cursor=Kzk5OTk5OS0xMi0zMVQyMzo1OTo1OVp8MDE5YTdjMWUtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAx, cursor",
         "?limit=0, limit",
         "?limit=51, limit",
-        "?include=everything, include"
+        "?include=everything, include",
+        "?month=2026-13, month",
+        "?month=march, month",
+        "?month=%2B999999999-01, month"
     })
     void aBadCursorOrLimitIsAValidationProblem(String query, String parameter) {
         Response response = activity(asha, query);
@@ -358,6 +361,91 @@ class ActivityAcceptanceTest {
         assertThat(shown.get("declineReason").isNull()).isTrue();
     }
 
+    /** The month starts at midnight in India: 18:30 UTC on the day before. */
+    @Test
+    void aMonthListsOnlyItsOwnMovements() {
+        moveClockTo("2026-01-31T18:29:59.999999Z");
+        fund(asha, "1000");
+        UUID lastOfJanuary = send(asha, ravi, "1", null);
+        moveClockTo("2026-01-31T18:30:00Z");
+        UUID firstOfFebruary = send(asha, ravi, "2", null);
+        moveClockTo("2026-02-28T18:29:59.999999Z");
+        UUID lastOfFebruary = send(asha, ravi, "3", null);
+        moveClockTo("2026-02-28T18:30:00Z");
+        UUID firstOfMarch = send(asha, ravi, "4", null);
+
+        assertThat(ids(items(activity(asha, "?month=2026-01")))).hasSize(2).contains(lastOfJanuary);
+        assertThat(ids(items(activity(asha, "?month=2026-02"))))
+                .containsExactly(lastOfFebruary, firstOfFebruary);
+        assertThat(ids(items(activity(asha, "?month=2026-03")))).containsExactly(firstOfMarch);
+        assertThat(ids(items(activity(asha, "?month=2025-12")))).isEmpty();
+    }
+
+    /** A dispute hold and its release are two movements, each in the month it happened. */
+    @Test
+    void everyKindOfMovementKeepsToItsMonth() {
+        moveClockTo("2026-01-15T12:00:00Z");
+        Funding topUp = testFundings.topUp(asha, "500");
+        String dispute = "du_month_" + topUp.id();
+        holdForDispute.hold(dispute, topUp.id(), TestMoney.inr("300"));
+        moveClockTo("2026-02-15T12:00:00Z");
+        resolveDisputeHold.release(dispute);
+        UUID received = sendAfterFunding(ravi, asha);
+
+        assertThat(items(activity(asha, "?month=2026-01"))).hasSize(2);
+        assertThat(ids(items(activity(asha, "?month=2026-02")))).hasSize(2).contains(received);
+    }
+
+    /**
+     * Two sources page together and both have older movements: a month that is exactly one page
+     * long ends there, and one that is longer ends at its first day.
+     */
+    @Test
+    void pagingAMonthEndsWithTheMonth() {
+        moveClockTo("2026-01-15T12:00:00Z");
+        fund(asha, "1000");
+        send(asha, ravi, "1", null);
+        moveClockTo("2026-02-15T12:00:00Z");
+        List<UUID> february = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            clock.advance(Duration.ofSeconds(1));
+            february.addFirst(
+                    i % 2 == 0 ? send(asha, ravi, "10", null) : send(ravi, asha, "1", null));
+        }
+        clock.advance(Duration.ofDays(28));
+        send(asha, ravi, "1", null);
+
+        JsonNode whole = json.readTree(activity(asha, "?month=2026-02&limit=4").body());
+        assertThat(ids(whole.get("items"))).isEqualTo(february);
+        assertThat(whole.get("nextCursor").isNull()).isTrue();
+
+        JsonNode first = json.readTree(activity(asha, "?month=2026-02&limit=3").body());
+        assertThat(ids(first.get("items"))).isEqualTo(february.subList(0, 3));
+        String cursor = first.get("nextCursor").asString();
+        JsonNode second =
+                json.readTree(activity(asha, "?month=2026-02&limit=3&cursor=" + cursor).body());
+        assertThat(ids(second.get("items"))).isEqualTo(february.subList(3, 4));
+        assertThat(second.get("nextCursor").isNull()).isTrue();
+    }
+
+    /** A cursor from another month never brings that month's movements along. */
+    @Test
+    void aCursorFromAnotherMonthStaysInsideTheMonthAskedFor() {
+        moveClockTo("2026-01-15T12:00:00Z");
+        fund(asha, "1000");
+        moveClockTo("2026-02-15T12:00:00Z");
+        send(asha, ravi, "1", null);
+        clock.advance(Duration.ofSeconds(1));
+        send(asha, ravi, "2", null);
+        String inFebruary =
+                json.readTree(activity(asha, "?month=2026-02&limit=1").body())
+                        .get("nextCursor")
+                        .asString();
+
+        assertThat(items(activity(asha, "?month=2026-01&cursor=" + inFebruary))).hasSize(1);
+        assertThat(items(activity(asha, "?month=2026-03&cursor=" + inFebruary))).isEmpty();
+    }
+
     @Test
     void aCustomerWithoutAWalletIsToldToWait() {
         Response response =
@@ -371,6 +459,15 @@ class ActivityAcceptanceTest {
         assertThat(response.status()).isEqualTo(409);
         assertThat(json.readTree(response.body()).get("code").asString())
                 .isEqualTo("WALLET_NOT_PROVISIONED");
+    }
+
+    private void moveClockTo(String instant) {
+        clock.advance(Duration.between(clock.instant(), Instant.parse(instant)));
+    }
+
+    private UUID sendAfterFunding(Wallet from, Wallet to) {
+        fund(from, "100");
+        return send(from, to, "50", null);
     }
 
     private void fund(Wallet wallet, String amount) {

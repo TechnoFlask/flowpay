@@ -85,3 +85,4 @@ Stripe's key for confirming one PaymentIntent in the browser. Shown only to the 
 - **Dispute → Top-up**: a Dispute belongs to exactly one Top-up, found by the charge's PaymentIntent. A Top-up may have several.
 - **Reconciliation → Top-up, Dispute**: reads them through ports each feature implements (`TopUpRecords`, `DisputeRecords`), never their tables.
 - **Dispute → other services**: a Dispute reaching OPEN, WON or LOST publishes `DisputeOpened`, `DisputeWon` or `DisputeLost` (`contracts.events.payment`) through the outbox, on `flowpay.payment.dispute`, keyed by its Top-up. Inquiries and dropped disputes publish nothing.
+- **Top-up → other services**: a Top-up reaching REFUNDED publishes `TopUpRefunded` through the outbox, on `flowpay.payment.top-up`, keyed by the Top-up. Its other outcomes come from Wallet, as its Funding's events; one paid back by hand publishes nothing.

@@ -1,6 +1,7 @@
 package io.github.technoflask.flowpay.reporting.stock.usecase;
 
 import io.github.technoflask.flowpay.reporting.stock.persistence.WalletRepository;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,8 +20,8 @@ public class RecordWallet {
     private final WalletRepository wallets;
 
     /** Logs the event id only (ADR-0014). */
-    public void record(UUID eventId, UUID walletId) {
-        if (!wallets.insert(walletId)) {
+    public void record(UUID eventId, UUID walletId, LocalDate openedOn) {
+        if (!wallets.insert(walletId, openedOn)) {
             log.debug("Event {} names a Wallet already counted; skipping", eventId);
             return;
         }

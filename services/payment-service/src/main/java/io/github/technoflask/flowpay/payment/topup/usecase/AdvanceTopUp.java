@@ -5,6 +5,7 @@ import io.github.technoflask.flowpay.payment.topup.domain.TopUp;
 import io.github.technoflask.flowpay.payment.topup.domain.TopUpState;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository;
 import io.github.technoflask.flowpay.payment.topup.persistence.TopUpRepository.Written;
+import io.github.technoflask.flowpay.platform.outbox.Outbox;
 import io.github.technoflask.flowpay.platform.time.Timestamps;
 import java.time.Clock;
 import java.util.List;
@@ -14,6 +15,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Moves a Top-up through its states, for the workflow's activities (S-19.5). Each move is safe to
@@ -24,12 +26,16 @@ import org.springframework.stereotype.Service;
  *   <li>it is already in the target state: a retry of a move that worked, so nothing to do;
  *   <li>anything else is a broken invariant: {@link TopUpStateConflictException}.
  * </ul>
+ *
+ * <p>A refund that succeeded is published ({@link TopUpEvents}) in the same transaction, by the
+ * call that really moved the row, so a retry publishes nothing.
  */
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class AdvanceTopUp {
 
     private final TopUpRepository topUps;
+    private final Outbox outbox;
     private final Clock clock;
 
     /** Open Funding refused it; {@code reason} is wallet-service's decline code. */
@@ -110,8 +116,11 @@ public class AdvanceTopUp {
     }
 
     /** Stripe says the refund succeeded (S-21.6). */
+    @Transactional
     public void refunded(UUID id, String refundId) {
-        move(id, TopUpState.REFUNDING, TopUpState.REFUNDED, Written.refund(refundId));
+        if (move(id, TopUpState.REFUNDING, TopUpState.REFUNDED, Written.refund(refundId))) {
+            outbox.append(TopUpEvents.refunded(find(id)));
+        }
     }
 
     /**
@@ -132,12 +141,16 @@ public class AdvanceTopUp {
         move(id, TopUpState.REFUNDING, TopUpState.DISPUTED, Written.nothing());
     }
 
-    private void move(UUID id, TopUpState from, TopUpState to, Written written) {
-        move(id, List.of(from), to, written);
+    private boolean move(UUID id, TopUpState from, TopUpState to, Written written) {
+        return move(id, List.of(from), to, written);
     }
 
-    /** Tries each state it may come from in turn; the guard lets at most one of them match. */
-    private void move(UUID id, List<TopUpState> froms, TopUpState to, Written written) {
+    /**
+     * Tries each state it may come from in turn; the guard lets at most one of them match.
+     *
+     * @return whether this call moved it; false if it was there already
+     */
+    private boolean move(UUID id, List<TopUpState> froms, TopUpState to, Written written) {
         for (TopUpState from : froms) {
             if (!from.canMoveTo(to)) {
                 throw new IllegalArgumentException(
@@ -146,13 +159,18 @@ public class AdvanceTopUp {
         }
         for (TopUpState from : froms) {
             if (topUps.move(id, from, to, written, Timestamps.now(clock))) {
-                return;
+                return true;
             }
         }
-        TopUp current = topUps.find(id).orElseThrow(() -> new TopUpNotFoundException(id));
+        TopUp current = find(id);
         if (current.state() != to || !wasWritten(written, current)) {
             throw new TopUpStateConflictException(current, to);
         }
+        return false;
+    }
+
+    private TopUp find(UUID id) {
+        return topUps.find(id).orElseThrow(() -> new TopUpNotFoundException(id));
     }
 
     /** A move only writes the columns it was given, so only those must match. */

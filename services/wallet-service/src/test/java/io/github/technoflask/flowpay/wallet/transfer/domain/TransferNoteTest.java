@@ -20,7 +20,6 @@ class TransferNoteTest {
     @ValueSource(strings = {"", "   ", "　"})
     void blankIsNoNote(String input) {
         assertThat(TransferNote.fromInput(input)).isEmpty();
-        assertThat(TransferNote.problemWithInput(input)).isNull();
     }
 
     /** Characters are code points: 100 emoji are 200 UTF-16 units, and still fit. */
@@ -30,7 +29,9 @@ class TransferNoteTest {
         assertThat(hundredPizzas.length()).isEqualTo(200);
 
         assertThat(TransferNote.fromInput(hundredPizzas)).isPresent();
-        assertThat(TransferNote.problemWithInput(hundredPizzas + "🍕")).contains("100");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> TransferNote.fromInput(hundredPizzas + "🍕"))
+                .withMessageContaining("100");
     }
 
     @Test
@@ -54,7 +55,6 @@ class TransferNoteTest {
                 "isolate\u2067d"
             })
     void refusesLineBreaksAndControlCharacters(String input) {
-        assertThat(TransferNote.problemWithInput(input)).isNotNull();
         assertThatIllegalArgumentException().isThrownBy(() -> TransferNote.fromInput(input));
     }
 

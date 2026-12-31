@@ -12,7 +12,7 @@ class RequestCountsTest {
 
     private final SetClock clock = new SetClock();
     private final RequestCounts counts =
-            new RequestCounts(new RequestsPerMinute(10, 5, 30, 120, 20, 300), clock);
+            new RequestCounts(new RequestsPerMinute(10, 5, 30, 120, 20, 60, 300), clock);
 
     @Test
     void aBurstUpToTheLimitPassesAndTheNextWaitsForOneToTrickleBack() {
@@ -69,7 +69,7 @@ class RequestCountsTest {
 
     @Test
     void aMissingLimitStopsTheStartup() {
-        assertThatThrownBy(() -> new RequestsPerMinute(10, 0, 30, 120, 20, 300))
+        assertThatThrownBy(() -> new RequestsPerMinute(10, 0, 30, 120, 20, 60, 300))
                 .hasMessageContaining("top-ups");
     }
 

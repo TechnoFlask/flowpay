@@ -48,6 +48,7 @@ One listener per topic, each with its own consumer group, so a failing event's r
 | `KycListener` | `flowpay.kyc.application` | `notification-service.notify-kyc` |
 | `WalletListener` | `flowpay.wallet.wallet` | `notification-service.notify-wallet` |
 | `TransferListener` | `flowpay.wallet.transfer` | `notification-service.notify-transfer` |
+| `TopUpListener` | `flowpay.payment.top-up` | `notification-service.notify-top-up` |
 
 Other types on those topics are skipped ([ADR-0011](../../../docs/adr/0011-event-visibility-and-skipping-unhandled-types.md)). The recipient is the payload's `customerId`, and `occurred_at` is `ce_time`. An event without a valid `ce_time` goes to the DLT.
 
@@ -80,6 +81,14 @@ The dispute hold events come on `flowpay.wallet.wallet`, keyed by the Wallet, on
 | `DisputeHoldPlaced` v1 | `customerId` | `DISPUTE_HOLD_PLACED` | The ₹… top-up of {date} was disputed with the card's bank; ₹… is held until it's resolved |
 | `DisputeHoldReleased` v1 | `customerId` | `DISPUTE_HOLD_RELEASED` | The dispute is resolved; ₹… is back in the Main Balance |
 | `DisputeHoldForfeited` v1 | `customerId` | `DISPUTE_HOLD_FORFEITED` | The dispute is closed; the ₹… held has gone back to the card |
+
+### Refunds (added by [V4](../src/main/resources/db/migration/V4__top_up_refunded_notification_type.sql))
+
+Sent once Stripe says the refund succeeded, not when it starts: until then it may still fail.
+
+| Event | Recipient (`customerId` field) | `type` | Body |
+|---|---|---|---|
+| `TopUpRefunded` v1 | `customerId` | `TOP_UP_REFUNDED` | ₹… is back on the card; the bank may take a few days to show it |
 
 ## Deferred
 

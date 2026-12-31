@@ -5,9 +5,12 @@ import io.github.technoflask.flowpay.wallet.activity.domain.ActivityItem;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPage;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivityPosition;
 import io.github.technoflask.flowpay.wallet.activity.domain.ActivitySource;
+import io.github.technoflask.flowpay.wallet.shared.Months;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Wallet;
 import io.github.technoflask.flowpay.wallet.wallet.protocol.FindWallet;
 import io.github.technoflask.flowpay.wallet.wallet.protocol.WalletNotProvisionedException;
+import java.time.Instant;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -38,19 +41,47 @@ public class ReadActivity {
 
     /**
      * @param filter what to include beyond the default
+     * @param month the only month to list, or null for all of them
      * @param before the previous page's {@link ActivityPage#next()}, or null for the newest
      * @param limit how many items at most, positive (the API bounds it)
      * @throws WalletNotProvisionedException if the Customer has no Wallet yet
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ActivityPage page(
-            UUID customerId, ActivityFilter filter, @Nullable ActivityPosition before, int limit) {
+            UUID customerId,
+            ActivityFilter filter,
+            @Nullable YearMonth month,
+            @Nullable ActivityPosition before,
+            int limit) {
         Wallet wallet = wallets.provisionedFor(customerId);
+        ActivityPosition start = month == null ? before : within(month, before);
+        Instant earliest = month == null ? Instant.MIN : Months.startOf(month);
         // One more than the page, which only says whether another follows: what merge expects.
         List<List<ActivityItem>> fromEachSource =
                 sources.stream()
-                        .map(source -> source.page(wallet.id(), filter, before, limit + 1))
+                        .map(source -> source.page(wallet.id(), filter, start, limit + 1))
+                        .map(items -> since(earliest, items))
                         .toList();
         return ActivityPage.merge(fromEachSource, limit);
+    }
+
+    /**
+     * Where to start in {@code month}: at the cursor, or at the month's end if the cursor is newer
+     * or there is none. So a source only ever reads a page's worth of rows, however old the month.
+     */
+    private static ActivityPosition within(YearMonth month, @Nullable ActivityPosition before) {
+        // No ID sorts below this one: everything before the instant follows it, and nothing at it.
+        ActivityPosition end =
+                new ActivityPosition(Months.startOf(month.plusMonths(1)), new UUID(0, 0));
+        return before == null || ActivityPosition.NEWEST_FIRST.compare(before, end) < 0
+                ? end
+                : before;
+    }
+
+    /** Cut before the merge, so that an older item never says that another page follows. */
+    private static List<ActivityItem> since(Instant earliest, List<ActivityItem> newestFirst) {
+        return newestFirst.stream()
+                .takeWhile(item -> !item.position().occurredAt().isBefore(earliest))
+                .toList();
     }
 }

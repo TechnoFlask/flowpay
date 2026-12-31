@@ -64,18 +64,14 @@
   </#if>
 </#macro>
 
-<#-- The public page's picture: a payment that has just arrived on someone's phone. -->
+<#-- The cheque that the public page follows. -->
 <#macro payment>
-  <div class="payment" role="img" aria-label="Example: ₹500 is sent to calm.mango.04821, and shows up in their balance.">
-    <div class="phone">
-      <p class="quiet">Your balance</p>
-      <p class="balance">₹1,700.00</p>
-      <div class="actions"><span>Send</span><span>Add money</span></div>
-      <p class="activity">Activity</p>
-      <p class="entry">brave.comet.20417<strong>+₹500.00</strong></p>
-      <p class="entry">Added by card<strong>+₹1,200.00</strong></p>
+  <div class="payment" role="img" aria-label="Example: a cheque for ₹500 to calm.mango.04821, signed by Asha.">
+    <div class="cheque">
+      <p class="amount">₹500.00</p>
+      <p>to <span class="handle"><span class="word">calm</span>.<span class="thing">mango</span>.<span class="digits">04821</span></span></p>
+      <div class="signed"><p class="signature">Asha</p><p>Signed by Asha</p></div>
     </div>
-    <p class="slip">Sent to calm.mango.04821<strong>₹500.00</strong></p>
   </div>
 </#macro>
 

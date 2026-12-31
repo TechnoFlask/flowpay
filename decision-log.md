@@ -3326,6 +3326,20 @@ Replaces the phone and the cards of .34 and .35. The headline, the handle taken 
 - He may read this log too. It still has to move out before the repo is ever public.
 - Who: you (the friend first, a guided program, full access); Claude (built in Docker).
 
+**S-41.94 The trial setup is one compose file on top of the end-to-end test's (`try/compose.yaml`), and the web app is served by Caddy from its own image.**
+- The services are the ones the end-to-end tests run, included and not copied, so he runs what was tested. WireMock stays out when Stripe is real.
+- The jars are compiled by a container (`docker compose run compile`), not inside an image build: generating the database code starts a Postgres, which needs Docker, and an image
+  build has none. So the one Dockerfile stays as it is, and only changed code is compiled again (first time 2.5 minutes, then 6 seconds).
+  Cost: that container may use the computer's Docker, which is as good as full control of it. Fine for our own code on a developer's machine, not for strangers'.
+- Caddy now, on plain localhost: something has to serve the built app, and the pages and the API need one address for the login cookie. The same file gets the domain and HTTPS later.
+  Rejected: Angular's development server (not made for it); the gateway serving the files (it holds routes and logins only, and every new page would restart it).
+- Stripe's webhook forwarding runs as two containers, one per webhook address, so he doesn't install Stripe's CLI.
+- For the VPS: the gateway counts requests without a login by the connection's own address, which behind Caddy is always Caddy's. All visitors would share one limit of 20 a minute.
+- Keycloak keeps its accounts inside its container, so `docker compose down` without `-v` leaves Wallets whose owners can't log in. The program offers only "stop" and "delete everything".
+- Tried from fresh copies of both repos: healthy 43 seconds after starting, the browser test passes in all three browsers, everything kept after a full stop and start.
+- Interview: *"What does a reverse proxy do for you here, and what breaks when you put one in front?"*
+- Who: Claude (how); you (a guided setup before the VPS).
+
 # Part I: Implementation
 
 ## I-1. Code structure

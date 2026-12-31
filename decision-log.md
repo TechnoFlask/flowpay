@@ -3398,6 +3398,25 @@ Replaces the phone and the cards of .34 and .35. The headline, the handle taken 
 - Who: you (wanted to see and search them, chose both places, and the sign); Claude (the drawings, the details).
 - Interview question: when is it right to search in the browser instead of the database?
 
+**S-41.100 The READMEs explain the system with four drawn diagrams, and the repositories go public instead of inviting the friend.**
+- Diagrams: the whole system, one payment, one top-up with its refund path (main repository), and how an open page stays up to date (web app). Each shows what happens when something goes wrong, because that is what the project is about.
+- They are SVG files with a background of their own, so they read the same in GitHub's light and dark mode.
+- The request-by-request walkthroughs with Bruno moved to `docs/demos.md`: useful, but not what a first-time reader needs.
+- Rejected: Mermaid (GitHub draws it, but its layout can't be controlled, and it looks like every other README). Inviting the friend as a collaborator (you: too much work).
+- Cost: the diagrams don't change with the code; someone has to redraw them.
+- The `notes` branch is public with it, this log included (you: fine, move it later if needed). No keys are in either repository's history.
+- There is no GitHub release with the program (you: why, when it is in the repository?). Docker compiles it with one command, since the friend needs Docker anyway. Cost: a longer command to copy.
+- Open: neither repository has a licence. Commits show the author's email address.
+- Who: you (public, a frontend repository, professional diagrams); Claude (the drawings, SVG).
+
+**S-41.101 Findings from setting FlowPay up on a fresh Linux machine (Ubuntu 24.04, arm64).**
+- One of the four addresses behind GitHub's downloads didn't answer, from the Mac either, so Gradle couldn't be fetched. The wrapper now tries 5 more times instead of none, and a failure shows its cause instead of the stack trace.
+- The retries did not help on this machine: its DNS gave the dead address first every time, and all six attempts failed. They only help where the order changes. The run went on after the address was rerouted by hand on the test machine.
+- A user without rights to Docker is told the exact command that fixes it.
+- The rest worked: about 12 minutes from nothing to running (mostly downloads), 35 seconds for Hogwarts, 14 payments, no ledger discrepancies, no errors in any log, and wallet-service back 6 seconds after a kill.
+- Not tested: a real Intel or AMD computer. The images exist for it, and the program starts under emulation.
+- Who: Claude.
+
 # Part I: Implementation
 
 ## I-1. Code structure

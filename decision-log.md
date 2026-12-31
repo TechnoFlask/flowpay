@@ -3125,6 +3125,17 @@ not a number: the API gives no unread count.
 payment that went through is there.
 - Who: Claude.
 
+**S-41.71 A refunded Customer is told once, when Stripe says the refund succeeded.** Settles .30's open question. `TopUpRefunded` on a new topic,
+`flowpay.payment.top-up`; Notification type `TOP_UP_REFUNDED`.
+- Why not when it starts: a refund can still get stuck or fail, so the message would promise something that hasn't happened.
+- What was there before: a Wallet that wasn't open already sent "We couldn't add ₹X", which never mentions the card. When funding broke on our side, nothing was sent.
+- How it can't be lost or doubled: the event is written in the same transaction as REFUNDED, and only by the call that really moved the row.
+- Rejected: when it starts (above); both (two or three messages about one payment within seconds).
+- Cost: a stuck or failed refund is not announced; the Top-up's page says "Your money is safe with us" and ops get an alert. If the bank returns a
+  refund weeks later, no message corrects this one. One paid back by hand sends nothing, since it didn't go to the card.
+- Interview question: "How do you make sure a customer is told about a refund exactly once?"
+- Who: you (when, from three choices); Claude (the event, its topic, no message for a manual refund).
+
 # Part I: Implementation
 
 ## I-1. Code structure

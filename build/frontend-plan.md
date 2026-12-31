@@ -278,10 +278,12 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 
 ### 8b. Tell the Customer about a refund (.30, backend)
 
-- payment-service publishes one event through its outbox when a Top-up is refunded; notification-service
-  gets one new Notification type, with a migration. Settle with the user which moment to announce: the
-  refund starting, or finished.
-- **Done when:** a refunded Top-up gives its Customer one Notification and one live event.
+- **Built and committed 2026-12-31** (.71): `TopUpRefunded` from payment-service, `TopUpListener` and V4 in notification-service, topic
+  `flowpay.payment.top-up`. No frontend change. Checks green for payment (325 tests), notification (87) and reporting (81).
+  Run for real with Stripe's test mode, the Wallet frozen by SQL between opening and paying: refunded and in the bell about 3 seconds after the card
+  was charged. Again with notification-service down and payment-service killed mid-refund: one refund at Stripe, one event, one message.
+  Not seen for real: a refund that fails or stays pending (tests only).
+- A deployment must create the topic and its DLT before the new payment-service publishes (`infra/kafka/topics.txt`, topic-init does it).
 
 ### 9. Admin dashboard (.1, .2)
 

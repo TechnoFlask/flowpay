@@ -63,6 +63,15 @@ final class Notifications {
                 NotificationTemplates.fundingDeclined(funding.shown(), funding.reason()));
     }
 
+    static NewNotification topUpRefunded(ConsumedEvent<TopUpRefundedPayload> event) {
+        TopUpRefundedPayload topUp = event.payload();
+        return of(
+                event,
+                topUp.customerId(),
+                NotificationType.TOP_UP_REFUNDED,
+                NotificationTemplates.topUpRefunded(topUp.shown()));
+    }
+
     /** A Completed Transfer, to its sender. */
     static NewNotification transferSent(ConsumedEvent<TransferCompletedPayload> event) {
         TransferCompletedPayload transfer = event.payload();

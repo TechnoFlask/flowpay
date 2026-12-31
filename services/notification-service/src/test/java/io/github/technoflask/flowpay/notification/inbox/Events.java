@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import io.github.technoflask.flowpay.contracts.events.kyc.KycRejected;
 import io.github.technoflask.flowpay.contracts.events.kyc.KycVerified;
+import io.github.technoflask.flowpay.contracts.events.payment.TopUpRefunded;
 import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldForfeited;
 import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldPlaced;
 import io.github.technoflask.flowpay.contracts.events.wallet.DisputeHoldReleased;
@@ -31,6 +32,8 @@ public final class Events {
     public static final String KYC_TOPIC = KycVerified.TOPIC;
     public static final String WALLET_TOPIC = WalletProvisioned.TOPIC;
     public static final String TRANSFER_TOPIC = TransferCompleted.TOPIC;
+
+    public static final String TOP_UP_TOPIC = TopUpRefunded.TOPIC;
 
     private static final JsonMapper CONTRACTS = JsonMapper.builder().build();
 
@@ -252,6 +255,17 @@ public final class Events {
                         "INR",
                         topUp,
                         topUpOpenedAt));
+    }
+
+    public static ProducerRecord<String, String> topUpRefunded(
+            UUID topUpId, UUID id, OffsetDateTime time, UUID customerId, String amount) {
+        return event(
+                TOP_UP_TOPIC,
+                topUpId,
+                id,
+                TopUpRefunded.TYPE,
+                time,
+                new TopUpRefunded(topUpId, customerId, amount, "INR"));
     }
 
     /** Now, at the database's precision. */

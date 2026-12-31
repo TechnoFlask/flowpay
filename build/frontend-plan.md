@@ -252,10 +252,13 @@ Watch for:
 
 ### 8. Activity and Notifications
 
-- **Show a Top-up that is still on its way** (from the attacks, 2026-12-31): log in again after paying, and home says ₹0.00 without a word
-  about it, for up to 5 minutes if Stripe's webhook was lost. Needs an answer to: where does the list come from?
-- The activity list, a page at a time, with declines and dispute holds in plain words.
-- The bell: the list, mark as read, and a toast when money arrives. If it's down, only the bell says so.
+- **The passbook built and committed 2026-12-31** (.61): `wallet/activity-service.ts`, `wallet/passbook.ts` (both pages use it),
+  `activity/activity.ts`, and the line about unfinished Top-ups in `home/wallet-card.ts`. 206 tests. Run for real: sent, two kinds of
+  decline, a Top-up paid while home was open, 25 rows over two pages, wallet-service killed, phone size, dark mode.
+  Not seen for real by Claude: dispute rows, and money received from another person (the user tried incoming money).
+- **Rows unfold a slip** (.62, `wallet/passbook-slip.ts`) and **Cancel on both forms** (.63), built and committed 2026-12-31. 214 tests. Run for
+  real: a note with HTML in it, a very long word, a Limit, a new row while slips were open, wallet-service killed.
+- Next, the bell: the list, mark as read, and a toast when money arrives. If it's down, only the bell says so.
 - **Done when:** a received Transfer shows up in the bell, the balance and the activity without a refresh.
 
 Watch for: the API has no unread count. Show a dot if the first page has an unread one, not a number.

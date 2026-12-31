@@ -3026,6 +3026,36 @@ right after a card was charged: the gateway waits up to 15 seconds for a service
 - Interview question: "Which of your parts can die while a card is being charged, and what does each one cost the customer?"
 - Who: you asked for these attacks; Claude (the message).
 
+**S-41.61 Activity looks like a bank passbook, and home says when a Top-up is unfinished.** Dates in the margin, amounts on the right, and a
+rubber stamp ("Declined", "Not finished", "On hold") only on rows that didn't simply go through. Home shows the latest 5; `/activity` shows all,
+20 at a time. A line on the balance card names an unfinished Top-up and opens it.
+- Why: after a lost webhook, home said nothing about money a card had already paid. The Activity API already had the `PENDING` row, so
+  the backend didn't change. The look is yours: a plain list was too bland beside the payment slip.
+- "Not finished yet", never "on its way": `PENDING` also covers a card form that was opened and never paid.
+- Reading always starts at the newest row and loads every page shown, because what is new never appears on a later page. A new row is
+  "printed" in; what was there before just stands there.
+- An unfinished Top-up is checked every 30 seconds: running out of time sends no live event.
+- Rejected: only the row (easy to miss); an endpoint of its own for unfinished Top-ups.
+- Cost: with many pages open, each change loads them all again (hence 20 rows a page, not 10). The line only knows the newest 20 rows.
+- Interview question: "Your list is paginated by cursor and also live. How do you keep it right?"
+- Who: you (both the row and the line, and more character); Claude (the passbook, the rest).
+
+**S-41.62 A passbook row unfolds a slip in place: the note, the exact time, the id to quote, and for a broken Limit its value.** Until then a
+recipient couldn't read a Transfer's note anywhere in the app.
+- Why: there are only two or three more things to say, and the reader keeps their place in the book. The list leaves the note out, so
+  the slip loads the Transfer when it is first unfolded, and never again. A card payment's slip links to its Top-up's page.
+- It opens like a printer feeding paper: in small steps, the torn end first, and back in with one pull. Not for reduced motion.
+- Rejected: the browser's own `<details>` (Claude's first version). It needs no code, but only some browsers can animate it to a height
+  they don't know yet. A button with `aria-expanded` and an `inert` slip does the same job everywhere.
+- Rejected: a receipt page (thin for a page of its own). It may come back when the bell needs something to open.
+- Cost: one request for each Transfer unfolded; a slip has no address, so it can't be linked to.
+- Interview question: "Why isn't the note in the list response?"
+- Who: you (rows should open, unfolding after seeing both drawn, and a movement with character); Claude (what the slip holds, the printer).
+
+**S-41.63 Both forms have a Cancel that leads home. The card's page keeps "Back home".** Leaving that page doesn't cancel the Top-up: it stays
+open until its time runs out, so "Cancel" there would be untrue.
+- Who: you (Cancel on both forms); Claude (not on the card's page).
+
 # Part I: Implementation
 
 ## I-1. Code structure

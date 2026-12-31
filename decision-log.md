@@ -3220,6 +3220,15 @@ top and the earlier slips below: the last payment with each person, a tap writes
 - Rejected: a "Try again" button on the stub (you don't like having to refresh).
 - Who: Claude (found by breaking it).
 
+**S-41.81 The navbar is the inside of an old bank: a navy beam with a gold edge, and signs that hang from it on chains.** The page you are at has the gold sign,
+which hangs lower. It swings once when you get there.
+- Why: until now every way led over home, and a row of underlined links had nothing of the rest of the app (your words: too generic).
+- On a phone the signs are plates on a second beam at the bottom, near the thumb. The same links, only placed differently.
+- No signs without a Wallet: then there is nowhere to go yet. A frozen or closed Wallet has no Send or Add money.
+- The theme and Log out are behind the name plate. It is a browser popover: closing with Escape or a click outside, and the focus going back, come for free.
+- Rejected: index tabs (the passbook and daybook have those already), a strip of tickets (tearing means "the money has moved").
+- Who: you (the signs, from three drawings); Claude (the rest).
+
 # Part I: Implementation
 
 ## I-1. Code structure

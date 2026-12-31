@@ -311,7 +311,11 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 - **Part 2 committed 2026-12-31** (.78 to .80): add money. `wallet/cheque-book.ts` (the book around both pages), `top-up/banknotes.ts`,
   `top-up/top-up-stub.ts`, `shared/figure.ts` (moved from admin); WalletService tries again. `desk` and `slip` are gone. 281 tests. Real Stripe test cards: paid, declined
   and then paid, paid with wallet-service stopped.
-- Then the KYC form, then home (its limit line has the same flaw as .76).
+- **Navbar committed 2026-12-31** (.81): `frame/signs.ts`, `frame/name-plate.ts`, utilities `beam`, `signs`, `sign`, `name-plate`, `account`. 290 tests.
+- **Next: home as a leather wallet** beside the passbook, two columns on a big screen (chosen from two drawings): the handle is a card in the pocket with Copy,
+  banknotes behind it, what can be sent and added now (home's limit line has the same flaw as .76). "See this top-up" only for one that isn't finished or
+  didn't go through, as "See where it stands".
+- Then the KYC form.
 
 The payment slip (.53) is the bar: the user called it beautiful. Give these the same care:
 

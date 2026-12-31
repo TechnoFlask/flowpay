@@ -268,7 +268,10 @@ Watch for:
 - **The page as a book** (.67) built and committed 2026-12-31: cover, month tabs, page turn. Run for real: frantic clicking, a book of 25
   months, wallet-service killed, a won dispute's rows, phone size, dark mode. The test account Severus was given August to November by SQL
   (net zero, so the balance is unchanged; reporting-service doesn't know these rows).
-- Next, the bell: the list, mark as read, and a toast when money arrives. If it's down, only the bell says so.
+- **The bell** (.68), **the note when money arrives** (.69) and the passbook link on a payment too old to check (.70) built and
+  committed 2026-12-31: `notifications/`, `shared/toast.ts`, `core/pages.ts`, `shared/just-printed.ts`. 250 tests. Run for real: a Top-up paid while the send page was open (balance,
+  dot and note came by themselves), HTML and a very long word in a note, notification-service killed and back, phone size, dark mode.
+  The user tried the note and the bell live; new entries now print in on the open roll. Not seen for real by Claude: marking as read failing, Safari and Firefox.
 - **Done when:** a received Transfer shows up in the bell, the balance and the activity without a refresh.
 
 Watch for: the API has no unread count. Show a dot if the first page has an unread one, not a number.

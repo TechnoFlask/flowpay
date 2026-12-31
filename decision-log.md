@@ -3103,6 +3103,28 @@ Older months turn away over the spine, newer ones turn back. Not for reduced mot
 - Cost: after a long month you scroll up to reach the tabs.
 - Who: you (the whole page as a passbook you move through by month); Claude (cover, tabs, the turn).
 
+**S-41.68 The bell prints notifications on a strip of receipt paper, and marks them read when it is opened and when it is closed.** It has a dot,
+not a number: the API gives no unread count.
+- Why not mark each one as it comes: the roll may lie open with nobody there, and a message nobody saw would count as read.
+- Marking is one request per notification, ten to a page. One that fails stays unread and is tried again the next time.
+- Notifications come whole from notification-service (`body`), so a new type needs no change here. Only handles get their colours.
+- If notification-service is down, only the bell says so. It recovers by itself with the live stream, within about 30 seconds.
+- A notification that comes while the roll is open prints in like a new passbook row. Both use one rule for what is new (`shared/just-printed.ts`).
+  You asked for this after trying it.
+- Rejected: a request that marks all as read (a backend change for at most ten small requests).
+- Cost: a notification can't open its payment, because it doesn't carry the payment's id. The roll links to the passbook.
+- Interview question: "When is a notification read?"
+- Who: you (the printed roll, from two choices); Claude (when it is read, the dot).
+
+**S-41.69 When money arrives, a small paper note says so on any page, for 7 seconds.** Only for a Transfer received or a completed Top-up.
+- How: after each reload, what stands above the newest one we knew is new. So what was there at the start never counts, and nothing is said twice.
+- Several at once: only the newest gets a note. The others are on the roll, with the dot.
+- Who: agreed in .13; Claude (how it knows what is new).
+
+**S-41.70 An unfinished payment that is too old to check links to the passbook instead of saying "ask them".** Ends .54's open point. Every
+payment that went through is there.
+- Who: Claude.
+
 # Part I: Implementation
 
 ## I-1. Code structure

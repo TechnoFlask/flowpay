@@ -1,0 +1,72 @@
+# The whole of FlowPay on one computer, to try out and to break: the services, the web app and
+# Stripe's test mode. Needs only Docker, and the web app's repository next to this one.
+#
+#   docker compose run --rm compile
+#   docker compose up -d --build
+#
+# Then open http://localhost:4200. Your keys and settings go in .env, in this folder.
+name: flowpay-try
+
+include:
+  - path:
+      - ../infra/compose.yaml
+      - ../e2e/compose.e2e.yaml
+      - ../e2e/compose.real-stripe.yaml
+    env_file: ../infra/.env.example
+
+x-stripe-webhooks: &stripe-webhooks
+  image: stripe/stripe-cli:v1.57.0
+  environment:
+    STRIPE_API_KEY: ${STRIPE_SECRET_KEY:?put your sk_test_ key in try/.env}
+  restart: unless-stopped
+  depends_on:
+    - gateway-service
+  mem_limit: 128m
+
+services:
+  # Builds the services' jars, which their images are made from. It isn't part of an image build
+  # because the build starts a Postgres of its own to generate code from, so it needs Docker.
+  # Run it again after changing code: only what changed is compiled.
+  compile:
+    image: eclipse-temurin:25-jdk
+    profiles: [compile]
+    command: ["./gradlew", "--no-daemon", "bootJar"]
+    working_dir: /flowpay
+    # You, so that the files it writes are yours, in the group that may use Docker.
+    user: ${USER_ID:-1000}:${GROUP_ID:-1000}
+    group_add:
+      - ${DOCKER_GROUP_ID:-0}
+    environment:
+      GRADLE_USER_HOME: /flowpay/try/.gradle
+      # The image has no home folder for you.
+      JAVA_TOOL_OPTIONS: -Duser.home=/tmp
+    volumes:
+      - ..:/flowpay
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  web-app:
+    build:
+      context: ${WEB_APP_DIR:-../../flowpay-frontend}
+      args:
+        STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:?put your pk_test_ key in try/.env}
+    ports:
+      # Keycloak sends logins back to this address only (infra/keycloak/flowpay-realm.json).
+      - "4200:80"
+    restart: unless-stopped
+    mem_limit: 128m
+
+  # Stripe can't reach your computer, so its messages are fetched from there and handed to the
+  # gateway. One for each of the gateway's two addresses, with only the events it expects.
+  stripe-payments:
+    <<: *stripe-webhooks
+    command:
+      - listen
+      - --events=payment_intent.succeeded,payment_intent.canceled,refund.updated,refund.failed
+      - --forward-to=gateway-service:8080/webhooks/stripe
+
+  stripe-disputes:
+    <<: *stripe-webhooks
+    command:
+      - listen
+      - --events=charge.dispute.created,charge.dispute.updated,charge.dispute.closed
+      - --forward-to=gateway-service:8080/webhooks/stripe/disputes

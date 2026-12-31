@@ -14,3 +14,10 @@ services:
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?export the whsec_ of stripe listen first}
       STRIPE_DISPUTE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
       FLOWPAY_STRIPE_API_BASE: https://api.stripe.com
+    depends_on:
+      stripe:
+        required: false
+
+  # The fake isn't needed.
+  stripe:
+    profiles: [fake-stripe]

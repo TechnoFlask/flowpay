@@ -39,8 +39,6 @@ class BrowserSecurity {
     /** The Angular app, which is served from the gateway's own address. */
     private static final String APP = "/";
 
-    private static final String APP_AFTER_FAILED_LOGIN = "/?login=failed";
-
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE + 1)
     SecurityFilterChain browserFilterChain(
@@ -61,7 +59,7 @@ class BrowserSecurity {
                         login ->
                                 login.loginPage(APP)
                                         .defaultSuccessUrl(APP, true)
-                                        .failureUrl(APP_AFTER_FAILED_LOGIN))
+                                        .failureHandler(new FailedLogin(endOfLogin)))
                 .logout(
                         logout ->
                                 logout.addLogoutHandler(keycloakLogout)

@@ -97,6 +97,27 @@ class BrowserLoginTest extends GatewayTest {
         assertThat(browser.get(WALLET).statusCode()).isEqualTo(401);
     }
 
+    /**
+     * Or, after the back button, they would be in the first account and believe it's the second.
+     */
+    @Test
+    void aSecondLoginOnAUsedLinkEndsTheFirstOneToo() {
+        HttpResponse<String> loginPage = browser.get("/oauth2/authorization/keycloak");
+        browser.follow(loginPage);
+        assertThat(browser.get(WALLET).statusCode()).isEqualTo(200);
+        String firstLogin = browser.cookies.get(TestBrowser.SESSION);
+
+        HttpResponse<String> done = browser.follow(loginPage);
+
+        assertThat(TestBrowser.location(done)).hasParameter("login", "old-one-ended");
+        assertThat(keycloak.loggedOut).hasSize(1).doesNotContainNull();
+        browser.cookies.put(TestBrowser.SESSION, firstLogin);
+        assertThat(browser.get(WALLET).statusCode()).isEqualTo(401);
+
+        browser.logIn();
+        assertThat(browser.get(WALLET).statusCode()).isEqualTo(200);
+    }
+
     @Test
     void withoutASessionACallIsA401WithNoRedirectAndOpensNoSession() {
         HttpResponse<String> refused = browser.get(WALLET);

@@ -3310,6 +3310,22 @@ Replaces the phone and the cards of .34 and .35. The headline, the handle taken 
 - Interview: *"How do you tie an animation to scrolling without breaking the page for people who can't or don't want to see it?"*
 - Who: you (the cheque, from three drawings); Claude (how).
 
+**S-41.92 Keycloak's signing and encryption keys are named in the realm file, not made on first use.**
+- Why: the browser test, run for the first time on an empty system, failed in two of three browsers at sign-up: "We couldn't continue this login". The file named only the ES256 key.
+  Keycloak makes a missing HS512 or AES key when somebody first needs it, and people who arrive together each make it generate one. The login cookie signed with one key was then refused.
+- Proof: eight people opening the login page of a new Keycloak at once got 8 HS512 and 8 AES keys, and 7 of their 8 logins failed. With both keys in the file: one of each, and none failed.
+- Rejected: running the browser test's people one after another, or a retry (it would hide a fault that real first visitors get); opening the login page once after each start (easy to forget).
+- Cost: only a new realm gets them. Keycloak doesn't import the file into a realm that exists already.
+- After it: the 11 backend end-to-end tests pass from an empty system, and the browser test passes twice in a row in all three browsers.
+- Interview: *"Your test failed once and passed on the second try. What did you do?"*
+- Who: Claude.
+
+**S-41.93 A friend tries to break FlowPay on his own Linux machine before Caddy with HTTPS and the VPS.**
+- Why: a fault that needs a redesign is cheaper to fix before there is a live server. On his own machine he can stop services and change code, not only click.
+- He builds everything from the source, in Docker, so he installs nothing else. Rejected: ready-made images (faster, but he couldn't try a fix of his own).
+- He may read this log too. It still has to move out before the repo is ever public.
+- Who: you (the friend first, a guided program, full access); Claude (built in Docker).
+
 # Part I: Implementation
 
 ## I-1. Code structure

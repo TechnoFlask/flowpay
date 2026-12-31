@@ -303,8 +303,8 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
   Stripe's API with a test card, never through the form. Run by hand before each deploy.
 - **Done when:** the full test passes twice in a row from a clean stack, and fails when `mainBalance` is
   renamed.
-- **The test is built 2026-12-31, committed** (.89): passes in all three browsers on the running stack, fails when broken on purpose. Not yet run from a
-  clean stack (that deletes the user's test accounts: ask first).
+- **The test is built 2026-12-31, committed** (.89): passes in all three browsers on the running stack, fails when broken on purpose. Run from an empty system the same day:
+  it found a Keycloak fault at the first logins (.92), then passed twice in a row in all three browsers.
 
 ### 11. Refinement, once every page works (user, 2026-12-31)
 

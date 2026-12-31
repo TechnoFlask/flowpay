@@ -3290,6 +3290,14 @@ application stands: "Being checked", "Verified" or "Declined".
 - Interview: *"Your unit tests mock the API. What do they miss, and what do you do about it?"*
 - Who: you (one test, all three browsers); Claude (how).
 
+**S-41.90 The daybook lies open: money added on the left page, money sent on the right, each with its total on top.** As wide as the other books. This replaces the
+single page of .72 and .74 and the totals under the lines.
+- Quiet days in a row fold into one line ("1–29 Dec, 29 quiet days"), but never today, which isn't over. Before, 31 days were nearly three screens of "Nothing".
+- It is still one table, with a second date column that is hidden from screen readers. So the lines of both pages always match, and a phone just leaves that column out.
+- Cost: every date is there twice on a big screen. A folded line doesn't name the days one by one.
+- Rejected: one wide page (the same table, only stretched).
+- Who: you (too narrow; the open ledger, from two drawings); Claude (totals on top, the folding).
+
 # Part I: Implementation
 
 ## I-1. Code structure

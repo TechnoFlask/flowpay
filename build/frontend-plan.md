@@ -225,6 +225,11 @@ Watch for:
 
 ### 7. Top-up (.6, .23)
 
+- **Part 1 built and committed 2026-12-31** (.56): everything but the card form, in the `top-up` folder. Now shared with the send page:
+  `core/send-again.ts`, `shared/amount-field.ts`, `wallet/your-balance.ts`. 162 tests. Run for real against the fake Stripe: too little,
+  too much, paid (page and balance changed by themselves), out of time, someone else's or a wrong address. Not seen
+  for real: the refund states, a dispute.
+- Part 2: the card form. The user puts in their own `pk_test_` and `sk_test_` keys.
 - Amount, then `/top-ups/{id}` with Stripe's Payment Element, coloured to match, light and dark.
 - `confirmPayment` with `redirect: 'if_required'`; the same page is the `return_url`.
 - The states in .6. When `FUNDING_COMPLETED` arrives, check the Funding, then reload the Wallet.

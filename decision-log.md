@@ -2976,6 +2976,16 @@ says why.
 - Interview: *"Tell me about a bug you found by using your own app."*
 - Who: you found it and chose this over the warning; Claude (the cause, the fix).
 
+**S-41.56 A Top-up's page asks for the Top-up every 5 seconds while it can still change, and never for the Funding.** Changes .6, which
+wanted the Funding checked when `FUNDING_COMPLETED` arrives.
+- Why: running out of time and refunds send no live event, so the page must ask anyway. That also covers the moment when payment-service
+  still says `PAID` although the money is in the Wallet: it is 5 seconds at most, and one source is simpler than two.
+- The start's key isn't kept after a refresh, unlike a Transfer's (.12): nothing is charged before a card is entered, so a lost start
+  only runs out of time. Until then it does hold part of the adding limit.
+- `PAYMENT_TOP_UP_FAILED` is a 500 but a definite no: it isn't sent again, and the next try gets a new key.
+- After starting, the form's address is replaced, so going back doesn't lead to a filled-in form that starts another.
+- Who: Claude, you approved the plan; the common amounts beside the slip are Claude's addition.
+
 # Part I: Implementation
 
 ## I-1. Code structure

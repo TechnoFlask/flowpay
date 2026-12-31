@@ -1,0 +1,16 @@
+# On top of compose.e2e.yaml: payment-service talks to Stripe's test mode instead of the fake, for
+# trying the card form by hand. The keys come from your shell and are never written down.
+#
+#   docker compose -p flowpay-e2e --env-file infra/.env.example -f infra/compose.yaml \
+#     -f e2e/compose.e2e.yaml -f e2e/compose.real-stripe.yaml up -d --no-deps payment-service
+#
+# Stripe's webhooks: services/payment-service/docs/stripe-local.md, step 2.
+services:
+  payment-service:
+    environment:
+      # Without e2e: the real 5 minutes to pay, not 30 seconds.
+      SPRING_PROFILES_ACTIVE: docker
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?export your sk_test_ key first}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?export the whsec_ of stripe listen first}
+      STRIPE_DISPUTE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      FLOWPAY_STRIPE_API_BASE: https://api.stripe.com

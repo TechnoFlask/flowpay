@@ -306,6 +306,11 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 
 ### 11. Refinement, once every page works (user, 2026-12-31)
 
+- **Cheque book, part 1 committed 2026-12-31** (.75 to .77): the send page. `wallet/most-allowed.ts`, `wallet/limit-stub.ts`,
+  `send/earlier-slips.ts`; utilities `cheque-book`, `stub`, `cheque`, `torn-off`; `send/signature.ts` (.77). 273 tests. Paid for real, also with wallet-service stopped mid-payment.
+- **Next, part 2:** add money: the same book, banknotes that add up, the stub filled in at the card step, "Paid in" stamped once the money is in.
+- Then the KYC form, then home (its limit line has the same flaw as .76).
+
 The payment slip (.53) is the bar: the user called it beautiful. Give these the same care:
 
 - The KYC form: still labelled boxes on a card, so it looks generic next to the slip.

@@ -3170,6 +3170,34 @@ as the balance stands on the passbook's cover, and the book is a single page.
 - Interview question: a report needs a number nobody stored. What are your options?
 - Who: you (disputes out, both wallet numbers on top); Claude (how).
 
+**S-41.75 Sending and adding money are a cheque book: the slip on the right, and on the left the stub that stays in the book.** The stub has the limit on
+top and the earlier slips below: the last payment with each person, a tap writes their handle. Once paid, the slip is torn off.
+- Why: you found the limit too easy to miss, the list of handles awkward, and the page empty on a large screen.
+- Rejected: a desk with loose notes and name cards around the slip (playful, but the card step stays empty).
+- On a phone the limit comes first, then the slip, then the earlier slips.
+- Built in two parts: the send page first, then adding money, with banknotes for the amounts and a "Paid in" stamp.
+- Who: you (the cheque book with banknotes, from two drawings); Claude (the rest).
+
+**S-41.76 The stub shows the most that can move right now, and which rule says so, not the limit over 24 hours.**
+- Why: that limit is often not the one that stops you. A Customer with ₹8,453 saw "₹9,136 left" to add, while the wallet can hold ₹10,000: ₹1,547 fits.
+- Sending: the least of the balance, the most for one payment, and what is left of 24 hours. Adding: the same, with the room in the wallet for the balance.
+- It repeats rules that wallet-service checks, so the two can drift apart. It only helps: it never blocks the button, and the backend's no is still shown.
+- Rejected: a new field from the backend with the answer. Better if a second client ever needs it; everything it is made of is already sent.
+- Compared and subtracted in paise as whole numbers, like the daybook's totals.
+- A recipient's limits aren't in it: the sender must not learn them.
+- Interview question: when may a client repeat a server's rule?
+- Who: Claude (found while drawing).
+
+**S-41.77 A slip is signed when the payment goes through: the Customer's name is written on it in ink, and then it is torn off.**
+- Only after the backend's yes, so a refused or unanswered payment is never signed. Before that the line says "Signed when you send it", because an
+  empty line looks like one more field to fill in.
+- The name is the one from sign-up, as text in a handwriting font (Herr Von Muellerhoff, OFL, bundled, 17 KB), uncovered from left to right. It stands
+  there unseen from the start, so the font has come and nothing moves.
+- It is decoration, not a signature in law. Screen readers get only the printed "Signed by".
+- Cost: the font has English and Western European letters. Others (Hindi, Ł, Ş) are shown in the browser's own font, readable but less like ink.
+- Rejected: letting people draw one (a step in the way of every payment); a picture of a signature (can't be made from a name).
+- Who: you (a signature on the slip); Claude (what signs it, and how).
+
 # Part I: Implementation
 
 ## I-1. Code structure

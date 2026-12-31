@@ -3298,6 +3298,18 @@ single page of .72 and .74 and the totals under the lines.
 - Rejected: one wide page (the same table, only stretched).
 - Who: you (too narrow; the open ledger, from two drawings); Claude (totals on top, the folding).
 
+**S-41.91 The public page follows one cheque: Asha signs it at the top, and as you scroll it moves along a thread, past a promise at each stop, into the other person's passbook.**
+Replaces the phone and the cards of .34 and .35. The headline, the handle taken apart (.36), the three steps and every promise stay.
+- Why: the page still showed the first design, so people signed up from a picture of an app that no longer exists. And it shows what FlowPay does instead of describing it.
+- How: every stop has a cheque of its own in the page. With room and motion these only keep the places, and one cheque moves between them. Its place comes from how far the
+  page is scrolled, by the same function that draws the thread (`welcome/thread.ts`). On a phone, or with motion turned off, the cheques at the stops are simply what you see.
+- Rejected: CSS scroll-driven animations (the thread and the cheque would each need their own copy of the path, and its stops move when the text wraps); an animation library (one more
+  package for one page); the cheque moving between stops on a phone (it would cover the text).
+- The login pages show the same cheque in place of the phone. Their form stays plain on purpose: a login should look familiar.
+- Cost: the signature's font is now also a file in the Keycloak theme, and the theme's cheque is a copy to keep in step by hand.
+- Interview: *"How do you tie an animation to scrolling without breaking the page for people who can't or don't want to see it?"*
+- Who: you (the cheque, from three drawings); Claude (how).
+
 # Part I: Implementation
 
 ## I-1. Code structure

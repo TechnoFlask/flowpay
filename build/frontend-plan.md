@@ -319,6 +319,7 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 - **KYC form as an account-opening form built 2026-12-31, committed** (.86, .87): `home/kyc-status.ts`, `kyc/kyc-form.ts`, `kyc/letter-boxes.ts`; the signature moved to `shared`. 313 tests.
 - **Empty ruled lines in the home passbook built 2026-12-31, committed** (.88).
 - **The daybook as an open ledger built 2026-12-31, committed** (.90): `admin/daybook-days.ts`, utilities `open-ledger`, `right-page`, `ledger-date`. 315 tests.
+- **The public page follows one cheque, built 2026-12-31, committed** (.91): `welcome/cheque-journey.ts`, `example-cheque.ts`, `thread.ts`; the login theme in `main` too. 321 tests.
 
 The payment slip (.53) is the bar: the user called it beautiful. Give these the same care:
 

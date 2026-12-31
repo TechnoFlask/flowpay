@@ -2928,6 +2928,29 @@ Still open; nothing is built. Points collected earlier are in `build/angular-fro
 - Known gap: a change in the few milliseconds between the first load and the stream opening is seen only at the next event or reconnect (at most 5 minutes).
 - Who: Claude, building .5 and .14.
 
+**S-41.51 The review screen shows the Handle in its three colours, like the home page.** Settles the question left by .36.
+- Why: the colours split it into word, thing and number, so a wrong part is easier to see. This is the last look before the money moves (.9).
+- Who: Claude suggested it, you chose it.
+
+**S-41.52 What each answer to a payment means is decided in one place, `send-service.ts`.**
+- A definite no is a 404, 409 or 422 with one of our codes: back to the filled-in form with the reason, and a new key next time. A wrong Handle is shown at its field.
+- A 429 keeps the payment and its key: the gateway stopped it before wallet-service saw it.
+- Anything else, a 404 without our code included, is "we don't know". "Change" goes away, because a changed payment would be a second one; only the same key can be sent again.
+- `@flowpay` may be left out when typing; the app adds it.
+- The app writes its own words for each decline. The backend's say "Main Balance" and "Outflow Limit", which are our terms, not a Customer's.
+- Who: Claude, from .8 and .13.
+
+**S-41.53 Sending money looks like filling in a payment slip, the one from the public page.** The same slip is
+written on, checked, and then lies a little askew once sent. Beside it: the balance, what is left of the sending
+limit, and up to five Handles from the Customer's latest Activity; a tap fills one in.
+- Why: you found the first version very generic, and alone on its page. The slip was already ours, and the people beside it
+  save typing a Handle again.
+- Rejected: labelled boxes on a card (the first version); decoration to fill the page, which helps nobody.
+- Cost: the Handle field is a clear input over coloured text, because an input can't colour parts of its text. The list
+  only looks at the latest 50 movements, and is left out without a message if it can't be loaded.
+- Who: you rejected the first version; the slip is Claude's design, and you liked it. The KYC form, and maybe the balance
+  section, get the same care after all the pages work (your call).
+
 # Part I: Implementation
 
 ## I-1. Code structure

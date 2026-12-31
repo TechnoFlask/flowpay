@@ -196,7 +196,14 @@ Watch for:
 
 ### 6. Send money (.7, .8, .9, .11, .12, .17, .20)
 
-- Ask the user: colour the parts of the Handle on the review screen too (.36)? It would make a wrong one easier to spot.
+- The review screen shows the Handle in its three colours (.51).
+- Built in two parts: form, review and answer; then a missing answer (Processing, resends, "Check again", after a refresh or
+  a new login).
+- **Part 1 built 2026-12-30, committed 2026-12-31** (.51, .52): the `send` folder, `shared/handle.ts`, `shared/field-error.ts` (the KYC form uses it
+  too). Redesigned 2026-12-31 as a
+  payment slip, with the balance and the people paid before beside it (.53): `send/send-people.ts`. 115 tests. Run for real: a Handle that doesn't exist, one's own, over the maximum, wallet-service stopped
+  during a payment and the same key sent again afterwards (paid once). Not seen for real: a 429, a recipient who can't receive.
+- Until part 2, the key lives in memory only: leaving the page after "We couldn't confirm" loses it.
 - Form, review, Processing, and a definite answer. The logic is a service of its own.
 - The review screen makes the key when it opens, never the button. Key, details and Customer id go in
   `sessionStorage`. Full rules: `angular-frontend-notes.md`.
@@ -256,6 +263,13 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
   Stripe's API with a test card, never through the form. Run by hand before each deploy.
 - **Done when:** the full test passes twice in a row from a clean stack, and fails when `mainBalance` is
   renamed.
+
+### 11. Refinement, once every page works (user, 2026-12-31)
+
+The payment slip (.53) is the bar: the user called it beautiful. Give these the same care:
+
+- The KYC form: still labelled boxes on a card, so it looks generic next to the slip.
+- Maybe the home page's balance section too.
 
 ## Before deployment, not in this plan
 

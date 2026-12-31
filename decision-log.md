@@ -3403,7 +3403,7 @@ Replaces the phone and the cards of .34 and .35. The headline, the handle taken 
 - They are SVG files with a background of their own, so they read the same in GitHub's light and dark mode.
 - The request-by-request walkthroughs with Bruno moved to `docs/demos.md`: useful, but not what a first-time reader needs.
 - Rejected: Mermaid (GitHub draws it, but its layout can't be controlled, and it looks like every other README). Inviting the friend as a collaborator (you: too much work).
-- Cost: the diagrams don't change with the code; someone has to redraw them.
+- Cost: the diagrams don't change with the code. `build/readme-diagrams.py <folder>` draws them again after an edit.
 - The `notes` branch is public with it, this log included (you: fine, move it later if needed). No keys are in either repository's history.
 - There is no GitHub release with the program (you: why, when it is in the repository?). Docker compiles it with one command, since the friend needs Docker anyway. Cost: a longer command to copy.
 - Open: neither repository has a licence. Commits show the author's email address.

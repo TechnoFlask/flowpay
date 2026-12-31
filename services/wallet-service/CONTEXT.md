@@ -55,7 +55,11 @@ _Avoid_: Description, memo, remark
 
 **Counterparty**:
 The other party to a Transfer, as one party sees it, shown by their Handle as it was when the Transfer was made. A Funding has none.
-_Avoid_: payee, beneficiary (one direction only), contact
+_Avoid_: payee, beneficiary (one direction only), contact (a named Handle, below)
+
+**Contact**:
+A Handle a Customer has given a name of their own. Only they see the name; the Handle's owner is never told. Any Handle can be named, even one that doesn't exist, so naming never reveals which are real.
+_Avoid_: payee, beneficiary, nickname, friend
 
 **Funding**:
 Money entering a Wallet from outside FlowPay. Payment's Top-up opens it, and its id is the Top-up's id. It starts Pending, then settles once: Completed (the money is in the Main Balance), Declined (refused, with its reason; no money moved), or Cancelled (the Top-up was abandoned before the card was charged; no money moved). A Funding refused when opened is born Declined. Whether a card was charged or refunded is the Top-up's story, not the Funding's.

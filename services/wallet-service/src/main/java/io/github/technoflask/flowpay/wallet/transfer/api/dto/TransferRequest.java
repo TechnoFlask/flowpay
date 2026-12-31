@@ -3,6 +3,7 @@ package io.github.technoflask.flowpay.wallet.transfer.api.dto;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.platform.api.AmountInput;
+import io.github.technoflask.flowpay.wallet.shared.api.ValidLine;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.wallet.domain.Handle;
 import jakarta.validation.constraints.NotNull;
@@ -29,7 +30,7 @@ public record TransferRequest(
                 String amount,
         @NotNull @Pattern(regexp = AmountInput.CURRENCY_PATTERN, message = "must be INR")
                 String currency,
-        @ValidNote @Nullable String note) {
+        @ValidLine(max = TransferNote.MAX_CHARACTERS) @Nullable String note) {
 
     /**
      * A Handle as typed: any case, surrounding spaces allowed, {@code @flowpay} required.

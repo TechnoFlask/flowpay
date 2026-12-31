@@ -39,6 +39,10 @@ public class ReceivedTransfersActivitySource implements ActivitySource {
 
     private static ActivityItem item(Transfer transfer) {
         return ActivityItem.received(
-                transfer.id(), transfer.amount(), transfer.senderHandle(), transfer.createdAt());
+                transfer.id(),
+                transfer.amount(),
+                transfer.senderHandle(),
+                transfer.noteText(),
+                transfer.createdAt());
     }
 }

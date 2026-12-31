@@ -127,8 +127,7 @@ class ActivityAcceptanceTest {
         assertThat(out.get("declineReason").isNull()).isTrue();
         assertThat(out.get("amount").get("amount").asString()).isEqualTo("250.00");
         assertThat(out.get("amount").get("currency").asString()).isEqualTo("INR");
-        // The detail has the note; the list does not.
-        assertThat(out.has("note")).isFalse();
+        assertThat(out.get("note").asString()).isEqualTo("dinner");
 
         JsonNode funding = items.get(3);
         assertThat(funding.get("kind").asString()).isEqualTo("FUNDING");

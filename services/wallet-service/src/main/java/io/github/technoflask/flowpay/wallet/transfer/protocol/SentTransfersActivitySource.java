@@ -46,6 +46,7 @@ public class SentTransfersActivitySource implements ActivitySource {
                 status(transfer.status()),
                 shownReason(transfer),
                 transfer.recipientHandle(),
+                transfer.noteText(),
                 transfer.createdAt());
     }
 

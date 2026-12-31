@@ -134,7 +134,12 @@ public class WalletConstraints {
                     entry("uq_dispute_hold_funding", INVARIANT_BREACH),
                     entry("uq_wallet_id_customer", INVARIANT_BREACH),
                     entry("fk_transfer_sender_customer", INVARIANT_BREACH),
-                    entry("fk_transfer_recipient_customer", INVARIANT_BREACH));
+                    entry("fk_transfer_recipient_customer", INVARIANT_BREACH),
+                    // V9
+                    entry("pk_contact", INVARIANT_BREACH),
+                    entry("fk_contact_wallet", INVARIANT_BREACH),
+                    entry("ck_contact_handle_format", INVARIANT_BREACH),
+                    entry("ck_contact_name", INVARIANT_BREACH));
 
     @Bean
     ConstraintRegistry constraintRegistry() {

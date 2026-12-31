@@ -1,0 +1,21 @@
+meta {
+  name: Forget B's name (A)
+  type: http
+  seq: 9
+}
+
+delete {
+  url: {{walletUrl}}/v1/wallets/me/contacts/{{bHandle}}
+  body: none
+  auth: inherit
+}
+
+docs {
+  204 also when the Handle has no name.
+}
+
+tests {
+  test("204", function () {
+    expect(res.status).to.equal(204);
+  });
+}

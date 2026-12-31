@@ -22,8 +22,9 @@ class ActivityItemTest {
 
     @Test
     void eachFactoryFixesTheKindAndDirectionOfItsMovement() {
-        ActivityItem sent = ActivityItem.sent(ID, TEN, MovementStatus.COMPLETED, null, RAVI, AT);
-        ActivityItem received = ActivityItem.received(ID, TEN, RAVI, AT);
+        ActivityItem sent =
+                ActivityItem.sent(ID, TEN, MovementStatus.COMPLETED, null, RAVI, null, AT);
+        ActivityItem received = ActivityItem.received(ID, TEN, RAVI, null, AT);
         ActivityItem funding =
                 ActivityItem.funding(ID, TEN, MovementStatus.DECLINED, "WALLET_NOT_OPEN", AT);
 
@@ -49,6 +50,7 @@ class ActivityItemTest {
                                         MovementStatus.COMPLETED,
                                         "WALLET_INSUFFICIENT_MAIN_BALANCE",
                                         RAVI,
+                                        null,
                                         AT));
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> ActivityItem.funding(ID, TEN, MovementStatus.DECLINED, null, AT));
@@ -58,8 +60,11 @@ class ActivityItemTest {
     void aTransferHasACounterpartyHandle() {
         assertThatNullPointerException()
                 .isThrownBy(
-                        () -> ActivityItem.sent(ID, TEN, MovementStatus.COMPLETED, null, null, AT));
-        assertThatNullPointerException().isThrownBy(() -> ActivityItem.received(ID, TEN, null, AT));
+                        () ->
+                                ActivityItem.sent(
+                                        ID, TEN, MovementStatus.COMPLETED, null, null, null, AT));
+        assertThatNullPointerException()
+                .isThrownBy(() -> ActivityItem.received(ID, TEN, null, null, AT));
     }
 
     /** A hold goes OUT and follows its dispute; the money coming back on a win goes IN. */
@@ -95,6 +100,7 @@ class ActivityItemTest {
                                         HoldStatus.HELD,
                                         null,
                                         null,
+                                        null,
                                         AT,
                                         null));
         assertThatIllegalArgumentException()
@@ -108,6 +114,7 @@ class ActivityItemTest {
                                         MovementStatus.COMPLETED,
                                         null,
                                         null,
+                                        null,
                                         AT,
                                         ID));
         assertThatNullPointerException()
@@ -118,6 +125,8 @@ class ActivityItemTest {
     void theAmountIsPositive() {
         assertThatIllegalArgumentException()
                 .isThrownBy(
-                        () -> ActivityItem.received(ID, Money.parse("0", Currency.INR), RAVI, AT));
+                        () ->
+                                ActivityItem.received(
+                                        ID, Money.parse("0", Currency.INR), RAVI, null, AT));
     }
 }

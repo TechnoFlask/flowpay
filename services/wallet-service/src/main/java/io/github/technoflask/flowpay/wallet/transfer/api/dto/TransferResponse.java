@@ -4,7 +4,6 @@ import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.shared.api.MoneyResponse;
 import io.github.technoflask.flowpay.wallet.transfer.domain.SenderDecline;
 import io.github.technoflask.flowpay.wallet.transfer.domain.Transfer;
-import io.github.technoflask.flowpay.wallet.transfer.domain.TransferNote;
 import io.github.technoflask.flowpay.wallet.transfer.domain.TransferStatus;
 import io.github.technoflask.flowpay.wallet.transfer.usecase.GetTransfer;
 import java.time.Instant;
@@ -34,7 +33,6 @@ public record TransferResponse(
 
     public static TransferResponse of(GetTransfer.View view) {
         Transfer transfer = view.transfer();
-        TransferNote note = transfer.note();
         SenderDecline decline = view.decline();
         Money limitValue = decline == null ? null : decline.limitValue();
         return new TransferResponse(
@@ -42,7 +40,7 @@ public record TransferResponse(
                 direction(view.direction()),
                 view.counterpartyHandle().value(),
                 MoneyResponse.of(transfer.amount()),
-                note == null ? null : note.value(),
+                transfer.noteText(),
                 status(transfer.status()),
                 decline == null ? null : decline.reason().code(),
                 limitValue == null ? null : MoneyResponse.of(limitValue),

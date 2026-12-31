@@ -84,6 +84,11 @@ public record Transfer(
         }
     }
 
+    /** The note as plain text, or null. */
+    public @Nullable String noteText() {
+        return note == null ? null : note.value();
+    }
+
     /** A Transfer whose Journal Entry has been posted; it has its identity before it is saved. */
     public static Transfer completed(
             Wallet sender,

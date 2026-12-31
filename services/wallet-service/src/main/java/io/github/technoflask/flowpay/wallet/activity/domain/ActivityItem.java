@@ -9,8 +9,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One money movement in a Wallet's Activity, as its owner may see it. The list shows what happened;
- * the detail (the note, a broken Limit's value) is at the movement's own endpoint, found by {@code
- * id} and {@code kind}.
+ * the detail (a broken Limit's value) is at the movement's own endpoint, found by {@code id} and
+ * {@code kind}.
  *
  * <p>Sources build items through the factories, which fix the kind and direction each movement has;
  * the constructor checks what holds for every item.
@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
  *     otherwise
  * @param counterpartyHandle the other party's Handle as it was when the movement was made; null for
  *     a movement without one (a Funding)
+ * @param note the sender's note, which both parties see; null for none, and for anything but a
+ *     Transfer
  * @param occurredAt the instant the movement was decided; for a Funding, when it was opened, so a
  *     Pending one keeps its place in the list when it settles (S-18.11); for a dispute hold, when
  *     it was placed, so it keeps its place when the dispute is decided
@@ -37,6 +39,7 @@ public record ActivityItem(
         Status status,
         @Nullable String declineReason,
         @Nullable Handle counterpartyHandle,
+        @Nullable String note,
         Instant occurredAt,
         @Nullable UUID fundingId) {
 
@@ -127,6 +130,7 @@ public record ActivityItem(
             MovementStatus status,
             @Nullable String shownReason,
             Handle recipientHandle,
+            @Nullable String note,
             Instant occurredAt) {
         return new ActivityItem(
                 id,
@@ -136,13 +140,14 @@ public record ActivityItem(
                 status,
                 shownReason,
                 Objects.requireNonNull(recipientHandle, "recipientHandle"),
+                note,
                 occurredAt,
                 null);
     }
 
     /** A Transfer the Wallet received: always Completed, since a recipient never sees another. */
     public static ActivityItem received(
-            UUID id, Money amount, Handle senderHandle, Instant occurredAt) {
+            UUID id, Money amount, Handle senderHandle, @Nullable String note, Instant occurredAt) {
         return new ActivityItem(
                 id,
                 Kind.TRANSFER,
@@ -151,6 +156,7 @@ public record ActivityItem(
                 MovementStatus.COMPLETED,
                 null,
                 Objects.requireNonNull(senderHandle, "senderHandle"),
+                note,
                 occurredAt,
                 null);
     }
@@ -167,7 +173,16 @@ public record ActivityItem(
             @Nullable String reason,
             Instant occurredAt) {
         return new ActivityItem(
-                id, Kind.FUNDING, Direction.IN, amount, status, reason, null, occurredAt, null);
+                id,
+                Kind.FUNDING,
+                Direction.IN,
+                amount,
+                status,
+                reason,
+                null,
+                null,
+                occurredAt,
+                null);
     }
 
     /**
@@ -184,6 +199,7 @@ public record ActivityItem(
                 status,
                 null,
                 null,
+                null,
                 occurredAt,
                 Objects.requireNonNull(fundingId, "fundingId"));
     }
@@ -197,6 +213,7 @@ public record ActivityItem(
                 Direction.IN,
                 amount,
                 MovementStatus.COMPLETED,
+                null,
                 null,
                 null,
                 occurredAt,

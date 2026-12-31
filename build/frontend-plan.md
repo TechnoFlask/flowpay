@@ -203,7 +203,11 @@ Watch for:
   too). Redesigned 2026-12-31 as a
   payment slip, with the balance and the people paid before beside it (.53): `send/send-people.ts`. 115 tests. Run for real: a Handle that doesn't exist, one's own, over the maximum, wallet-service stopped
   during a payment and the same key sent again afterwards (paid once). Not seen for real: a 429, a recipient who can't receive.
-- Until part 2, the key lives in memory only: leaving the page after "We couldn't confirm" loses it.
+- **Part 2 built and committed 2026-12-31** (.54), outages tried by the user too: `wallet/unfinished-payment.ts`, the resends in `send-service.ts`, a notice on the home
+  page. 126 tests. Run for real: an answer lost after the money moved (two 201s, one Transfer), and wallet-service
+  down until "Check again", then finished from the home page after a reload (one Transfer). Not seen for real: a new
+  login in between, and the 12 hours.
+- With step 8, "too late to check" links to the activity list.
 - Form, review, Processing, and a definite answer. The logic is a service of its own.
 - The review screen makes the key when it opens, never the button. Key, details and Customer id go in
   `sessionStorage`. Full rules: `angular-frontend-notes.md`.

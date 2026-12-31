@@ -2951,6 +2951,31 @@ limit, and up to five Handles from the Customer's latest Activity; a tap fills o
 - Who: you rejected the first version; the slip is Claude's design, and you liked it. The KYC form, and maybe the balance
   section, get the same care after all the pages work (your call).
 
+**S-41.54 An unanswered payment is sent again after 2, 4 and 8 seconds, and can be checked for 12 hours.** Settles the time left open in .11.
+- After no answer, a broken connection or a 5xx only. Four sends stay well under the gateway's 10 a minute. A 429 along the way
+  doesn't make it "not sent": an earlier one may have been paid.
+- 12 hours, counted from the first send: wallet-service forgets a key after 24, and then the same key would pay again. After
+  that the page says to ask the other person.
+- It is remembered when it is sent, not when the review opens (as the plan had it): before that there is nothing to find out.
+- Leaving the page stops the resends, and the home page then says which payment isn't confirmed.
+- It lives in the `wallet` folder, because the home page and the send page both need it and pages don't import each other.
+- Cost: it is kept per tab, so another tab doesn't know about it.
+- Interview: *"The money moved, but the answer got lost. What does the user see?"* "Processing", then "Sent": the second
+  try gets the first one's stored answer.
+- Who: Claude (the times and the details), you approved the plan.
+
+**S-41.55 A login that fails also ends the login that was already there.** The gateway ends it here and in Keycloak, and the public page
+says why.
+- The bug (you found it): log in as Severus, go back to Keycloak's page, log in as Roberto, and land in Severus's account. The second
+  login fails, because its `state` was used up or Keycloak answers `already_logged_in`. The gateway then sent the
+  browser to `/?login=failed` with Severus's session still alive, so the app showed his home page and never the message.
+- No password check was bypassed: Keycloak did refuse a wrong one there. The danger is paying from the wrong Wallet.
+- Rejected: staying in the first account with a warning (easy to miss).
+- Cost: going back to Keycloak's page is sometimes enough to be logged out, because the gateway gets the same failure. A link from
+  another site can also log someone out, and nothing more.
+- Interview: *"Tell me about a bug you found by using your own app."*
+- Who: you found it and chose this over the warning; Claude (the cause, the fix).
+
 # Part I: Implementation
 
 ## I-1. Code structure

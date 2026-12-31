@@ -3,7 +3,10 @@ package io.github.technoflask.flowpay.wallet.ledger.protocol;
 import io.github.technoflask.flowpay.money.Currency;
 import io.github.technoflask.flowpay.money.Money;
 import io.github.technoflask.flowpay.wallet.ledger.domain.LockedLedgerAccounts;
+import io.github.technoflask.flowpay.wallet.ledger.domain.MonthTotals;
 import io.github.technoflask.flowpay.wallet.ledger.persistence.LedgerAccountRepository;
+import io.github.technoflask.flowpay.wallet.ledger.persistence.MonthTotalsQuery;
+import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -11,8 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A Wallet's balances as last committed, unlocked: for display, never for a check. A check reads
- * balances under the locks {@link PostToLedger} takes, so they can't change before it posts.
+ * A Wallet's balances and month totals as last committed, unlocked: for display, never for a check.
+ * A check reads balances under the locks {@link PostToLedger} takes, so they can't change before it
+ * posts.
  */
 @Service
 @Transactional(readOnly = true)
@@ -20,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReadLedger {
 
     private final LedgerAccountRepository accounts;
+    private final MonthTotalsQuery monthTotals;
 
     /**
      * The Wallet's Main Balance.
@@ -51,5 +56,10 @@ public class ReadLedger {
      */
     public Money held(UUID walletId, Currency currency) {
         return accounts.sumCustomerBalances(walletId, currency);
+    }
+
+    /** What moved in and out of the Wallet's Main Balance each month, newest first. */
+    public List<MonthTotals> monthTotals(UUID walletId) {
+        return monthTotals.ofMainBalance(walletId);
     }
 }

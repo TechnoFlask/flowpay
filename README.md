@@ -2,91 +2,106 @@
 
 [![CI](https://github.com/TechnoFlask/flowpay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TechnoFlask/flowpay/actions/workflows/ci.yml)
 
-## Build
+A digital wallet. People sign up, prove who they are, add money by card, and send it to each other's handle. The other side sees it arrive without reloading the page.
 
-Requires JDK 25 (Temurin) and a running Docker: jOOQ classes are generated from each service's Flyway migrations applied to a throwaway Postgres container (ADR-0008).
+It is a personal project about the hard part of such a system: money must never be lost, doubled or put in the wrong place, whichever process dies and whenever it does. No real money is involved: identity checks are simulated, and Stripe runs in test mode.
+
+![A passbook in FlowPay's web app](docs/images/passbook.png)
+
+| | |
+|---|---|
+| **Services** | Java 25, Spring Boot 4.1, jOOQ, Flyway, PostgreSQL 18 |
+| **Between them** | Kafka, Debezium, Temporal |
+| **In front** | Caddy, Spring Cloud Gateway, Keycloak |
+| **Web app** | Angular 22, Tailwind CSS 4, in [its own repository](https://github.com/TechnoFlask/flowpay-frontend) |
+| **Watching it** | OpenTelemetry, with Grafana, Tempo, Loki and Prometheus |
+
+**[Try it on your own computer](try/README.md)**: one program sets everything up with Docker, and lets some people from Hogwarts move in so there is something to look at.
+
+## The system
+
+![Architecture: browser, Caddy, Angular app, API gateway, five services with their own databases, Debezium, Kafka, Temporal, Stripe, Keycloak and Grafana](docs/images/architecture.svg)
+
+**One address.** The browser only talks to Caddy, which serves the Angular app's files and passes everything else to the gateway. The gateway keeps the login: the browser gets a session cookie that scripts can't read, and the access token never leaves the server. The gateway knows nothing about money. The test for whether something belongs in it is *does it need to know what a transfer is?*
+
+**Five services, five databases.** Each owns its data, and none reads another's tables or calls it over HTTP. Every service checks the token itself, so the gateway isn't what keeps strangers out.
+
+| Service | What it does |
+|---|---|
+| [`kyc`](services/kyc-service/CONTEXT.md) | Checks who somebody is, and keeps the evidence encrypted |
+| [`wallet`](services/wallet-service/CONTEXT.md) | Owns all money: wallets, limits, payments, and the double-entry ledger |
+| [`payment`](services/payment-service/CONTEXT.md) | Deals with Stripe: top-ups, refunds, disputes |
+| [`notification`](services/notification-service/CONTEXT.md) | Everyone's inbox, and the live events to open pages |
+| [`reporting`](services/reporting-service/CONTEXT.md) | Daily numbers for admins, built from events, without personal data |
+
+**Two ways to talk.** Something that *has happened* is an event: it goes through an outbox and Kafka to whoever cares. Something that *must happen in several places* is a saga: Temporal remembers how far it got.
+
+## Sending money
+
+![Sequence of a payment, from the sender's click to the recipient's page](docs/images/payment.svg)
+
+The money, the answer and the event are written in **one database transaction**, so there is no moment at which one exists without the others.
+
+- **Clicked twice, or the answer got lost?** The same `Idempotency-Key` gets the same answer. The money moves once.
+- **Two people pay each other at the same instant?** Accounts are always locked in the same order, so they queue and never deadlock.
+- **A crash right after the commit?** The event is already in the outbox. Debezium reads it from Postgres' own log and sends it on.
+- **The event arrives twice?** Every consumer writes down what it has handled, in the same transaction as the work.
+- **The live event carries no amount.** It only says "look again", so losing one does no harm: the page fetches the truth whenever it reconnects.
+
+## Adding money by card
+
+![Sequence of a top-up as a saga, with its refund path](docs/images/top-up.svg)
+
+A top-up touches our wallet, our payment records and Stripe, and no transaction can span all three. So it is a saga that knows how to undo itself. If the card was charged and the wallet can't take the money, the card is refunded.
+
+An outage never undoes anything. It is retried until it is over. Only a real "no" starts the way back.
+
+## When things break
+
+The parts were killed, frozen and cut off for real while money was moving, alone and in combinations. After 16,261 payments and 576 top-ups through all of that, every balance was exact.
+
+| What stops | What happens |
+|---|---|
+| `wallet` in the middle of a payment | The app asks again with the same key and gets a definite answer |
+| Kafka or Debezium | Payments go on. Events wait in the outbox and arrive later |
+| `notification`, or its database | Its events wait on their topic. None is given up because of an outage |
+| Temporal | People can still pay each other. Only new top-ups are refused, quickly |
+| The identity registry | Applications wait and are asked about again. Nobody has to apply twice |
+| A service that hangs | The gateway stops calling it after a few failures, and the others don't notice |
+
+And in case something still slips through, the ledger checks itself every hour: every balance against its entries, and every entry against zero. It never corrects anything, as that would destroy the evidence. It alerts, and a person looks.
+
+## Decisions
+
+Everything that was hard to decide is written down with what was rejected and why. A few to start with:
+
+- [Wallets and the ledger live in one service](docs/adr/0001-wallet-pots-and-ledger-in-one-service.md), because splitting them would turn every payment into a saga
+- [Events leave through an outbox](docs/adr/0002-transactional-outbox-with-debezium.md), and what each outage has taught it since
+- [Top-ups are a saga, orchestrated with Temporal](docs/adr/0013-top-up-saga-orchestrated-with-temporal.md)
+- [The gateway routes and holds no domain rules](docs/adr/0015-api-gateway-routes-and-holds-no-domain-rules.md), with its sessions, rate limits and circuit breakers
+- [Constraint violations are classified](docs/adr/0007-constraint-violation-categories.md), and the database's own messages are never logged
+
+[All of them](docs/adr), and the [words each service uses](CONTEXT-MAP.md).
+
+## Work on it
+
+You need JDK 25 and a running Docker: the build applies each service's migrations to a throwaway Postgres and generates its jOOQ classes from the result.
 
 ```sh
 ./gradlew build
 ```
 
-## Demo: onboarding end to end (M1)
+That also runs more than a thousand tests. The ones about money use a real Postgres and a real Kafka, not mocks.
 
-A new Customer registers, submits KYC, and gets a Wallet and a "Wallet ready" Notification. The flow crosses three services through Debezium and Kafka, and shows up as one trace.
+| Folder | What is in it |
+|---|---|
+| `services` | The gateway and the five services |
+| `libs` | What they share: event contracts, authorization rules, and the outbox, inbox and tracing |
+| `infra` | [Everything around them](infra/README.md): Postgres, Kafka, Debezium, Keycloak, Temporal, Grafana |
+| `e2e` | The end-to-end test, with every part in a container |
+| `bruno` | Every API request, with [two walkthroughs](docs/demos.md) |
+| `try` | The program that sets it all up |
 
-```text
-Bruno ──POST /v1/kyc/applications──▶ kyc-service ──KycApplicationSubmitted──▶ kyc-service (Identity Registry simulator)
-                                                                                    │ KycVerified
-                                          ┌─────────────────────────────────────────┴───────────────┐
-                                          ▼                                                         ▼
-                                    wallet-service ──WalletProvisioned──▶ notification-service ◀────┘
-```
+## Not there yet
 
-1. Start the infrastructure, then the services, each in its own terminal:
-
-   ```sh
-   cp infra/.env.example infra/.env
-   docker compose -f infra/compose.yaml up -d --wait
-   ./gradlew :services:kyc-service:bootRun
-   ./gradlew :services:wallet-service:bootRun
-   ./gradlew :services:notification-service:bootRun
-   ./gradlew :services:payment-service:bootRun
-   ./gradlew :services:reporting-service:bootRun
-   ./gradlew :services:gateway-service:bootRun
-   ```
-
-   `up --wait` may stop with `container flowpay-temporal-namespace-1 exited (0)`. That is not a failure: see [infra/README.md](infra/README.md).
-
-   The gateway puts every service behind <http://localhost:8080/api> (ADR-0015), and every Bruno request goes through it. A browser logs in at <http://localhost:8080/oauth2/authorization/keycloak> and keeps only a session cookie; there is no web app yet, so it lands on a 404. Card top-ups also need Stripe's test mode: [stripe-local.md](services/payment-service/docs/stripe-local.md).
-
-   If your Keycloak container is older than the gateway, recreate it once, so that it gets the gateway's client: `docker compose -f infra/compose.yaml up -d --force-recreate keycloak`. Customers registered in it may be lost.
-
-   The services never migrate their own database: `up` runs the `migrate-*` jobs first, as `<svc>_migrator`. After adding a migration, apply it with `docker compose -f infra/compose.yaml run --rm migrate-kyc` (or `migrate-wallet`, `migrate-notification`, `migrate-payment`, `migrate-reporting`) before restarting the service.
-
-2. Open the [`bruno/`](bruno) collection in Bruno and select the `local` environment.
-3. In the collection's Auth tab, click **Get Access Token**. On Keycloak's login page, click **Register** and create a new Customer (any email; no verification email is sent).
-4. Run the **Onboarding** folder in order:
-   1. **Submit KYC**: 201 `SUBMITTED`. Each run uses a fresh PAN that the simulator verifies. The PAN rules for rejections and outages are in the folder's docs.
-   2. **Current KYC application**: `VERIFIED` within about a second.
-   3. **My Wallet**: 200 with a Handle such as `lucky.comet.04217@flowpay`.
-   4. **Notifications**: "Your Wallet is ready. Your Handle is …" and "Your identity is verified."
-5. Follow the trace in Grafana (<http://localhost:3000>):
-   - **Explore → Tempo → Search**, service `kyc-service`, span name `http post /v1/kyc/applications`. The trace runs from the gateway through `kyc-service`'s verification, `wallet-service` and `notification-service`. Each hop continues the trace from the `traceparent` that the outbox row carries through Debezium. Search can take a minute to list a fresh trace; opening it by ID works at once.
-   - Copy its trace ID, then **Explore → Loki**: `{service_name=~"kyc-service|wallet-service|notification-service"} | trace_id="<trace id>"` lists every log line of that onboarding.
-
-## Demo: P2P money end to end (M2)
-
-Customer A funds their Wallet and sends money to Customer B by Handle. Both see it in Activity and Notifications, every refusal has its code, and one trace follows the Transfer from wallet-service to notification-service.
-
-```text
-Bruno ──POST /v1/transfers──▶ wallet-service ──TransferCompleted──▶ notification-service
-         (A → B's Handle)     Ledger: A −₹100, B +₹100              "You sent …" (A), "You received …" (B)
-                              span: flowpay.transfer.id
-```
-
-Start everything as in the M1 demo (steps 1 and 2) and onboard Customer A (steps 3 and 4). Run **Top-ups** to give A money, then the **Money** folder in order. Limits are the smaller local ones. The Bruno Runner runs it in one go. Its docs list every request and the answer each one expects.
-
-1. **Sign in B and C, once.** Folders **1. Customer B signs up** and **2. Customer C signs up and fills up** each have their own OAuth2 config. In each one's Auth tab, click **Get Access Token** and **Register** a new Customer. Bruno keeps three tokens apart (A on the collection, B and C on their folders). `prompt=login` makes Keycloak ask every time, so it never signs you back in as the last Customer.
-2. **B and C get Wallets.** C is then filled by card up to the ₹10,000 Balance Cap, and another ₹100 is declined: `WALLET_FUNDING_LIMIT_EXCEEDED` within 24 hours of filling C, `WALLET_BALANCE_CAP_EXCEEDED` after that. Being full is a stable state, so C can never receive.
-3. **A sends** (folder 3): send ₹100 to B, and send it again with the same `Idempotency-Key`. The answer is replayed (`Idempotent-Replayed: true`) and the money moves once.
-4. **A is refused** (folder 4): every refusal, none of which moves money:
-
-   | Request | Answer |
-   |---|---|
-   | ₹5,000.01, above the Transfer Maximum | 422 `WALLET_TRANSFER_MAXIMUM_EXCEEDED`, with `limitValue` |
-   | a paisa more than A holds | 422 `WALLET_INSUFFICIENT_MAIN_BALANCE` |
-   | ₹1 to C, who is full | 422 `WALLET_RECIPIENT_CANNOT_RECEIVE`, never C's precise reason |
-   | an unknown Handle; A's own Handle | 404 `WALLET_HANDLE_NOT_FOUND`; 422 `WALLET_SELF_TRANSFER` |
-   | zero, three decimals, USD | 422 `VALIDATION_FAILED` |
-   | no `Idempotency-Key` | 400 `IDEMPOTENCY_KEY_MISSING` |
-
-5. **A checks Activity** (folder 5): A's **Activity** shows the ₹100 and the Declined Transfers, and A's **Notifications** have "sent" and "declined". Activity then pages 2 at a time: page 2, read through page 1's `nextCursor`, is older and repeats nothing, a forged cursor is 422 `VALIDATION_FAILED`, and the month totals count the ₹100 that went out.
-6. **B receives** (folder 6): B's balance grew by ₹100. B reads the Transfer as `RECEIVED` and gets "You received ₹100.00 from …". A's Declined Transfer to B is a 404 for B and is not in B's Activity.
-7. **C, a stranger** (folder 7): C can't read A's Transfer (404), and A's Declined ₹1 is not in C's Activity.
-8. **Prove the trace** (folder 8): finds the ₹100 Transfer's trace in Tempo by its ID and checks it has spans from wallet-service and notification-service. Then it finds that trace's log lines in Loki, from both services. By hand in Grafana:
-   - **Explore → Tempo → TraceQL**: `{ span.flowpay.transfer.id = "<transferId>" }`. The response carries no `traceId`, on purpose: the Transfer's ID is what finds it.
-   - **Explore → Loki**: `{service_name=~"wallet-service|notification-service"} | trace_id="<trace id>"`.
-
-Tests compare against values read just before, never totals, so the folder passes on every run (each run uses ₹100 of A's ₹10,000 daily Outflow Limit). Not in Bruno: the Outflow and Inflow Limits, and frozen or closed Wallets. A 24-hour window can't be tripped on real time without locking the Customer for a day, and M2 has no way to freeze or close a Wallet. wallet-service's integration tests cover both with a controlled clock.
-
-The local infrastructure stack (Docker Compose) is described in [infra/README.md](infra/README.md). Bounded contexts are mapped in [CONTEXT-MAP.md](CONTEXT-MAP.md); architecture decisions are in [docs/adr](docs/adr).
+FlowPay has only run on its developer's computer. Before it goes online it needs HTTPS in Caddy, backups, alerts that reach somebody, and containers that restart by themselves.

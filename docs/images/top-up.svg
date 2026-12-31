@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 900" width="1280" height="900" role="img" aria-labelledby="t d">
+<title id="t">Adding money by card, as a saga</title>
+<desc id="d">Payment-service runs a Temporal workflow: reserve room in the wallet, create the payment at Stripe, wait for the card, and put the money into the wallet. If the last step says no, the card is refunded.</desc>
+<style>
+text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; fill: #14223b; }
+.h { font-size: 19px; font-weight: 700; }
+.b { font-size: 14.5px; }
+.s { font-size: 13.5px; fill: #5b6474; }
+.m { font-size: 13.5px; font-weight: 600; }
+.light { fill: #ebd9b4; }
+.pale { fill: #d5dbe6; }
+</style>
+<defs><marker id="navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#14223b"/></marker><marker id="teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#0f6c66"/></marker><marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#b3282d"/></marker><marker id="orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#b4540a"/></marker><marker id="grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.6 L10 5 L0 9.4 z" fill="#5b6474"/></marker></defs>
+<rect width="1280" height="900" rx="14" fill="#f7f2e6"/>
+<path d="M123 92 L123 866" fill="none" stroke="#5b6474" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="2 5"/>
+<rect x="45" y="34" width="156" height="58" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="123" y="59" class="h" text-anchor="middle">Customer</text>
+<text x="123" y="79" class="s" text-anchor="middle">browser</text>
+<path d="M440 92 L440 866" fill="none" stroke="#5b6474" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="2 5"/>
+<rect x="362" y="34" width="156" height="58" rx="10" fill="#14223b" stroke="#14223b" stroke-width="1.6"/>
+<text x="440" y="59" class="h light" text-anchor="middle">payment</text>
+<text x="440" y="79" class="b pale" text-anchor="middle">Temporal workflow</text>
+<path d="M790 92 L790 866" fill="none" stroke="#5b6474" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="2 5"/>
+<rect x="712" y="34" width="156" height="58" rx="10" fill="#ffffff" stroke="#14223b" stroke-width="1.6"/>
+<text x="790" y="59" class="h" text-anchor="middle">wallet</text>
+<text x="790" y="79" class="s" text-anchor="middle">Temporal worker</text>
+<path d="M1120 92 L1120 866" fill="none" stroke="#5b6474" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="2 5"/>
+<rect x="1042" y="34" width="156" height="58" rx="10" fill="#ebd9b4" stroke="#14223b" stroke-width="1.6"/>
+<text x="1120" y="59" class="h" text-anchor="middle">Stripe</text>
+<text x="1120" y="79" class="s" text-anchor="middle">test mode</text>
+<path d="M137 138 L434 138" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M137 138 L434 138" fill="none" stroke="#14223b" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<circle cx="123" cy="138" r="13" fill="#14223b"/>
+<text x="123" y="143" class="m" text-anchor="middle" style="fill:#ffffff">1</text>
+<rect x="147" y="115" width="152" height="20" fill="#f7f2e6"/>
+<text x="152" y="129" class="m" text-anchor="start" style="fill:#14223b">POST /api/v1/top-ups</text>
+<path d="M454 192 L784 192" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M454 192 L784 192" fill="none" stroke="#b4540a" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#orange)"/>
+<circle cx="440" cy="192" r="13" fill="#b4540a"/>
+<text x="440" y="197" class="m" text-anchor="middle" style="fill:#ffffff">2</text>
+<rect x="464" y="169" width="258" height="20" fill="#f7f2e6"/>
+<text x="469" y="183" class="m" text-anchor="start" style="fill:#14223b">Open Funding: is there room for it?</text>
+<rect x="464" y="199" width="322" height="20" fill="#f7f2e6"/>
+<text x="469" y="213" class="s" text-anchor="start" style="fill:#5b6474">reserves the room, so it can't be used twice</text>
+<path d="M454 262 L1114 262" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M454 262 L1114 262" fill="none" stroke="#14223b" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<circle cx="440" cy="262" r="13" fill="#14223b"/>
+<text x="440" y="267" class="m" text-anchor="middle" style="fill:#ffffff">3</text>
+<rect x="464" y="239" width="138" height="20" fill="#f7f2e6"/>
+<text x="469" y="253" class="m" text-anchor="start" style="fill:#14223b">create the payment</text>
+<path d="M426 316 L129 316" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M426 316 L129 316" fill="none" stroke="#14223b" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<circle cx="440" cy="316" r="13" fill="#14223b"/>
+<text x="440" y="321" class="m" text-anchor="middle" style="fill:#ffffff">4</text>
+<rect x="147" y="293" width="216" height="20" fill="#f7f2e6"/>
+<text x="152" y="307" class="m" text-anchor="start" style="fill:#14223b">what Stripe's card form needs</text>
+<path d="M137 370 L1114 370" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M137 370 L1114 370" fill="none" stroke="#14223b" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<circle cx="123" cy="370" r="13" fill="#14223b"/>
+<text x="123" y="375" class="m" text-anchor="middle" style="fill:#ffffff">5</text>
+<rect x="147" y="347" width="528" height="20" fill="#f7f2e6"/>
+<text x="152" y="361" class="m" text-anchor="start" style="fill:#14223b">the card number, straight into Stripe's own fields, never through FlowPay</text>
+<path d="M1106 424 L446 424" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M1106 424 L446 424" fill="none" stroke="#14223b" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#navy)"/>
+<circle cx="1120" cy="424" r="13" fill="#14223b"/>
+<text x="1120" y="429" class="m" text-anchor="middle" style="fill:#ffffff">6</text>
+<rect x="464" y="401" width="152" height="20" fill="#f7f2e6"/>
+<text x="469" y="415" class="m" text-anchor="start" style="fill:#14223b">signed webhook: paid</text>
+<rect x="464" y="431" width="330" height="20" fill="#f7f2e6"/>
+<text x="469" y="445" class="s" text-anchor="start" style="fill:#5b6474">through the gateway, and safe to arrive twice</text>
+<path d="M454 494 L784 494" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M454 494 L784 494" fill="none" stroke="#b4540a" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#orange)"/>
+<circle cx="440" cy="494" r="13" fill="#b4540a"/>
+<text x="440" y="499" class="m" text-anchor="middle" style="fill:#ffffff">7</text>
+<rect x="464" y="471" width="81" height="20" fill="#f7f2e6"/>
+<text x="469" y="485" class="m" text-anchor="start" style="fill:#14223b">FundWallet</text>
+<rect x="464" y="501" width="202" height="20" fill="#f7f2e6"/>
+<text x="469" y="515" class="s" text-anchor="start" style="fill:#5b6474">one ledger entry, one event</text>
+<rect x="48" y="416" width="250" height="126" rx="8" fill="#fdf6e9" stroke="#b4540a" stroke-width="1.6"/>
+<text x="62" y="441" class="m" text-anchor="start" style="fill:#b4540a">While it waits</text>
+<text x="62" y="464" class="b" text-anchor="start">The workflow sleeps in</text>
+<text x="62" y="485" class="b" text-anchor="start">Temporal. A crash or a new</text>
+<text x="62" y="506" class="b" text-anchor="start">version loses nothing. After</text>
+<text x="62" y="527" class="b" text-anchor="start">5 minutes it is cancelled.</text>
+<rect x="45" y="566" width="1190" height="300" rx="12" fill="none" stroke="#b3282d" stroke-width="1.6" stroke-dasharray="7 5"/>
+<rect x="61" y="557" width="372" height="20" fill="#f7f2e6"/>
+<text x="66" y="571" class="m" text-anchor="start" style="fill:#b3282d">Only if the wallet says no after the card was charged</text>
+<path d="M776 622 L446 622" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M776 622 L446 622" fill="none" stroke="#b3282d" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#red)"/>
+<circle cx="790" cy="622" r="13" fill="#b3282d"/>
+<text x="790" y="627" class="m" text-anchor="middle" style="fill:#ffffff">8</text>
+<rect x="464" y="599" width="209" height="20" fill="#f7f2e6"/>
+<text x="469" y="613" class="m" text-anchor="start" style="fill:#14223b">declined, or broken for good</text>
+<path d="M454 676 L1114 676" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M454 676 L1114 676" fill="none" stroke="#b3282d" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#red)"/>
+<circle cx="440" cy="676" r="13" fill="#b3282d"/>
+<text x="440" y="681" class="m" text-anchor="middle" style="fill:#ffffff">9</text>
+<rect x="464" y="653" width="116" height="20" fill="#f7f2e6"/>
+<text x="469" y="667" class="m" text-anchor="start" style="fill:#14223b">refund the card</text>
+<rect x="464" y="683" width="273" height="20" fill="#f7f2e6"/>
+<text x="469" y="697" class="s" text-anchor="start" style="fill:#5b6474">with a key of its own, so never twice</text>
+<path d="M454 746 L784 746" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M454 746 L784 746" fill="none" stroke="#b3282d" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#red)"/>
+<circle cx="440" cy="746" r="13" fill="#b3282d"/>
+<text x="440" y="751" class="m" text-anchor="middle" style="fill:#ffffff">10</text>
+<rect x="464" y="723" width="188" height="20" fill="#f7f2e6"/>
+<text x="469" y="737" class="m" text-anchor="start" style="fill:#14223b">release the reserved room</text>
+<path d="M426 800 L129 800" fill="none" stroke="#f7f2e6" stroke-width="9.2"/>
+<path d="M426 800 L129 800" fill="none" stroke="#b3282d" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#red)"/>
+<circle cx="440" cy="800" r="13" fill="#b3282d"/>
+<text x="440" y="805" class="m" text-anchor="middle" style="fill:#ffffff">11</text>
+<rect x="147" y="777" width="216" height="20" fill="#f7f2e6"/>
+<text x="152" y="791" class="m" text-anchor="start" style="fill:#14223b">“refunded”, as a notification</text>
+<rect x="147" y="807" width="230" height="20" fill="#f7f2e6"/>
+<text x="152" y="821" class="s" text-anchor="start" style="fill:#5b6474">through Kafka, like every event</text>
+<rect x="890" y="748" width="325" height="84" rx="8" fill="#fbeeee" stroke="#b3282d" stroke-width="1.6"/>
+<text x="904" y="773" class="m" text-anchor="start" style="fill:#b3282d">If even the refund fails</text>
+<text x="904" y="796" class="b" text-anchor="start">The workflow stops, alerts, and waits for</text>
+<text x="904" y="817" class="b" text-anchor="start">a person: try again, or settle by hand.</text>
+</svg>

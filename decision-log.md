@@ -3229,6 +3229,37 @@ which hangs lower. It swings once when you get there.
 - Rejected: index tabs (the passbook and daybook have those already), a strip of tickets (tearing means "the money has moved").
 - Who: you (the signs, from three drawings); Claude (the rest).
 
+**S-41.82 The full passbook is as wide as the cheque book, with "Paid out" and "Paid in" as columns of their own.** With less room (a phone, the short passbook
+on home) there is one column, with + and −.
+- Why: with the signs you go straight from one book to the next, and the passbook was a quarter narrower. Only stretching it would put the name far from its amount.
+  With two columns you can run down one and see only what you spent, as in a real passbook.
+- It is a container query: the passbook looks at its own width, not the screen's, so the same component is right on both pages.
+- The sign stays in the text for screen readers, who don't see columns.
+- Who: you (it felt narrow); Claude (the columns).
+
+**S-41.83 Home is an open leather wallet beside the passbook.** The handle is a card in the pocket that comes out a little when copied. The notes behind it depend on
+the balance: none under ₹100, all three from ₹1,000.
+- Why: a big number in a lone box was the most generic page left, and a big screen was mostly empty.
+- Two small pockets on the front say what can be sent and added right now, each with a bar of its 24 hours. They replace "left of ₹10,000 in 24 hours", which
+  promised more than one payment or the balance allows (as in .76).
+- Both the number and the bar, because they differ: a nearly full wallet can take ₹626 with the bar almost empty. Why it is that number stays on the send and
+  add-money pages.
+- Rejected: one sentence with both amounts (built first; you: not very visible), a bar alone.
+- The passbook shows the latest seven instead of five and ends level with the wallet, with "See all" as its last line (your wish). With fewer rows the rest is
+  blank paper.
+- The wallet alone sets that height: an unfolded slip makes the rows scroll inside the book, not the page (your wish). The title, the date and "See all" stay
+  in sight, and the book scrolls to a slip that unfolds below its edge. Not on a phone, where a scrolling box inside a scrolling page traps the thumb.
+- Who: you (the wallet, from two drawings, and the bars); Claude (the rest).
+
+**S-41.84 A row of the passbook leads to its top-up only if that isn't finished or was declined, as "See where it stands".** For a finished one the page repeats the slip.
+- Cost: from a disputed one there is no link to its top-up any more.
+- Who: you.
+
+**S-41.85 Whatever the wallet's pages show is asked for again 5 seconds after a failure, until it is there (`core/keep-fresh.ts`).** Before, only the balance was (.80).
+- Why: found by stopping wallet-service: afterwards the wallet came back by itself, with "We couldn't load your passbook" still beside it.
+- One helper instead of the same lines in three places: load again after a live change, and after a failure.
+- Who: Claude (found by breaking it).
+
 # Part I: Implementation
 
 ## I-1. Code structure

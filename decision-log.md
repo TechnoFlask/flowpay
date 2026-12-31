@@ -3245,8 +3245,8 @@ the balance: none under ₹100, all three from ₹1,000.
 - Both the number and the bar, because they differ: a nearly full wallet can take ₹626 with the bar almost empty. Why it is that number stays on the send and
   add-money pages.
 - Rejected: one sentence with both amounts (built first; you: not very visible), a bar alone.
-- The passbook shows the latest seven instead of five and ends level with the wallet, with "See all" as its last line (your wish). With fewer rows the rest is
-  blank paper.
+- The passbook shows the latest seven instead of five and ends level with the wallet, with "See all" as its last line (your wish). With fewer rows the rest was
+  blank paper; now it has empty lines (.88).
 - The wallet alone sets that height: an unfolded slip makes the rows scroll inside the book, not the page (your wish). The title, the date and "See all" stay
   in sight, and the book scrolls to a slip that unfolds below its edge. Not on a phone, where a scrolling box inside a scrolling page traps the thumb.
 - Who: you (the wallet, from two drawings, and the bars); Claude (the rest).
@@ -3259,6 +3259,26 @@ the balance: none under ₹100, all three from ₹1,000.
 - Why: found by stopping wallet-service: afterwards the wallet came back by itself, with "We couldn't load your passbook" still beside it.
 - One helper instead of the same lines in three places: load again after a live change, and after a failure.
 - Who: Claude (found by breaking it).
+
+**S-41.86 The KYC form is a bank's account-opening form on a clipboard: a box per letter, a signature, and the bank's stamp.** The stamp says where the
+application stands: "Being checked", "Verified" or "Declined".
+- Why: KYC is more than a form, it has an outcome you wait for. What was filled in stays on the sheet, no longer editable, and the stamp lands beside it.
+- After a reload the sheet has only the signature and the stamp: the backend never gives the details back, and we don't keep them in the browser.
+- "Verified" is green. The rule was green only for money received (.22); here it can't be mistaken for an amount.
+- Rejected: a letter with a wax seal (no good place for errors or for the outcome), a card that fills in as you type (half of it is still a plain form).
+- Who: you (from three drawings).
+
+**S-41.87 The boxes are drawn behind one ordinary input; every letter is as wide as its box.** The date is typed as DDMMYYYY, no longer picked from a calendar.
+- Why: ten inputs for ten letters break pasting, the caret, undo and screen readers. For a birth date, eight digits are quicker than a calendar.
+- What doesn't belong, such as slashes and spaces, is left out while typing or pasting. An impossible date (31 February) is refused in the browser; the age stays the backend's rule.
+- Interview: *"How would you build a one-time-code or PAN input with a box per letter?"*
+- Who: Claude.
+
+**S-41.88 Where the passbook on home has fewer entries than fit, the rest of the page shows empty ruled lines and the red margin line.**
+- Why: the book is always as high as the wallet (.83), so one entry left a large blank block that looked like something hadn't loaded.
+- They are only drawn (`blank-lines`), fainter than the lines between entries, and hidden from screen readers. They take only the space left over, so a full book, a phone and the full passbook page have none.
+- Rejected: a book as high as its entries (uneven beside the wallet, and it grows with every payment); only a border under the last entry (the blank block stays).
+- Who: you noticed it and suggested the border; Claude proposed the lines, you agreed.
 
 # Part I: Implementation
 

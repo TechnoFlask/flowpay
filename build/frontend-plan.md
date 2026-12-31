@@ -314,7 +314,8 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 - **Navbar committed 2026-12-31** (.81): `frame/signs.ts`, `frame/name-plate.ts`, utilities `beam`, `signs`, `sign`, `name-plate`, `account`. 290 tests.
 - **Wide passbook and home as a wallet committed 2026-12-31** (.82 to .85): `home/leather-wallet.ts`, `home/wallet-and-passbook.ts` (was `wallet-card.ts`),
   `core/keep-fresh.ts`. 301 tests.
-- Then the KYC form.
+- **KYC form as an account-opening form built 2026-12-31, committed** (.86, .87): `home/kyc-status.ts`, `kyc/kyc-form.ts`, `kyc/letter-boxes.ts`; the signature moved to `shared`. 313 tests.
+- **Empty ruled lines in the home passbook built 2026-12-31, committed** (.88).
 
 The payment slip (.53) is the bar: the user called it beautiful. Give these the same care:
 

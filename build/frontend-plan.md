@@ -287,6 +287,10 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 
 ### 9. Admin dashboard (.1, .2)
 
+- **Built 2026-12-31** (.72 to .74): in `admin/`: `admin.ts` (cover, wallets, tabs), `daybook-days.ts` (a page), `figure.ts` (a number that
+  is printed anew when it changes), `summary-service.ts`; in main, reporting-service's `walletsThisMonth` (migration V4). 261 frontend and 83 reporting
+  tests. **reporting-service must be deployed before this page.** Its code is a chunk of its own, so a Customer's browser doesn't load it.
+- Test admin on the throwaway stack: Albus Dumbledore, with the realm file's admin password.
 - One page on `/api/v1/admin/summary`: pay-ins and Transfers per day, Wallets, disputes. Read only.
 - **Done when:** it matches the summary endpoint; today is marked as still counting; a Customer's browser
   doesn't download its code on a normal visit.

@@ -3136,6 +3136,40 @@ payment that went through is there.
 - Interview question: "How do you make sure a customer is told about a refund exactly once?"
 - Who: you (when, from three choices); Claude (the event, its topic, no message for a manual refund).
 
+**S-41.72 The admin page is a daybook: the bank's own book, with a line for each day and the wallets and disputes on the facing page.** 7 or 31 days,
+kept in the address.
+- Rejected: till rolls, where a longer strip means a busier day (exact amounts can't be read off, and 31 are too thin on a phone).
+- Totals under the lines are added up in paise as whole numbers in the browser, because the endpoint has no total for the range.
+- Bars all share one scale, so columns and days can be compared. One freak day makes the others tiny; the amounts still say it.
+- The page turns between 7 and 31 days as the passbook's months do (you asked for it).
+- Cost: only rupees. The endpoint can answer in several currencies; the page would show the first.
+- Who: you (the daybook, from two drawings); Claude (the rest).
+
+**S-41.73 The daybook keeps itself up to date: it reads the numbers again every 15 seconds, and only what changed is printed anew.**
+- Why: a page that has to be refreshed by hand feels broken next to the passbook, which updates by itself.
+- Why not live events, as for the Customer: those are sent to one person about their own wallet. Admins would need a new stream of everyone's activity,
+  only to redraw totals. Asking again is far less to build and to run.
+- It asks only while the page can be seen, and at once when it is seen again. The requests count as background, so an unattended admin is still logged out.
+- Cost: every read is a line in the audit log (ADR-0010), so an open daybook writes 4 a minute. The log can't tell a person's look from the page's own.
+- Rejected: a Refresh button (what Claude built first, to keep the audit log quiet; you found it wrong at the first try). Not auditing these reads: they
+  are still a member of staff reading.
+- When a later read fails, the numbers stay, with the time they are from (this replaces what .72 first said).
+- Interview question: why is one page pushed to and the other polling?
+- Who: you (that it must update by itself); Claude (how, and how often).
+
+**S-41.74 No disputes on the daybook. The wallets go on its cover instead: all of them, and those opened this month.** They stand on a gold-ruled plate,
+as the balance stands on the passbook's cover, and the book is a single page.
+- Why: disputes aren't one of the project's main features, so half a page about them pulled the eye to the wrong thing. This replaces the facing page of .72.
+- reporting-service still counts disputes and the endpoint still sends them; only the page leaves them out. Taking them out of the backend too would throw
+  away working, tested code (the statuses that only move forward) to save nothing.
+- Cost: the wallet table had no date. It now keeps the India day each wallet was opened (migration V4, ADR-0014 amended). A wallet counted before that has
+  none, so it counts in the total but in no month. FlowPay isn't deployed, so only test setups have such rows.
+- A day, not the exact time: it is all a count needs. Not a 15-minute slot as for payments: a count per month never has to move to another time zone.
+- The page reads all 31 days once and shows the last 7 from them, so turning the page asks for nothing. One read serves the cover too.
+- Rejected: counting the month from the wallet events when asked (topics keep 7 days); asking wallet-service (its data is private to it, ADR-0005).
+- Interview question: a report needs a number nobody stored. What are your options?
+- Who: you (disputes out, both wallet numbers on top); Claude (how).
+
 # Part I: Implementation
 
 ## I-1. Code structure

@@ -301,7 +301,7 @@ func (s *startup) View() string {
 		b.WriteString("  It is empty. Shall Harry Potter and ten others from Hogwarts move in? They sign up,\n")
 		b.WriteString("  pay with test cards and send each other money, which takes about a minute.\n\n")
 	case s.err != nil:
-		b.WriteString(last(s.lines, 12) + "\n  " + red.Render(shorten(s.err.Error(), 100)) + "\n\n")
+		b.WriteString(last(withoutStackTraces(s.lines), 12) + "\n  " + red.Render(shorten(s.err.Error(), 100)) + "\n\n")
 	case s.detail:
 		b.WriteString(last(s.lines, 14) + "\n")
 	case s.at == len(s.steps)-1:
@@ -311,6 +311,14 @@ func (s *startup) View() string {
 		return b.String() + "  " + s.menu.view()
 	}
 	return b.String() + "  " + quiet.Render("l  show what Docker says     ctrl+c  stop, and go on another time")
+}
+
+// withoutStackTraces leaves what went wrong, and not where in Java's own code.
+func withoutStackTraces(lines []string) []string {
+	return slices.DeleteFunc(slices.Clone(lines), func(line string) bool {
+		line = strings.TrimSpace(line)
+		return strings.HasPrefix(line, "at ") || strings.HasPrefix(line, "... ")
+	})
 }
 
 func grid(states map[string]state) string {

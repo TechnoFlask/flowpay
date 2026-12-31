@@ -53,7 +53,7 @@ func findTryFolder() (string, error) {
 			}
 		}
 	}
-	return "", errors.New("start this from inside FlowPay's folder:\n  git clone git@github.com:TechnoFlask/flowpay.git && cd flowpay")
+	return "", errors.New("start this from inside FlowPay's folder:\n  git clone https://github.com/TechnoFlask/flowpay.git && cd flowpay")
 }
 
 // firstScreen is the control panel once FlowPay has been set up.

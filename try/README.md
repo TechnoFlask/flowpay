@@ -10,15 +10,28 @@ Everything runs on your own computer, in Docker. No real money is involved anywh
 
 ## Start
 
-Clone this repository, then run the program inside it:
+Clone this repository:
 
 ```sh
-git clone git@github.com:TechnoFlask/flowpay.git
+git clone https://github.com/TechnoFlask/flowpay.git
 cd flowpay
-./flowpay-try
 ```
 
-`flowpay-try` is on the repository's releases page, one file for each kind of computer. With Go installed, `go run -C try .` does the same.
+The program that does the rest is in this folder, written in Go. Docker can compile it, so you don't need Go yourself:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/try:/try" -w /try \
+  -e HOME=/tmp -e GOOS="$(uname -s | tr A-Z a-z)" -e CGO_ENABLED=0 \
+  golang:1.27 go build -buildvcs=false -o try .
+```
+
+Then start it, now and every time after:
+
+```sh
+./try/try
+```
+
+With Go 1.27 installed, `go run -C try .` does both.
 
 It checks your computer, asks for the Stripe keys, fetches the web app's repository next to this one, compiles everything and starts it. The first time takes several minutes. Then FlowPay is at <http://localhost:4200>.
 

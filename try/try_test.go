@@ -157,3 +157,14 @@ func TestWebAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestAFailureShowsItsCause(t *testing.T) {
+	lines := withoutStackTraces([]string{
+		"Exception in thread \"main\" java.net.SocketTimeoutException: Connect timed out",
+		"\tat java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:589)",
+		"\t... 6 more",
+	})
+	if len(lines) != 1 {
+		t.Errorf("kept %q", lines)
+	}
+}

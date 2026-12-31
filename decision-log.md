@@ -3280,6 +3280,16 @@ application stands: "Being checked", "Verified" or "Declined".
 - Rejected: a book as high as its entries (uneven beside the wallet, and it grows with every payment); only a border under the last entry (the blank block stays).
 - Who: you noticed it and suggested the border; Claude proposed the lines, you agreed.
 
+**S-41.89 One Playwright test takes two people through the whole app, in Chrome, Firefox and Safari's engine, against the real services** (`e2e/full-journey.spec.ts`).
+- Why: the unit tests answer for the backend themselves, so they stay green when the backend renames a field. This one doesn't.
+- The second person's page is never touched while money arrives, so the live stream is tested too.
+- It pays as Stripe's card form does, by confirming the payment with the publishable key and a test card. No secret key is needed, and the fields inside Stripe's frame aren't ours to test.
+- Every run makes up new people and PANs, so it needs no clean database and all three browsers can run at once.
+- Checked that it can fail: with `mainBalance` renamed in the answers, and with the live stream cut off.
+- Cost: run by hand before a deploy, not in CI: it needs the whole stack and a Stripe key. Each run leaves test people behind.
+- Interview: *"Your unit tests mock the API. What do they miss, and what do you do about it?"*
+- Who: you (one test, all three browsers); Claude (how).
+
 # Part I: Implementation
 
 ## I-1. Code structure

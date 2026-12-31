@@ -308,7 +308,9 @@ Watch for: the API has no unread count. Show a dot if the first page has an unre
 
 - **Cheque book, part 1 committed 2026-12-31** (.75 to .77): the send page. `wallet/most-allowed.ts`, `wallet/limit-stub.ts`,
   `send/earlier-slips.ts`; utilities `cheque-book`, `stub`, `cheque`, `torn-off`; `send/signature.ts` (.77). 273 tests. Paid for real, also with wallet-service stopped mid-payment.
-- **Next, part 2:** add money: the same book, banknotes that add up, the stub filled in at the card step, "Paid in" stamped once the money is in.
+- **Part 2 committed 2026-12-31** (.78 to .80): add money. `wallet/cheque-book.ts` (the book around both pages), `top-up/banknotes.ts`,
+  `top-up/top-up-stub.ts`, `shared/figure.ts` (moved from admin); WalletService tries again. `desk` and `slip` are gone. 281 tests. Real Stripe test cards: paid, declined
+  and then paid, paid with wallet-service stopped.
 - Then the KYC form, then home (its limit line has the same flaw as .76).
 
 The payment slip (.53) is the bar: the user called it beautiful. Give these the same care:

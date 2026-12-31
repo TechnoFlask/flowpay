@@ -3198,6 +3198,28 @@ top and the earlier slips below: the last payment with each person, a tap writes
 - Rejected: letting people draw one (a step in the way of every payment); a picture of a signature (can't be made from a name).
 - Who: you (a signature on the slip); Claude (what signs it, and how).
 
+**S-41.78 The amount to add is laid down in banknotes: ₹100, ₹500 and ₹1,000, and each tap adds one more.** They go on top of what was typed, to the paisa.
+- A note that would go over what still fits is greyed out. If the limits can't be loaded, every note works and the backend decides.
+- Rejected: fixed amounts that replace each other (you found them generic, and they can't make ₹600).
+- The colours are made up: they shouldn't look like real money.
+- Who: you (banknotes that add up); Claude (the rest).
+
+**S-41.79 "Paid in" is stamped, and the slip torn off, only when our state is FUNDED: the money is in the Wallet.**
+- A charged card says "Payment received" and stays in the book. The stub's "After this" goes away then, since the balance may have the money in it at any moment
+  and would count it twice.
+- The slip keeps the card form's height while that loads, and shrinks once it is gone, so the book never jumps.
+- Opening a finished Top-up again stamps it again: accepted, it has an address of its own and nobody is told it is new.
+- Interview question: the card is charged, so why not say "done"?
+- Who: you (a transition like the send slip's); Claude (what it waits for).
+
+**S-41.80 A Wallet that can't be loaded is asked for again every 5 seconds, until it is there.**
+- Why: found with wallet-service stopped in the middle of a payment. The money came in while the service was still starting, the one reload failed, and the page
+  showed no balance until the next change.
+- In the shared WalletService, so home, sending and adding all get it. In the background: it never keeps a login alive.
+- Cost: 12 small requests a minute for each open tab during an outage, of the 120 reads a minute the gateway allows.
+- Rejected: a "Try again" button on the stub (you don't like having to refresh).
+- Who: Claude (found by breaking it).
+
 # Part I: Implementation
 
 ## I-1. Code structure

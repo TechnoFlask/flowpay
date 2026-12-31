@@ -4,6 +4,7 @@ import io.github.technoflask.flowpay.reporting.shared.CurrencyTotal;
 import io.github.technoflask.flowpay.reporting.stock.domain.DisputeStatus;
 import io.github.technoflask.flowpay.reporting.stock.persistence.DisputeRepository;
 import io.github.technoflask.flowpay.reporting.stock.persistence.WalletRepository;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,11 @@ public class ReadStockTotals {
     /** How many Wallets were provisioned. */
     public long wallets() {
         return wallets.count();
+    }
+
+    /** How many Wallets were provisioned on that India day or later. */
+    public long walletsSince(LocalDate day) {
+        return wallets.countSince(day);
     }
 
     /**

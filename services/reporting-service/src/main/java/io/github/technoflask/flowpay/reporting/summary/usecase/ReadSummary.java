@@ -63,6 +63,10 @@ public class ReadSummary {
                                                 transfers.getOrDefault(day, List.of()),
                                                 range.isPartial(day)))
                         .toList();
-        return new Summary(perDay, stocks.wallets(), stocks.disputes());
+        return new Summary(
+                perDay,
+                stocks.wallets(),
+                stocks.walletsSince(range.monthStart()),
+                stocks.disputes());
     }
 }

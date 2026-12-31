@@ -11,6 +11,8 @@ import io.github.technoflask.flowpay.reporting.Rows;
 import io.github.technoflask.flowpay.reporting.ServiceTest;
 import io.github.technoflask.flowpay.reporting.TestKafka;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -39,6 +41,18 @@ class WalletListenerTest extends ServiceTest {
         TestKafka.send(Events.walletProvisioned(wallet, UUID.randomUUID(), Events.now()));
 
         awaitWallet(wallet);
+    }
+
+    /** The event's own India day: 19:00 UTC on the 30th is already the 1st there. */
+    @Test
+    void aWalletKeepsTheIndiaDayItWasOpened() {
+        UUID wallet = UUID.randomUUID();
+        OffsetDateTime openedAt = OffsetDateTime.parse("2026-11-30T19:00:00Z");
+        TestKafka.send(Events.walletProvisioned(wallet, UUID.randomUUID(), openedAt));
+        awaitWallet(wallet);
+
+        assertThat(dsl.fetchValue(WALLET.OPENED_ON, WALLET.WALLET_ID.eq(wallet)))
+                .isEqualTo(LocalDate.parse("2026-12-01"));
     }
 
     /**

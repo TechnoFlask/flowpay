@@ -23,7 +23,7 @@ _Avoid_: Top-up (that is payment-service's side of it)
 The 15-minute bucket, in UTC, that a fact's event fell in: all of its time a fact keeps. It lies within one calendar day in any time zone, so a Day can always be derived from it.
 
 **Stock**:
-A current count of things, with no history. Wallets: one row per provisioned Wallet, keyed by its Wallet id, so a Wallet is counted once however many events name it. Disputes: one row per dispute, keyed by its own id so later events find it, with a status that only moves up (OPEN < LOST < WON, so a late win counts) and the disputed amount. Counts are per dispute, never per event.
+A current count of things, with no history. Wallets: one row per provisioned Wallet, keyed by its Wallet id, so a Wallet is counted once however many events name it, with the India day it was opened. Disputes: one row per dispute, keyed by its own id so later events find it, with a status that only moves up (OPEN < LOST < WON, so a late win counts) and the disputed amount. Counts are per dispute, never per event.
 
 **Dispute status**:
 OPEN, LOST or WON, as the counts see a dispute: ranked, and a row only moves up the rank. Inquiries and dropped disputes are never counted.

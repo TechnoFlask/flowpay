@@ -34,6 +34,11 @@ public record SummaryRange(LocalDate today, int days) {
         return day.equals(today);
     }
 
+    /** The first day of the month it is now, however many days the range covers. */
+    public LocalDate monthStart() {
+        return today.withDayOfMonth(1);
+    }
+
     public LocalDate first() {
         return today.minusDays(days - 1L);
     }

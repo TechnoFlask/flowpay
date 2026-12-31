@@ -23,6 +23,7 @@ public record SummaryResponse(List<Day> days, Now now) {
                 summary.days().stream().map(Day::of).toList(),
                 new Now(
                         summary.wallets(),
+                        summary.walletsThisMonth(),
                         new Disputes(
                                 Total.of(summary.disputesAt(DisputeStatus.OPEN)),
                                 Total.of(summary.disputesAt(DisputeStatus.WON)),
@@ -45,8 +46,9 @@ public record SummaryResponse(List<Day> days, Now now) {
 
     /**
      * @param wallets every Wallet provisioned so far
+     * @param walletsThisMonth those provisioned since the India month began
      */
-    public record Now(long wallets, Disputes disputes) {}
+    public record Now(long wallets, long walletsThisMonth, Disputes disputes) {}
 
     /**
      * Each dispute counted once, at the furthest status it reached: an open one, then its outcome.

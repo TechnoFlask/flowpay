@@ -2986,6 +2986,46 @@ wanted the Funding checked when `FUNDING_COMPLETED` arrives.
 - After starting, the form's address is replaced, so going back doesn't lead to a filled-in form that starts another.
 - Who: Claude, you approved the plan; the common amounts beside the slip are Claude's addition.
 
+**S-41.57 Visitors pay with test cards, helped by Stripe's own testing assistant and one line above the form.** Stripe shows the assistant
+in test mode only; it fills in a test card. The line says it is a demo, not to use a real card, and which number works.
+- Why: FlowPay stays in test mode once deployed, and a visitor knows no test cards. Our app can't fill in the fields itself: they are in
+  Stripe's frame, which is also why no card number ever reaches us.
+- Fallback, if the assistant looks wrong: turn it off (`developerTools`) and show test cards to copy.
+- Link (Stripe's own sign-up, which asks for an email and a phone number) is turned off: visitors shouldn't hand Stripe their details for a
+  demo, and the form becomes a third of its height.
+- Src: [testing assistant](https://docs.stripe.com/sdks/stripejs-testing-assistant), [test cards](https://docs.stripe.com/testing).
+- Who: you asked for ready test cards; Claude (Stripe's assistant, the line).
+
+**S-41.58 The publishable key comes from the environment variable `STRIPE_PUBLISHABLE_KEY`, not from the code.** Locally from `.env` (ignored by
+git; `.env.example` shows it); a variable in the shell wins. `ng.mjs` hands it to Angular's `define`, so the build fills it in.
+- Why: another account or the deployed site needs no code change. It isn't about secrecy: this key is public by design, and the browser
+  gets it either way. The secret key stays in the backend.
+- Rejected: written in the code (Claude's first version); asking the backend for it at start (one build for every environment, but one more
+  request and endpoint for a single value).
+- Cost: another key needs a new build.
+- Interview question: "Is it safe to have a Stripe key in the frontend?"
+- Who: you.
+
+**S-41.59 The card form asks Stripe whether the payment was already made before it shows itself.** Found by killing payment-service while a card
+was being charged: Stripe's webhook was lost, our Top-up still said `AWAITING_PAYMENT`, and a refreshed page said "Your card wasn't charged"
+although it was. Whoever believes that pays again.
+- Why: until our backend hears of it, only Stripe knows. It also covers coming back from a bank's own page, so the page no longer
+  reads `redirect_status` from the address, which anyone can forge.
+- A form that doesn't load never claims that nothing was charged.
+- The money itself was never at risk: when the payment window ended, the workflow asked Stripe, found it paid and funded the Wallet.
+- Cost: one more request to Stripe each time the form opens; after a lost webhook the money takes up to the payment window (5 minutes).
+- Interview question: "The card was charged and your server died. What does the customer see?"
+- Who: you asked for the attacks; Claude (the fix).
+
+**S-41.60 A page that is still loading after 4 seconds says so: "This is taking longer than usual. Nothing is lost."** Found by killing Postgres
+right after a card was charged: the gateway waits up to 15 seconds for a service, and until then the page was an empty box.
+- Rejected: a shorter gateway timeout, which would also cut off slow requests that would have worked.
+- What the kills showed: Kafka carries only the news, so the Wallet was funded without it and the notification came 12 s after its
+  return. The workflow's timers live in Postgres through Temporal: a deadline that passed while Postgres was dead was handled 4 s after
+  its return. The gateway keeps logins in memory, so its restart logs everyone out, also in the middle of a payment.
+- Interview question: "Which of your parts can die while a card is being charged, and what does each one cost the customer?"
+- Who: you asked for these attacks; Claude (the message).
+
 # Part I: Implementation
 
 ## I-1. Code structure

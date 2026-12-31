@@ -229,7 +229,14 @@ Watch for:
   `core/send-again.ts`, `shared/amount-field.ts`, `wallet/your-balance.ts`. 162 tests. Run for real against the fake Stripe: too little,
   too much, paid (page and balance changed by themselves), out of time, someone else's or a wrong address. Not seen
   for real: the refund states, a dispute.
-- Part 2: the card form. The user puts in their own `pk_test_` and `sk_test_` keys.
+- **Part 2 built and committed 2026-12-31** (.57 to .60): `top-up/card-form.ts`, `top-up/stripe.ts`, `ng.mjs` + `.env.example` (the publishable key),
+  `e2e/compose.real-stripe.yaml` in the backend repo. Run with real Stripe (test mode): a good card (1.3 s from Pay to the new
+  balance), one Top-up declined, then failed 3-D Secure, then passed it (added once), one left alone (out of time after 5 minutes).
+  Attacked for real (.59): left while paying, one Top-up paid three times at once, start answers lost, payment-service killed while the card
+  was charged (webhook lost for good), wallet-service killed, Stripe's script blocked, a forged address. One bug found and fixed.
+  Then the gateway, Kafka and Postgres killed while the card was charged (.60): no money lost or added twice. Found: 15 seconds of an empty
+  box while Postgres is down (fixed, `shared/loading.ts`), and no sign of a paid Top-up on home (for step 8, below). 180 tests.
+  Not seen for real: a bank's own full page (`return_url`), refunds, disputes.
 - Amount, then `/top-ups/{id}` with Stripe's Payment Element, coloured to match, light and dark.
 - `confirmPayment` with `redirect: 'if_required'`; the same page is the `return_url`.
 - The states in .6. When `FUNDING_COMPLETED` arrives, check the Funding, then reload the Wallet.
@@ -245,6 +252,8 @@ Watch for:
 
 ### 8. Activity and Notifications
 
+- **Show a Top-up that is still on its way** (from the attacks, 2026-12-31): log in again after paying, and home says ₹0.00 without a word
+  about it, for up to 5 minutes if Stripe's webhook was lost. Needs an answer to: where does the list come from?
 - The activity list, a page at a time, with declines and dispute holds in plain words.
 - The bell: the list, mark as read, and a toast when money arrives. If it's down, only the bell says so.
 - **Done when:** a received Transfer shows up in the bell, the balance and the activity without a refresh.

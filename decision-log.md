@@ -3056,6 +3056,53 @@ recipient couldn't read a Transfer's note anywhere in the app.
 open until its time runs out, so "Cancel" there would be untrue.
 - Who: you (Cancel on both forms); Claude (not on the card's page).
 
+**S-41.64 Each month of the passbook is headed by a ring: what came in, what went out, and the net in the middle.** Green is in, navy
+is out, and the amounts stand beside it, because a ring only shows proportions. A month with only refusals has an empty ring and ₹0.00.
+- Why: a net alone hides how much moved. The ring is a small SVG drawn by hand, so no chart library comes in for one shape.
+- The smaller part is never drawn below 3% of the ring, so it can be seen. The figures beside it are exact.
+- Home keeps its five rows without totals, and "See all" is there from the first row on. It used to need more than five, so you couldn't
+  reach the ring with a newer account (found by you). If a refresh fails, the page says so, and Try again loads the rows and the totals.
+- Rejected: only the net, as GPay shows it.
+- Who: you (months, all three figures, the ring with the net in the middle); Claude (amounts beside it, the smallest part, the failure).
+
+**S-41.65 The backend adds up the months, from the Ledger, by India's clock: `GET /v1/wallets/me/months`.** It returns in, out and net for each
+month in which money moved.
+- Why the backend: the page holds 20 rows at a time, so its own sum would be wrong until everything was loaded.
+- Why the Ledger: only money that moved is posted, so declines and unfinished Top-ups need no rule. The net of every month adds up to the
+  balance, and a test checks that.
+- Why India's clock: a month needs one start for everybody. The passbook's days use it too, so a row can't stand under the wrong month.
+- Under `wallets/me`, not `activity`: Activity may not read the Ledger (S-38, an ArchUnit rule). Claude first put it there and the rule failed.
+- Rejected: adding up the Activity rows in the backend (each feature owns its own rows and statuses, so the rules would be repeated).
+- Cost: it adds up the Wallet's whole history on every load. A finished month never changes, so storing its totals is the next step. On
+  a simplified trial table, 100,000 rows of one Wallet took about 35 ms; the real query also joins, so expect more.
+- Known edge: a Top-up opened before midnight on the last day and paid after it is listed in the old month and counted in the new one.
+- Interview question: "Why can't the page add up the totals itself?"
+- Who: you (monthly totals); Claude (the endpoint, the Ledger, India's clock).
+
+**S-41.66 The full passbook shows one month to a page, with "Show more" inside it. Home shows the latest five, from any day.** Tabs lead back
+to the month the Wallet was opened in, and the month is in the address (`/activity?month=2026-11`), so a reload and Back keep it.
+- Why: in one long list, February only appeared once all of March was loaded. Home and the full page also looked the same.
+- The API: `GET /v1/wallets/me/activity?month=2026-11`. A month starts paging at its end and is cut at its beginning, in `ReadActivity`, so the
+  sources' queries and indexes didn't change. Each reads at most one page of rows, however old the month.
+- Measured on a trial table (300,000 rows, 100,000 of one Wallet): 0.03 ms for the first page of an old month, 0.08 ms for the next.
+- The cut is made before the merge. After it, an older movement could promise a next page that turns out empty.
+- When a month starts now lives in `shared/Months`: Activity may not use the Ledger's code, and both need the same answer.
+- Rejected: home showing only today (empty on most days), home with three rows, one long list with month headings (Claude's first build).
+- Cost: no scrolling through several months, and a movement from long ago takes one press per month.
+- Interview question: "How do you page inside a month without making the cursor slower?"
+- Who: you (the two pages looked alike, month pages, five on home, asked about speed); Claude (the address, how the API pages).
+
+**S-41.67 The full page is the passbook itself: a navy cover with its title and owner in gold, a tab for each month, and pages that turn.**
+Older months turn away over the spine, newer ones turn back. Not for reduced motion.
+- Why: the month and its arrows stood above the book in the middle of the page, like any other site. Inside, they belong to the object.
+- The turn is CSS, with Angular's `animate.enter` and `animate.leave`, so no animation library. The way it turns is decided as the page
+  leaves: when it was a shared attribute, fast clicking restarted pages that were already turning.
+- The cover also has the current balance (your idea). It's left out while it can't be refreshed: beside newer rows it would be wrong.
+- Tabs show the newest month first, as the rows do. A long book scrolls its tabs and keeps the open one in the middle.
+- Rejected: arrows above the book (Claude's first build).
+- Cost: after a long month you scroll up to reach the tabs.
+- Who: you (the whole page as a passbook you move through by month); Claude (cover, tabs, the turn).
+
 # Part I: Implementation
 
 ## I-1. Code structure

@@ -258,6 +258,16 @@ Watch for:
   Not seen for real by Claude: dispute rows, and money received from another person (the user tried incoming money).
 - **Rows unfold a slip** (.62, `wallet/passbook-slip.ts`) and **Cancel on both forms** (.63), built and committed 2026-12-31. 214 tests. Run for
   real: a note with HTML in it, a very long word, a Limit, a new row while slips were open, wallet-service killed.
+- **Months with a ring** (.64, .65) built and committed 2026-12-31: `GET /v1/wallets/me/months` in wallet-service (`MonthTotalsQuery`,
+  `ReadMonthTotals`), `wallet/month-totals.ts` and `wallet/month-ring.ts`. 225 tests, also with a New York clock. Run for real: the ring
+  followed a payment by itself, wallet-service killed and Try again, phone size, dark mode, and all 22 test Wallets add up to their balance.
+- **One month to a page** (.66) built and committed 2026-12-31: `?month=` on the activity endpoint (`ReadActivity`, `shared/Months`), and
+  `activity/activity.ts` (cover and month tabs) with `activity/month.ts` (one month). 232 tests. Run for real with a test person's history moved to October
+  and November: a Top-up a second either side of midnight, 46 rows over three pages, Back, fast clicking, nonsense in the address,
+  wallet-service killed while turning the page, phone size. Not seen for real: New Year (has a test).
+- **The page as a book** (.67) built and committed 2026-12-31: cover, month tabs, page turn. Run for real: frantic clicking, a book of 25
+  months, wallet-service killed, a won dispute's rows, phone size, dark mode. The test account Severus was given August to November by SQL
+  (net zero, so the balance is unchanged; reporting-service doesn't know these rows).
 - Next, the bell: the list, mark as read, and a toast when money arrives. If it's down, only the bell says so.
 - **Done when:** a received Transfer shows up in the bell, the balance and the activity without a refresh.
 

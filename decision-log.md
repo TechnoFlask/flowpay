@@ -3340,6 +3340,64 @@ Replaces the phone and the cards of .34 and .35. The headline, the handle taken 
 - Interview: *"What does a reverse proxy do for you here, and what breaks when you put one in front?"*
 - Who: Claude (how); you (a guided setup before the VPS).
 
+**S-41.95 The friend's program is a terminal program in Go (`try/`): three setup steps, then a control panel to stop, kill, start and rebuild every part.**
+- Go: one file he can run with nothing else installed. Rejected: Python (the right version and packages first), a shell script (no live screen).
+- It only runs Docker Compose, so everything can be done by hand too. Every failed check names its fix; ports written down in one place only can move, the others can't.
+- Live Stripe keys are refused before anything is sent. The settings file wins over keys left in the shell, which might be live ones.
+- Starting a part uses `up --no-deps`: `start` also started Kafka when only wallet was asked for, which would have ruined the experiments.
+- The compile container has a fixed name and is removed before and after: quitting used to leave one running, in the way of the next.
+- Rebuilding a service also runs its database changes first. Found when V9 (contacts) came: the new service would have started on the old tables.
+- Found with it, not fixed: a service started while Kafka is gone exits (Kafka's address can't be looked up). Restart policies at deployment cure it; they were on that list already.
+- Interview: *"How did you make a system of 14 containers easy for somebody else to run?"*
+- Who: you (a guided terminal program, the four screens from a drawing); Claude (how).
+
+**S-41.96 The seed data is people from Hogwarts, and they go through the front door.**
+- Eleven people sign up at Keycloak, hand in the form, pay with Stripe's test cards and send money through the API, all as a browser does. Nothing is inserted into a database.
+  Rejected: SQL inserts (they skip the ledger, the events and the notices, so the pages would show a state the system can't reach).
+- Every ending is there: verified, declined (Tom Riddle), never answered (Peter Pettigrew), no form (Myrtle), a broken card (Ron), a top-up over the limit (Draco).
+- At the end every balance is compared with the story. Payments have fixed idempotency keys, so an interrupted run can be repeated. Tried with payment-service killed in the middle: nobody paid twice.
+- A refund can't be shown honestly: a Wallet reserves the room before the card is charged, so a paid top-up isn't sent back in normal use.
+- Cost: everything happened today, so the passbooks have one day.
+- Who: you (Harry Potter, end to end); Claude (the story, how).
+
+**S-41.97 A Customer can give any Handle a name of their own (a Contact), and the passbook shows the note.**
+- Why: with real people in it, the passbook was a list of Handles, and nobody remembers those. The name is shown with the Handle under it, so what is paid stays checkable.
+- Rejected: the legal name from KYC (the landing page promises that a Handle is all others see, and the name is encrypted in kyc-service on purpose, S-41.9); a name everybody picks for themselves (somebody calls themselves "FlowPay Support").
+- Only its owner sees a name. It is in no event and no log.
+- A Handle that doesn't exist can be named too, so there is no foreign key to `handle`: a refusal would tell which Handles are real.
+- PUT and DELETE on `/v1/wallets/me/contacts/{handle}`: both can be repeated safely, so no idempotency key. At most 500 names, since the app loads them all at once.
+- The app joins names to Handles itself: the server would otherwise put them into Activity, notifications and Transfers one by one.
+- Activity now returns the note. It left it out before, to be read on the Transfer's own endpoint; that would cost one request per row.
+- Notes and names share one text rule (`OneLine`).
+- Cost: the first time a stranger pays, there is only a Handle and the note.
+- *"Why can you save a contact that doesn't exist?"*
+- Who: you (names in the passbook, name and Handle together); Claude (private names, the note, how).
+
+**S-41.98 The name is written by hand, in ink, on the passbook's own line.**
+- Why: a box with a button was a web form in a bank book (you). Print is what the bank wrote, handwriting what the Customer wrote, so nobody takes a name for something FlowPay checked.
+- Rejected: an address-book card in the slip; a paper tag on a string (both drawn).
+- The font is Kalam, not the cheque's signature: that one is a flourish, unreadable as a name, and has no Hindi letters.
+- Every row, the bell, the pop-up, the send form, the review and the receipt show the name in ink with the Handle. On the review the Handle stays large: it is what gets paid.
+- In a notification only the first Handle is turned into a person. A later one is in the note, where a sender can write any Handle and would otherwise appear under a name in the Customer's own ink.
+- An empty line, or "Cross it out", removes a name. "Write it in" and "Cross it out" are in different places, so a double click can't write and remove.
+- Names are loaded when the first Handle is shown, and tried again every 5 s. Until then there are only Handles. What was written on this page counts at once.
+- The slip under a row loads nothing any more, except the limit of a payment that went over one: the note now comes with the list.
+- Tried on the trial copy with the real services: wallet-service killed while a name was written (the text stays, the next try works), 45 writes at once (30 done, 15 refused by the gateway), no CSRF token (403), and another person logging in on the same browser (sees no names). The browser test covers naming, the live pop-up and crossing out in three browsers.
+- Who: you (in character, chose this one); Claude (the three drawings).
+
+**S-41.99 Everyone with a name is in an address book (`/people`), and can be searched from the cheque too.**
+- Why: a name that can't be looked up again is only half useful. The search beside the cheque is for paying someone; the book is for seeing, changing and adding people.
+- The search runs in the browser. All Contacts (at most 500) are loaded anyway, so the backend didn't change. It looks for every typed word in the name or the Handle, and ignores capitals and accents. Beside the cheque it also finds people who were paid and never named.
+- Someone can be written in before any money has moved. The backend doesn't tell whether a Handle exists, so the page says a wrong one only shows when paying.
+- Whoever is crossed out stays on the page, struck through, until it is left: their Handle may be nowhere else.
+- "Pay" passes the Handle on in the router's state, not in the address, which ends up in browser histories and server logs.
+- It has a sign of its own in the navbar, "People" ("Address book" is too long for a phone). First left out as five signs looked too tight; measured, they fit from 320 px. With a mouse the search is ready to type in; by touch it isn't, as the keyboard would cover the names. Enter goes to the cheque once one person is left.
+- The Hogwarts people name everyone they pay or are paid by. The seed never replaces a name that is there.
+- Rejected: a search in the backend (needless for 500 names).
+- Cost: no list yet of everything paid to one person. That needs a new query in wallet-service.
+- Who: you (wanted to see and search them, chose both places, and the sign); Claude (the drawings, the details).
+- Interview question: when is it right to search in the browser instead of the database?
+
 # Part I: Implementation
 
 ## I-1. Code structure

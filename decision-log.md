@@ -3424,6 +3424,14 @@ Replaces the phone and the cards of .34 and .35. The headline, the handle taken 
 - Cost: one colour outside the theme, the same in light and dark.
 - Who: you (saw that the button looked generic, before the demo video); Claude (the ribbon).
 
+**S-41.103 For more days the daybook unrolls, and for fewer it rolls back up. It no longer turns a page.** The passbook and the address book still do.
+- Why: the 31 days start with the same lines as the 7, so a page turned away only to show them again. The two pages also differ in length, so the whole book jumped by 967 pixels in one frame, at the start of one turn and after the end of the other.
+- Now the lines that stay don't move, the older days come out below them, and the totals are printed anew as before. Rows that leave stay until the page has rolled up over them.
+- Rejected: a turn during which the book grows along with it (built first, and smooth, but it still looked odd: nothing on paper turns that way).
+- Cost: the heights are measured in code, because CSS can't animate to a natural height in Firefox and Safari. The unit tests don't cover the movement; it was measured frame by frame in Chrome, Firefox and WebKit.
+- The passbook and the address book can still jump a little when two of their pages differ in length. Left alone.
+- Who: you (saw the jump, and that the smoother turn was still odd); Claude (unrolling instead).
+
 # Part I: Implementation
 
 ## I-1. Code structure

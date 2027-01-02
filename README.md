@@ -6,7 +6,9 @@ A digital wallet. People sign up, prove who they are, add money by card, and sen
 
 It is a personal project about the hard part of such a system: money must never be lost, doubled or put in the wrong place, whichever process dies and whenever it does. No real money is involved: identity checks are simulated, and Stripe runs in test mode.
 
-![A passbook in FlowPay's web app](docs/images/passbook.png)
+https://github.com/user-attachments/assets/b57104af-4c8f-4e31-a732-c0d26c8784d5
+
+*Harry, Neville and Dumbledore show you around in under three minutes. There is no sound.*
 
 | | |
 |---|---|
@@ -102,6 +104,8 @@ That also runs more than a thousand tests. The ones about money use a real Postg
 | `bruno` | Every API request, with [two walkthroughs](docs/demos.md) |
 | `try` | The program that sets it all up |
 
-## Not there yet
+## Why there is no live site
 
-FlowPay has only run on its developer's computer. Before it goes online it needs HTTPS in Caddy, backups, alerts that reach somebody, and containers that restart by themselves.
+FlowPay runs in 16 containers, and a server big enough for them costs more every month than a personal project should. So there is the video at the top, and [a program that sets it all up](try/README.md) on your own computer.
+
+To put it online, it would still need HTTPS in Caddy, backups, alerts that reach somebody, and containers that restart by themselves.

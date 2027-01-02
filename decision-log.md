@@ -3417,6 +3417,13 @@ Replaces the phone and the cards of .34 and .35. The headline, the handle taken 
 - Not tested: a real Intel or AMD computer. The images exist for it, and the program starts under emulation.
 - Who: Claude.
 
+**S-41.102 The way home from the two books is a ribbon bookmark.**
+- The passbook and the address book had a plain grey button under them, which belonged to no book. A ribbon sewn into the spine hangs out below instead, and comes out further under the pointer. The page keeps its height while it does.
+- The same words and the same link, so the tests didn't change. The Back home buttons on the cheques stay: they match the paper they are on.
+- Rejected: no button at all, since the Wallet sign above already goes home (at the end of a long month it is out of sight).
+- Cost: one colour outside the theme, the same in light and dark.
+- Who: you (saw that the button looked generic, before the demo video); Claude (the ribbon).
+
 # Part I: Implementation
 
 ## I-1. Code structure
